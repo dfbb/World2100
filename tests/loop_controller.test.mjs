@@ -1,0 +1,556 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { makeRng } from '../js/rng.js';
+import { COUNTRIES_193 } from '../js/data/countries_193.js';
+import { initI18n, setLang } from '../js/i18n/index.js';
+import { createCountryState, addInertia, stepCountryYear } from '../js/engine/sim.js';
+import { createWorldState, stepWorldYear } from '../js/engine/world_sim.js';
+import { createPeers, stepPeersYear } from '../js/engine/peers.js';
+import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
+import { evaluateEnding } from '../js/data/endings.js';
+
+import { GameController } from '../js/main.js';
+import {
+  renderOfficialWithMood,
+  renderPublicMoodGrid10x10,
+  renderCabinetMoodStrip,
+} from '../js/ui/mood_view.js';
+import { getSceneStage, renderSceneBannerSVG } from '../js/ui/scene_banner.js';
+import { renderNationWheelSVG } from '../js/ui/nation_wheel.js';
+import { drawWorldMapCanvas, openWorldMapModal, buildWorldMapModel } from '../js/ui/world_map.js';
+import { buildPosterCanvas } from '../js/ui/poster.js';
+import { renderScreenHtml } from '../js/ui/render.js';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function createFakeTimers() {
+  let nextId = 1;
+  const active = new Map();
+  const history = [];
+
+  const api = {
+    setInterval(fn, ms) {
+      const id = nextId++;
+      active.set(id, { kind: 'interval', fn, ms });
+      history.push({ op: 'setInterval', id, ms });
+      return id;
+    },
+    clearInterval(id) {
+      if (id != null && active.has(id)) {
+        active.delete(id);
+        history.push({ op: 'clearInterval', id });
+      }
+    },
+    setTimeout(fn, ms) {
+      const id = nextId++;
+      active.set(id, { kind: 'timeout', fn, ms });
+      history.push({ op: 'setTimeout', id, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      if (id != null && active.has(id)) {
+        active.delete(id);
+        history.push({ op: 'clearTimeout', id });
+      }
+    },
+  };
+
+  return {
+    api,
+    activeCount: () => active.size,
+    activeEntries: () => [...active.entries()],
+    history,
+  };
+}
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    dump: () => Object.fromEntries(map.entries()),
+  };
+}
+
+function createMockCanvasFactory() {
+  const ops = [];
+  const createCtx = () => ({
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    font: '16px sans-serif',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    save: () => ops.push({ op: 'save' }),
+    restore: () => ops.push({ op: 'restore' }),
+    translate: (x, y) => ops.push({ op: 'translate', x, y }),
+    rotate: (a) => ops.push({ op: 'rotate', a }),
+    scale: (sx, sy) => ops.push({ op: 'scale', sx, sy }),
+    beginPath: () => ops.push({ op: 'beginPath' }),
+    closePath: () => ops.push({ op: 'closePath' }),
+    moveTo: (x, y) => ops.push({ op: 'moveTo', x, y }),
+    lineTo: (x, y) => ops.push({ op: 'lineTo', x, y }),
+    arc: (x, y, r, s, e) => ops.push({ op: 'arc', x, y, r, s, e }),
+    arcTo: (x1, y1, x2, y2, r) => ops.push({ op: 'arcTo', x1, y1, x2, y2, r }),
+    ellipse: (x, y, rx, ry) => ops.push({ op: 'ellipse', x, y, rx, ry }),
+    fill: () => ops.push({ op: 'fill' }),
+    stroke: () => ops.push({ op: 'stroke' }),
+    clip: () => ops.push({ op: 'clip' }),
+    clearRect: (x, y, w, h) => ops.push({ op: 'clearRect', x, y, w, h }),
+    fillRect: (x, y, w, h) => ops.push({ op: 'fillRect', x, y, w, h }),
+    strokeRect: (x, y, w, h) => ops.push({ op: 'strokeRect', x, y, w, h }),
+    fillText: (text, x, y) => ops.push({ op: 'fillText', text: String(text), x, y }),
+    drawImage: (...args) => ops.push({ op: 'drawImage', argsLen: args.length }),
+    measureText: (text) => ({ width: String(text || '').length * 14 }),
+    createRadialGradient: () => ({
+      addColorStop: () => {},
+    }),
+    createLinearGradient: () => ({
+      addColorStop: () => {},
+    }),
+  });
+
+  const canvases = [];
+  const canvasFactory = (w, h) => {
+    const cv = {
+      width: w || 300,
+      height: h || 150,
+      getContext: (kind) => (kind === '2d' ? createCtx() : null),
+      toBlob: (cb) => cb(new Blob(['mock'], { type: 'image/png' })),
+      toDataURL: () => 'data:image/png;base64,AAAA',
+    };
+    canvases.push(cv);
+    return cv;
+  };
+  return { canvasFactory, ops, canvases };
+}
+
+describe('GameController clock anti-reentrancy, reflection checkpoints, 2100 cap, and peer selfStack', () => {
+  it('maintains single timer ID and never spawns duplicate timers or skips pending choices on rapid calls', async () => {
+    await initI18n('zh-CN');
+    const timers = createFakeTimers();
+    const storage = createMemoryStorage();
+    const ctrl = new GameController({
+      rngSeed: 202601,
+      timerApi: timers.api,
+      storage,
+    });
+
+    ctrl.startGame('SGP');
+    assert.equal(ctrl.screen, 'game');
+    assert.equal(ctrl.st.year, 2000);
+    assert.equal(timers.activeCount(), 1, 'Expected exactly 1 timer on game start');
+
+    // Rapid speed switches never spawn >1 timer
+    ctrl.setSpeed(2);
+    ctrl.setSpeed(4);
+    ctrl.setSpeed(8);
+    ctrl.setSpeed(1);
+    ctrl.setSpeed(8);
+    assert.equal(timers.activeCount(), 1, 'Rapid setSpeed must leave strictly 1 active timer');
+
+    // Step until a newspaper choice is pending
+    ctrl.stepToChoice();
+    if (!ctrl.awaitChoice) {
+      // Force another step if first hit reflection or ensure choice state
+      while (ctrl.pendingReflectYear !== null) {
+        ctrl.submitReflection('Hold steady');
+        ctrl.stepToChoice();
+      }
+    }
+    assert.equal(ctrl.awaitChoice, true, 'Expected pending choice after stepToChoice');
+    assert.ok(ctrl.pendingEvent, 'Expected pendingEvent to be set');
+    assert.equal(timers.activeCount(), 0, 'Loop timer must be stopped while awaitChoice === true');
+
+    const frozenEventId = ctrl.pendingEvent.id;
+    const frozenYear = ctrl.st.year;
+
+    // Rapid calls while awaitChoice === true must NOT spawn timers and must NOT skip pendingEvent
+    ctrl.setSpeed(8);
+    ctrl.stepToChoice();
+    ctrl.toggleAuto();
+    ctrl.setSpeed(4);
+    ctrl.stepToChoice();
+    ctrl.switchPolicy('budgetFocus', 'tech_gamble');
+
+    assert.equal(timers.activeCount(), 0, 'Must never spawn duplicate or background timer while awaitChoice === true');
+    assert.equal(ctrl.awaitChoice, true, 'Must not clear awaitChoice while choice is pending');
+    assert.equal(ctrl.pendingEvent?.id, frozenEventId, 'Must not skip pendingEvent');
+    assert.equal(ctrl.st.year, frozenYear, 'Year must not advance while choice is pending');
+    assert.equal(ctrl.st.policies.budgetFocus, 'tech_gamble', 'Policy switch while paused on choice should succeed');
+
+    // Resolve choice cleanly (turn off autoMode first so manual flow continues predictably)
+    ctrl.toggleAuto();
+    assert.equal(ctrl.autoMode, false);
+    const res = ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+    assert.equal(res.ok, true);
+    assert.equal(ctrl.awaitChoice, false);
+    assert.equal(ctrl.pendingEvent, null);
+    assert.equal(timers.activeCount(), 1, 'Single timer should resume after choice resolves');
+    ctrl.stopLoop();
+    assert.equal(timers.activeCount(), 0);
+  });
+
+  it('triggers 2025 / 2050 / 2075 reflections exactly once each in manual mode and skips cleanly in autoMode', async () => {
+    await initI18n('en');
+    const timers = createFakeTimers();
+    const storage = createMemoryStorage();
+    const reflectLog = [];
+
+    const ctrl = new GameController({
+      rngSeed: 424242,
+      timerApi: timers.api,
+      storage,
+      onReflect: (year) => reflectLog.push(year),
+    });
+
+    ctrl.startGame('ISL');
+    ctrl.pause();
+    assert.equal(timers.activeCount(), 0);
+
+    let safety = 0;
+    while (ctrl.screen === 'game' && safety < 250) {
+      safety += 1;
+      if (ctrl.pendingReflectYear !== null) {
+        ctrl.submitReflection(`Wisdom at ${ctrl.pendingReflectYear}`);
+        ctrl.pause();
+        continue;
+      }
+      if (ctrl.pendingEvent) {
+        const key = ctrl.pendingEvent.options?.[0]?.key;
+        ctrl.resolveEventChoice(key);
+        ctrl.pause();
+        continue;
+      }
+      ctrl.advanceOneYear();
+    }
+
+    assert.equal(ctrl.screen, 'end', 'Simulation should conclude by 2100 or death');
+    assert.ok(ctrl.st.year <= 2100, `Year exceeded 2100: ${ctrl.st.year}`);
+
+    if (!ctrl.st.dead) {
+      assert.deepEqual(reflectLog, [2025, 2050, 2075], 'Manual run to 2100 must trigger 2025/2050/2075 exactly once each');
+      assert.equal(ctrl.st.reflectionQuotes.length, 3);
+      const stored = JSON.parse(storage.getItem('world2100_reflections') || '[]');
+      assert.equal(stored.length, 3);
+    }
+
+    // Now verify autoMode skips reflections without deadlocking and stops cleanly at 2100 (never 2101)
+    const autoReflectLog = [];
+    const autoCtrl = new GameController({
+      rngSeed: 777777,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+      onReflect: (year) => autoReflectLog.push(year),
+    });
+    autoCtrl.startGame('SGP');
+    autoCtrl.toggleAuto();
+    autoCtrl.pause();
+
+    let ticks = 0;
+    while (autoCtrl.screen === 'game' && ticks < 150) {
+      ticks += 1;
+      autoCtrl.advanceOneYear();
+    }
+
+    assert.equal(autoCtrl.screen, 'end');
+    assert.equal(autoReflectLog.length, 0, 'AutoMode must skip reflection pauses without deadlocking');
+    assert.ok(autoCtrl.st.year <= 2100, `Year must never pass 2100, got ${autoCtrl.st.year}`);
+    assert.equal(timers.activeCount(), 0, 'Timer must be cleared on entering end screen');
+
+    // Attempt further ticks after reaching end -> must NEVER advance to 2101
+    const finalYear = autoCtrl.st.year;
+    autoCtrl.advanceOneYear();
+    autoCtrl.stepToChoice();
+    autoCtrl.startLoop();
+    assert.equal(autoCtrl.st.year, finalYear);
+    assert.equal(autoCtrl.screen, 'end');
+    assert.equal(timers.activeCount(), 0);
+  });
+
+  it('halts immediately on early death and enforces 2026+ peer selfStack takeover + exitExperience restore', async () => {
+    await initI18n('zh-CN');
+    const timers = createFakeTimers();
+    const storage = createMemoryStorage();
+    const ctrl = new GameController({
+      rngSeed: 999111,
+      timerApi: timers.api,
+      storage,
+    });
+
+    ctrl.startGame('BRA');
+    ctrl.toggleAuto();
+    ctrl.pause();
+
+    // Advance only to 2022 -> peer takeover must be rejected (archive-only)
+    while (ctrl.st.year < 2022 && ctrl.screen === 'game') {
+      ctrl.advanceOneYear();
+    }
+    assert.equal(ctrl.st.year, 2022);
+    const earlyDeny = ctrl.experiencePeer(ctrl.peers[0].iso3);
+    assert.equal(earlyDeny.canTakeover, false);
+    assert.equal(earlyDeny.mode, 'archive');
+    assert.equal(ctrl.selfStack.length, 0);
+    assert.equal(ctrl.st.iso3, 'BRA');
+
+    // Force an early death in 2022 -> halts immediately at 2022 and enters 'end'
+    ctrl.st.dead = true;
+    ctrl.st.deathReason = 'dissolved';
+    ctrl.advanceOneYear();
+    assert.equal(ctrl.screen, 'end');
+    assert.equal(ctrl.st.year, 2022);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(ctrl.experiencePeer(ctrl.peers[0].iso3).canTakeover, false);
+
+    // Run a fresh game into 2045 where a peer is killed in 2042 -> takeover loads 2041 snapshot and exits cleanly
+    const ctrl2 = new GameController({
+      rngSeed: 888222,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+    });
+    ctrl2.startGame('BRA');
+    ctrl2.toggleAuto();
+    ctrl2.pause();
+
+    while (ctrl2.st.year < 2041 && ctrl2.screen === 'game') {
+      ctrl2.advanceOneYear();
+    }
+    const targetPeer = ctrl2.peers[0];
+    // Mark targetPeer fallen in 2042 via world_sim
+    ctrl2.world.nations[targetPeer.iso3].status = 'fallen';
+    ctrl2.world.nations[targetPeer.iso3].fallenTo = 'USA';
+    ctrl2.advanceOneYear(); // 2042
+    while (ctrl2.st.year < 2100 && ctrl2.screen === 'game') {
+      ctrl2.advanceOneYear();
+    }
+    assert.equal(ctrl2.screen, 'end');
+    const origIso = ctrl2.st.iso3;
+    const origYear = ctrl2.st.year;
+    const origEndingId = ctrl2.ending.id;
+
+    // Take over dead peer -> restores pre-death 2041 snapshot and opens 'game'
+    const takeoverRes = ctrl2.experiencePeer(targetPeer.iso3);
+    assert.equal(takeoverRes.canTakeover, true);
+    assert.equal(ctrl2.selfStack.length, 1);
+    assert.equal(ctrl2.st.iso3, targetPeer.iso3);
+    assert.equal(ctrl2.st.year, 2041);
+    assert.equal(ctrl2.st.dead, false);
+    assert.equal(ctrl2.screen, 'game');
+
+    // Play forward 3 years as taken-over peer
+    ctrl2.pause();
+    ctrl2.advanceOneYear();
+    ctrl2.advanceOneYear();
+    ctrl2.advanceOneYear();
+    assert.equal(ctrl2.st.year, 2044);
+
+    // Exit experience -> restores original country settlement seamlessly
+    const exitRes = ctrl2.exitExperience();
+    assert.equal(exitRes.ok, true);
+    assert.equal(ctrl2.selfStack.length, 0);
+    assert.equal(ctrl2.screen, 'end');
+    assert.equal(ctrl2.st.iso3, origIso);
+    assert.equal(ctrl2.st.year, origYear);
+    assert.equal(ctrl2.ending.id, origEndingId);
+    ctrl2.stopLoop();
+  });
+});
+
+describe('UI components: mood_view, scene_banner, nation_wheel, world_map, poster, render, index.html', () => {
+  it('renders exact 100 .mood-cell nodes, .official-mood-badge overlays, and 6-official cabinet strip', async () => {
+    await initI18n('zh-CN');
+    const st = createCountryState('SGP', makeRng(11));
+    st.tech = 110;
+    st.swissFund = 45;
+    const worldCtx = { year: 2040, globalNuclearWinter: 0 };
+
+    const officialMoods = computeOfficialMoods(st, worldCtx);
+    const officialHtml = renderOfficialWithMood('tech', st.culture, officialMoods.tech);
+    assert.ok(officialHtml.includes('official-mood-badge'));
+    assert.ok(officialHtml.includes('inset-inline-end:4px') || officialHtml.includes('inset-inline-end: 4px'));
+    assert.ok(officialHtml.includes('inset-block-end:4px') || officialHtml.includes('inset-block-end: 4px'));
+    assert.ok(officialHtml.includes('icons_moods'));
+
+    const gridResult = computePublicMoodGrid(st, worldCtx);
+    const gridHtml = renderPublicMoodGrid10x10(gridResult);
+    const cellMatches = gridHtml.match(/class="[^"]*\bmood-cell\b/g) || [];
+    assert.equal(cellMatches.length, 100, `Expected exact 100 .mood-cell nodes, got ${cellMatches.length}`);
+
+    const cabinetHtml = renderCabinetMoodStrip(st, worldCtx);
+    for (const role of ['finance', 'military', 'tech', 'diplomacy', 'interior', 'broker']) {
+      assert.ok(cabinetHtml.includes(`data-role="${role}"`), `Missing cabinet role ${role}`);
+    }
+    assert.equal((cabinetHtml.match(/class="[^"]*\bmood-cell\b/g) || []).length, 100);
+  });
+
+  it('evolves scene_banner across all 5 development stages and draws nation_wheel SVG rings + stamps', async () => {
+    await initI18n('en');
+    const st = createCountryState('TUV', makeRng(21));
+
+    st.economy = 20; st.tech = 15; st.urban = 20; st.year = 2005;
+    assert.equal(getSceneStage(st), 'agrarian');
+    assert.ok(renderSceneBannerSVG(st).includes('data-stage="agrarian"'));
+
+    st.economy = 45; st.tech = 35; st.urban = 40;
+    assert.equal(getSceneStage(st), 'industrial');
+
+    st.economy = 70; st.tech = 60; st.urban = 80; st.year = 2030;
+    assert.equal(getSceneStage(st), 'modern');
+
+    st.techLevels.fusion = 3; st.tech = 100;
+    assert.equal(getSceneStage(st), 'fusion');
+
+    st.wonders.add('space_elevator');
+    assert.equal(getSceneStage(st), 'orbital');
+    assert.ok(renderSceneBannerSVG(st).includes('<svg'));
+
+    // Nation wheel SVG
+    for (let y = 2001; y <= 2035; y++) {
+      stepCountryYear(st, { year: y });
+    }
+    st.historyLog.push({ year: 2028, kind: 'secret_project_complete', projectId: 'space_elevator' });
+    const wheelHtml = renderNationWheelSVG(st);
+    assert.ok(wheelHtml.includes('nation-wheel-svg'));
+    assert.ok(wheelHtml.includes('<circle'));
+    assert.ok(wheelHtml.includes('<path'));
+  });
+
+  it('draws borderless world_map canvas, toggles Power vs Prosperity Top 15, and builds 1080x1440 poster', async () => {
+    await initI18n('zh-CN');
+    const world = createWorldState('SGP', makeRng(31));
+    const st = createCountryState('SGP', makeRng(32));
+    for (let y = 2001; y <= 2035; y++) {
+      stepCountryYear(st, world.getWorldCtx('SGP'));
+      stepWorldYear(world, st, [], makeRng(33));
+    }
+
+    const { canvasFactory, ops } = createMockCanvasFactory();
+    const mapCanvas = canvasFactory(960, 540);
+    drawWorldMapCanvas(mapCanvas, world, 'SGP');
+    assert.ok(ops.some((o) => o.op === 'fillRect'));
+    assert.ok(ops.some((o) => o.op === 'arc'), 'Expected nation bubbles drawn with arc()');
+
+    const powerModel = buildWorldMapModel(world, 'SGP', 'power');
+    const prospModel = buildWorldMapModel(world, 'SGP', 'prosperity');
+    assert.equal(powerModel.top15.length, 15);
+    assert.equal(prospModel.top15.length, 15);
+    assert.notDeepEqual(
+      powerModel.top15.map((r) => r.iso3),
+      prospModel.top15.map((r) => r.iso3),
+      'Power Top 15 and Prosperity Top 15 should differ',
+    );
+
+    const headlessMap = openWorldMapModal(world, 'SGP');
+    assert.equal(headlessMap.mounted, false);
+    assert.ok(headlessMap.html.includes('world-map-modal'));
+    assert.ok(headlessMap.html.includes('world-doomsday'));
+
+    // Poster 1080x1440
+    const { canvasFactory: posterFactory, ops: posterOps } = createMockCanvasFactory();
+    const quotes = [{ year: 2025, text: 'Code cleanly and keep tea warm.' }];
+    const posterCanvas = await buildPosterCanvas(st, world, quotes, { canvasFactory: posterFactory });
+    assert.equal(posterCanvas.width, 1080);
+    assert.equal(posterCanvas.height, 1440);
+    assert.ok(posterOps.some((o) => o.op === 'fillText'));
+    assert.ok(posterOps.some((o) => o.op === 'strokeRect'));
+  });
+
+  it('renders all 5 screens cleanly in render.js and preserves index.html + pure logical RTL CSS', async () => {
+    await initI18n('zh-CN');
+    const world = createWorldState('SGP', makeRng(51));
+    const st = createCountryState('SGP', makeRng(52));
+    const peers = createPeers('SGP', world, makeRng(53), 4);
+    addInertia(st, {
+      delayYears: 3,
+      originYear: 2000,
+      originKey: 'hist_2000_dotcom_bust.bailout_startups',
+      originTitle: 'hist_2000_dotcom_bust.options.bailout_startups.originTitle',
+      deltas: { economy: 4 },
+    });
+    st.historyLog.push({
+      year: 2004,
+      kind: 'inertia',
+      originYear: 2000,
+      originKey: 'hist_2000_dotcom_bust.bailout_startups',
+      originTitle: 'hist_2000_dotcom_bust.options.bailout_startups.originTitle',
+    });
+
+    const homeHtml = renderScreenHtml('home', { regionFilter: 'all', searchQuery: '' });
+    const countryBtnCount = (homeHtml.match(/class="[^"]*\bcountry-card\b/g) || []).length;
+    assert.equal(countryBtnCount, COUNTRIES_193.length, 'Home screen must list exact 193 UN members');
+    assert.equal(homeHtml.includes('data-iso3="PSE"'), false, 'PSE must never be listed');
+    assert.ok(homeHtml.includes('is-estimated-note'));
+
+    const dossierHtml = renderScreenHtml('dossier', { selectedIso3: 'SGP', world });
+    assert.ok(dossierHtml.includes('dossier-seal'));
+    assert.ok(dossierHtml.includes('dossier-riding-seal'));
+    assert.ok(dossierHtml.includes('dossier-emboss'));
+    assert.ok(dossierHtml.includes('dossier-handwrite'));
+
+    const gameHtml = renderScreenHtml('game', {
+      st,
+      world,
+      peers,
+      speed: 1,
+      paused: false,
+      autoMode: false,
+      selfStack: [],
+      pendingMedia: { eventId: null, keys: { state: 'media.ambient.state', market: 'media.ambient.market', tabloid: 'media.ambient.tabloid' } },
+    });
+    assert.equal((gameHtml.match(/class="[^"]*\bcentury-cell\b/g) || []).length, 100, 'Expected 100 century cells');
+    assert.equal((gameHtml.match(/class="[^"]*\bmood-cell\b/g) || []).length, 100);
+    assert.ok(gameHtml.includes('inertia-arrow--up'));
+    assert.ok(gameHtml.includes('boomerang-tag') || gameHtml.includes('2000'));
+    assert.ok(gameHtml.includes('game-media-bar'));
+
+    const ending = evaluateEnding(st, world.getWorldCtx('SGP'));
+    const endHtml = renderScreenHtml('end', { st, world, peers, ending, selfStack: [] });
+    assert.ok(endHtml.includes('nation-wheel-svg'));
+    assert.ok(endHtml.includes('end-emboss'));
+    assert.ok(endHtml.includes('era-stamps-timeline'));
+
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('css/main.css'));
+    assert.ok(indexHtml.includes('css/dq-theme.css'));
+    assert.ok(indexHtml.includes('css/newspaper.css'));
+    assert.ok(indexHtml.includes('id="app"'));
+    assert.ok(indexHtml.includes('id="modal-root"'));
+    assert.ok(indexHtml.includes('id="fx-root"'));
+    assert.ok(indexHtml.includes('js/main.js'));
+
+    // Also test cross-language search (zh-CN / en / ISO3) & auto-expanded faction alert
+    await setLang('en');
+    const enSearchZh = renderScreenHtml('home', { regionFilter: 'all', searchQuery: '新加坡' });
+    assert.ok(enSearchZh.includes('data-iso3="SGP"'), 'Search by zh-CN name must work in en mode');
+    const enSearchEn = renderScreenHtml('home', { regionFilter: 'all', searchQuery: 'Singapore' });
+    assert.ok(enSearchEn.includes('data-iso3="SGP"'), 'Search by en name must work');
+
+    st.factions.workers = 18;
+    const alertGameHtml = renderScreenHtml('game', {
+      st,
+      world,
+      peers,
+      speed: 1,
+      paused: false,
+      autoMode: false,
+      selfStack: [],
+      pendingMedia: { eventId: null, keys: { state: 'media.ambient.state', market: 'media.ambient.market', tabloid: 'media.ambient.tabloid' } },
+    });
+    assert.ok(alertGameHtml.includes('faction-alert-banner'));
+    assert.ok(alertGameHtml.includes('<details class="factions-collapse" open>'));
+
+    // Also test RTL rendering works cleanly without errors
+    await setLang('ar');
+    const arHtml = renderScreenHtml('home', { regionFilter: 'all', searchQuery: 'SGP' });
+    assert.ok(arHtml.includes('data-iso3="SGP"'));
+    await setLang('zh-CN');
+  });
+});

@@ -1,0 +1,975 @@
+/**
+ * World 2100 main state machine, single-timer simulation clock, peer selfStack controller,
+ * and browser DOM bootstrap (100% side-effect free when imported in headless Node).
+ */
+
+import { makeRng, randomSeed } from './rng.js';
+import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from './data/countries_193.js';
+import { TECH_TRACKS, isTechTrackUnlocked } from './data/techs.js';
+import { evaluateEnding } from './data/endings.js';
+import {
+  createCountryState,
+  stepCountryYear,
+  switchPolicy as simSwitchPolicy,
+  spendSwissFund,
+  applyEffects,
+  serializeCountryState,
+  restoreCountryState,
+} from './engine/sim.js';
+import {
+  createWorldState,
+  stepWorldYear,
+  syncCountryStateIntoNation,
+  applyPendingPeerSync,
+  refreshRankings,
+} from './engine/world_sim.js';
+import {
+  createPeers,
+  stepPeersYear,
+  getTakeoverSnapshot,
+} from './engine/peers.js';
+import { computeOfficialMoods } from './engine/mood.js';
+import { pickYearlyEvents, resolveEventOption } from './engine/event_runner.js';
+import { chooseAutoOption, autoMaintainPolicies } from './engine/auto_agent.js';
+import { initI18n, setLang } from './i18n/index.js';
+import { initAtlasManifests } from './ui/atlas.js';
+import { applyEraTheme, isReducedMotion, setReducedMotion } from './ui/era_themes.js';
+import { showNewspaperModal, closeNewspaperModal } from './ui/newspaper.js';
+import { openWorldMapModal, closeWorldMapModal } from './ui/world_map.js';
+import { downloadPoster } from './ui/poster.js';
+import {
+  renderApp,
+  showReflectModal,
+  showPeerArchiveModal,
+  closeSimpleModal,
+  triggerEndTransitionFx,
+} from './ui/render.js';
+
+export const REFLECT_CHECKPOINT_YEARS = Object.freeze([2025, 2050, 2075]);
+const STORAGE_CLASSROOM_KEY = 'world2100_classroom_mode';
+const STORAGE_FX_KEY = 'world2100_fx_enabled';
+const STORAGE_REFLECT_KEY = 'world2100_reflections';
+
+function getDefaultStorage() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) return localStorage;
+  } catch {
+    // Ignore restricted storage
+  }
+  return null;
+}
+
+function getDefaultTimerApi() {
+  return {
+    setInterval: (fn, ms) => setInterval(fn, ms),
+    clearInterval: (id) => clearInterval(id),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (id) => clearTimeout(id),
+  };
+}
+
+function getEraFromYear(year) {
+  if (year < 2026) return 1;
+  if (year < 2060) return 2;
+  return 3;
+}
+
+function cloneWorldSnapshot(world) {
+  if (!world) return null;
+  return structuredClone({
+    ...world,
+    _nationList: undefined,
+    _rng: undefined,
+    getWorldCtx: undefined,
+  });
+}
+
+function serializePeersSnapshot(peers) {
+  return (peers || []).map((p) => ({
+    iso3: p.iso3,
+    dead: Boolean(p.dead),
+    deathYear: p.deathYear ?? null,
+    deathReason: p.deathReason ?? null,
+    state: p.state ? serializeCountryState(p.state) : null,
+    snapshots: p.snapshots instanceof Map
+      ? Array.from(p.snapshots.entries()).map(([y, snap]) => [y, structuredClone(snap)])
+      : [],
+    _prevAliveYear: p._prevAliveYear ?? null,
+    _prevAliveSnapshot: p._prevAliveSnapshot ? structuredClone(p._prevAliveSnapshot) : null,
+    _lastAliveYear: p._lastAliveYear ?? null,
+    _lastAliveSnapshot: p._lastAliveSnapshot ? structuredClone(p._lastAliveSnapshot) : null,
+  }));
+}
+
+function restorePeersSnapshot(serializedPeers, excludeIso3, rngSeed) {
+  const out = [];
+  for (let i = 0; i < (serializedPeers || []).length; i += 1) {
+    const p = serializedPeers[i];
+    if (!p || p.iso3 === excludeIso3 || !p.state) continue;
+    const state = restoreCountryState(p.state);
+    out.push({
+      iso3: p.iso3,
+      state,
+      snapshots: new Map(p.snapshots || []),
+      dead: Boolean(p.dead),
+      deathYear: p.deathYear ?? null,
+      deathReason: p.deathReason ?? null,
+      _rng: makeRng(((rngSeed || 1) ^ Math.imul(i + 17, 2654435761)) >>> 0),
+      _prevAliveYear: p._prevAliveYear ?? state.year,
+      _prevAliveSnapshot: p._prevAliveSnapshot ? structuredClone(p._prevAliveSnapshot) : null,
+      _lastAliveYear: p._lastAliveYear ?? state.year,
+      _lastAliveSnapshot: p._lastAliveSnapshot ? structuredClone(p._lastAliveSnapshot) : null,
+    });
+  }
+  return out;
+}
+
+function restoreWorldSnapshot(snap, playerIso3, rngSeed) {
+  const w = structuredClone(snap);
+  const nationList = COUNTRIES_193.map((c) => w.nations[c.iso3]).filter(Boolean);
+  for (const n of nationList) {
+    n.isPlayer = false;
+  }
+  Object.defineProperty(w, '_nationList', {
+    value: nationList,
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(w, '_rng', {
+    value: makeRng(rngSeed || w.seed || 1),
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+  w.getWorldCtx = (iso3) => {
+    const n = w.nations?.[iso3];
+    const year = Number(w.year ?? 2000);
+    return {
+      year,
+      era: w.era ?? getEraFromYear(year),
+      frontierPerCapita: w.frontierPerCapita ?? 56_000,
+      globalNuclearWinter: w.nuclearWinter ?? 0,
+      doomsdayClock: w.doomsdayClock ?? 15,
+      powerRank: w.powerRankMap?.[iso3] ?? (n?.powerRank > 0 ? n.powerRank : 193),
+      prosperityRank: w.prosperityRankMap?.[iso3] ?? (n?.prosperityRank > 0 ? n.prosperityRank : 193),
+      powerRanks: w.powerRanks || [],
+      prosperityRanks: w.prosperityRanks || [],
+      singularityHolders: w.singularityHolders || { agi: null, superhuman: null },
+      annexed: Boolean(year > 2026 && n?.status === 'fallen'),
+      nuked: Boolean(n?.status === 'nuked'),
+      worldStatus: n?.status ?? 'active',
+      isBottom50Pop: (id) => Boolean(w.nations?.[id] && w.nations[id].initPop < 15_000_000),
+    };
+  };
+  if (playerIso3 && w.nations?.[playerIso3]) {
+    w.playerIso3 = playerIso3;
+    w.nations[playerIso3].isPlayer = true;
+    w.nations[playerIso3].isPeer = false;
+    w.nations[playerIso3].status = 'active';
+  }
+  return w;
+}
+
+/**
+ * DOM-free testable state machine & simulation clock coordinator.
+ */
+export class GameController {
+  constructor(options = {}) {
+    this._timerApi = options.timerApi || getDefaultTimerApi();
+    this._storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+    this._baseSeed = Number.isFinite(Number(options.rngSeed)) ? (Number(options.rngSeed) >>> 0) : randomSeed();
+    this._onRender = options.onRender || null;
+    this.onNewspaper = options.onNewspaper || null;
+    this.onReflect = options.onReflect || null;
+    this.onTransitionFx = options.onTransitionFx || null;
+
+    this.screen = 'home';
+    this.selectedIso3 = null;
+    this.regionFilter = 'all';
+    this.searchQuery = '';
+    this.st = null;
+    this.world = null;
+    this.peers = [];
+    this.ending = null;
+
+    this.speed = 1;
+    this.paused = false;
+    this.autoMode = false;
+    this.awaitChoice = false;
+    this.pendingEvent = null;
+    this.pendingReflectYear = null;
+    this._deferredEvent = null;
+    this.reflectDone = new Set();
+    this.selfStack = [];
+    this.worldSnapshots = new Map();
+    this._prevWorldSnap = null;
+    this._suppressRender = false;
+
+    this.timer = null;
+    this._timerKind = null;
+    this.pendingMedia = {
+      eventId: null,
+      keys: {
+        state: 'media.ambient.state',
+        market: 'media.ambient.market',
+        tabloid: 'media.ambient.tabloid',
+      },
+    };
+
+    this.classroomMode = this._readStorage(STORAGE_CLASSROOM_KEY) === '1';
+    this.fxEnabled = this._readStorage(STORAGE_FX_KEY) !== '0';
+  }
+
+  _readStorage(key) {
+    try {
+      return this._storage?.getItem?.(key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  _writeStorage(key, val) {
+    try {
+      this._storage?.setItem?.(key, String(val));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  _emitRender() {
+    if (this._suppressRender) return;
+    if (typeof this._onRender === 'function') {
+      this._onRender(this.getViewModel());
+    }
+  }
+
+  getViewModel() {
+    return {
+      screen: this.screen,
+      selectedIso3: this.selectedIso3,
+      regionFilter: this.regionFilter,
+      searchQuery: this.searchQuery,
+      st: this.st,
+      world: this.world,
+      peers: this.peers,
+      ending: this.ending,
+      speed: this.speed,
+      paused: this.paused,
+      autoMode: this.autoMode,
+      awaitChoice: this.awaitChoice,
+      pendingEvent: this.pendingEvent,
+      pendingReflectYear: this.pendingReflectYear,
+      classroomMode: this.classroomMode,
+      fxEnabled: this.fxEnabled,
+      reducedMotion: isReducedMotion(),
+      selfStack: this.selfStack,
+      pendingMedia: this.pendingMedia,
+    };
+  }
+
+  goHome() {
+    this.stopLoop();
+    this.selfStack.length = 0;
+    this.screen = 'home';
+    this.awaitChoice = false;
+    this.pendingEvent = null;
+    this.pendingReflectYear = null;
+    this._deferredEvent = null;
+    this.ending = null;
+    applyEraTheme(2000, 0);
+    this._emitRender();
+  }
+
+  openDossier(iso3) {
+    if (!COUNTRIES_BY_ISO3[iso3]) return { ok: false, reason: 'invalid_iso3' };
+    this.stopLoop();
+    this.selectedIso3 = iso3;
+    this.screen = 'dossier';
+    applyEraTheme(2000, 0);
+    this._emitRender();
+    return { ok: true, iso3 };
+  }
+
+  pickRandomCountry() {
+    const rng = makeRng(randomSeed());
+    const c = rng.pick(COUNTRIES_193) || COUNTRIES_193[0];
+    return this.openDossier(c.iso3);
+  }
+
+  setClassroomMode(enabled) {
+    this.classroomMode = Boolean(enabled);
+    this._writeStorage(STORAGE_CLASSROOM_KEY, this.classroomMode ? '1' : '0');
+    if (this.st) this.st.classroomMode = this.classroomMode;
+    if (this.world) this.world.classroomMode = this.classroomMode;
+    this._emitRender();
+  }
+
+  toggleFx() {
+    this.fxEnabled = !this.fxEnabled;
+    this._writeStorage(STORAGE_FX_KEY, this.fxEnabled ? '1' : '0');
+    this._emitRender();
+  }
+
+  startGame(iso3 = this.selectedIso3) {
+    const targetIso = COUNTRIES_BY_ISO3[iso3] ? iso3 : COUNTRIES_193[0].iso3;
+    this.stopLoop();
+    this.selfStack.length = 0;
+    this.worldSnapshots.clear();
+    this._prevWorldSnap = null;
+    this.selectedIso3 = targetIso;
+
+    const rootRng = makeRng(this._baseSeed);
+    this.world = createWorldState(targetIso, makeRng(rootRng.int(1, 0x7FFFFFFF)), {
+      classroomMode: this.classroomMode,
+    });
+    this.st = createCountryState(targetIso, makeRng(rootRng.int(1, 0x7FFFFFFF)), {
+      classroomMode: this.classroomMode,
+    });
+    this.st.reflectionQuotes = [];
+    this.peers = createPeers(targetIso, this.world, makeRng(rootRng.int(1, 0x7FFFFFFF)), 4);
+
+    this.screen = 'game';
+    this.paused = false;
+    this.awaitChoice = false;
+    this.pendingEvent = null;
+    this.pendingReflectYear = null;
+    this._deferredEvent = null;
+    this.reflectDone = new Set();
+    this.ending = null;
+    this.pendingMedia = {
+      eventId: null,
+      keys: {
+        state: 'media.ambient.state',
+        market: 'media.ambient.market',
+        tabloid: 'media.ambient.tabloid',
+      },
+    };
+
+    applyEraTheme(this.st.year, this.world.nuclearWinter);
+    this._emitRender();
+    this.startLoop();
+    return { ok: true, iso3: targetIso };
+  }
+
+  stopLoop() {
+    if (this.timer !== null) {
+      if (this._timerKind === 'timeout') {
+        this._timerApi.clearTimeout(this.timer);
+      } else {
+        this._timerApi.clearInterval(this.timer);
+      }
+      this.timer = null;
+      this._timerKind = null;
+    }
+  }
+
+  startLoop() {
+    this.stopLoop();
+    if (
+      this.screen !== 'game'
+      || !this.st
+      || this.st.dead
+      || Number(this.st.year) >= 2100
+      || this.paused
+      || this.awaitChoice
+      || this.pendingEvent !== null
+      || this.pendingReflectYear !== null
+    ) {
+      return false;
+    }
+    const ms = Math.max(40, Math.round(1100 / Math.max(1, Number(this.speed) || 1)));
+    this._timerKind = 'interval';
+    this.timer = this._timerApi.setInterval(() => this.tickYear(), ms);
+    return true;
+  }
+
+  setSpeed(newSpeed) {
+    const valid = [1, 2, 4, 8].includes(Number(newSpeed)) ? Number(newSpeed) : 1;
+    this.speed = valid;
+    if (
+      this.screen === 'game'
+      && !this.paused
+      && !this.awaitChoice
+      && this.pendingEvent === null
+      && this.pendingReflectYear === null
+      && !this.st?.dead
+      && Number(this.st?.year ?? 2000) < 2100
+    ) {
+      this.startLoop();
+    }
+    this._emitRender();
+  }
+
+  pause() {
+    this.paused = true;
+    this.stopLoop();
+    this._emitRender();
+  }
+
+  resume() {
+    this.paused = false;
+    this.startLoop();
+    this._emitRender();
+  }
+
+  togglePause() {
+    if (this.paused) this.resume();
+    else this.pause();
+  }
+
+  toggleAuto() {
+    this.autoMode = !this.autoMode;
+    this._emitRender();
+  }
+
+  tickYear() {
+    if (this.screen !== 'game' || !this.st) {
+      this.stopLoop();
+      return;
+    }
+    if (this.paused || this.awaitChoice || this.pendingEvent !== null || this.pendingReflectYear !== null) {
+      return;
+    }
+    if (this.st.dead || Number(this.st.year) >= 2100) {
+      this._enterEnd();
+      return;
+    }
+    this.advanceOneYear();
+  }
+
+  switchPolicy(slot, value) {
+    if (!this.st || this.st.dead) return { ok: false, reason: 'invalid_state' };
+    const res = simSwitchPolicy(this.st, slot, value);
+    if (res.ok) {
+      this.st.historyLog.push({ year: this.st.year, kind: 'policy', slot, value });
+      if (this.world?.nations?.[this.st.iso3]) {
+        syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+      }
+      this._emitRender();
+    }
+    return res;
+  }
+
+  upgradeTechTrack(trackId) {
+    if (!this.st || this.st.dead) return { ok: false, reason: 'invalid_state' };
+    const track = TECH_TRACKS[trackId];
+    if (!track) return { ok: false, reason: 'invalid_track' };
+    const year = Number(this.st.year ?? 2000);
+    if (!isTechTrackUnlocked(trackId, year)) return { ok: false, reason: 'era_locked' };
+    const lvl = Number(this.st.techLevels?.[trackId] ?? 0);
+    if (lvl >= track.maxLevel) return { ok: false, reason: 'max_level' };
+    const reqTech = track.minTechByLevel[lvl];
+    const cost = track.treasuryCostByLevel[lvl];
+    if (Number(this.st.tech ?? 0) < reqTech) return { ok: false, reason: 'tech_low' };
+    if (Number(this.st.treasury ?? 0) < cost) return { ok: false, reason: 'treasury_low' };
+
+    applyEffects(this.st, { treasury: -cost, techTrack: { [trackId]: 1 } });
+    this.st.historyLog.push({ year, kind: 'tech_upgrade', trackId, level: lvl + 1 });
+    if (this.world?.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+    }
+    this._emitRender();
+    return { ok: true, level: lvl + 1 };
+  }
+
+  spendBlackMoney(amount = 8, reasonKey = 'secret.appease', factionId = null) {
+    if (!this.st || this.st.dead) return { ok: false, reason: 'invalid_state' };
+    const res = spendSwissFund(this.st, amount, reasonKey);
+    if (!res.ok) return res;
+
+    if (factionId && this.st.factions && factionId in this.st.factions) {
+      applyEffects(this.st, {}, { [factionId]: 14 });
+      if (this.st.activeUltimatums?.[factionId] && this.st.factions[factionId] >= 30) {
+        delete this.st.activeUltimatums[factionId];
+      }
+    } else {
+      const lowest = Object.entries(this.st.factions || {}).sort((a, b) => a[1] - b[1])[0]?.[0];
+      if (lowest) {
+        applyEffects(this.st, { stability: 2 }, { [lowest]: 10 });
+      }
+    }
+    this._emitRender();
+    return res;
+  }
+
+  _applyEventResolution(ev, optionKey) {
+    const res = resolveEventOption(this.st, this.world || {}, ev, optionKey);
+    if (res.ok && (!ev.options || ev.options.length === 0)) {
+      this.st.historyLog.push({
+        year: this.st.year,
+        kind: 'event',
+        eventId: ev.id,
+        optionKey: null,
+        outcomeKey: 'outcome',
+      });
+    } else if (res.ok && res.outcomeKey) {
+      const last = this.st.historyLog[this.st.historyLog.length - 1];
+      if (last && last.kind === 'event' && last.eventId === ev.id) {
+        last.outcomeKey = res.outcomeKey;
+      }
+    }
+    if (this.world?.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+      refreshRankings(this.world);
+      this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
+      this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
+    }
+    return res;
+  }
+
+  resolveEventChoice(optionKey) {
+    if (!this.awaitChoice || !this.pendingEvent) {
+      return { ok: false, reason: 'no_pending_event' };
+    }
+    const ev = this.pendingEvent;
+    const res = this._applyEventResolution(ev, optionKey);
+    this.pendingEvent = null;
+    this.awaitChoice = false;
+
+    if (this.st.dead || Number(this.st.year) >= 2100) {
+      this._enterEnd();
+      return { ...res, ended: true };
+    }
+
+    this._emitRender();
+    if (!this.paused) {
+      this.startLoop();
+    }
+    return res;
+  }
+
+  submitReflection(text = '') {
+    if (this.pendingReflectYear === null) {
+      return { ok: false, reason: 'no_pending_reflection' };
+    }
+    const year = this.pendingReflectYear;
+    this.pendingReflectYear = null;
+    const trimmed = String(text || '').trim();
+    if (trimmed) {
+      if (!Array.isArray(this.st.reflectionQuotes)) this.st.reflectionQuotes = [];
+      this.st.reflectionQuotes.push({ year, text: trimmed });
+      this.st.historyLog.push({ year, kind: 'reflect', text: trimmed });
+      try {
+        const existing = JSON.parse(this._readStorage(STORAGE_REFLECT_KEY) || '[]');
+        const next = Array.isArray(existing) ? existing : [];
+        next.push({ iso3: this.st.iso3, year, text: trimmed });
+        this._writeStorage(STORAGE_REFLECT_KEY, JSON.stringify(next.slice(-60)));
+      } catch {
+        // Ignore invalid storage JSON
+      }
+    }
+
+    if (this._deferredEvent) {
+      const ev = this._deferredEvent;
+      this._deferredEvent = null;
+      this.pendingEvent = ev;
+      this.awaitChoice = true;
+      this._emitRender();
+      const officialMoods = computeOfficialMoods(this.st, this.world.getWorldCtx(this.st.iso3));
+      this.onNewspaper?.(ev, this.st, officialMoods, (optKey) => this.resolveEventChoice(optKey));
+      return { ok: true, year, deferredEventOpened: true };
+    }
+
+    this.awaitChoice = false;
+    this._emitRender();
+    if (!this.paused && this.screen === 'game' && !this.st.dead && Number(this.st.year) < 2100) {
+      this.startLoop();
+    }
+    return { ok: true, year, deferredEventOpened: false };
+  }
+
+  _captureWorldSnapshots(targetYear) {
+    if (!this.world) return;
+    if (targetYear === 2026 || (targetYear >= 2026 && targetYear % 5 === 0)) {
+      this.worldSnapshots.set(targetYear, {
+        world: cloneWorldSnapshot(this.world),
+        peers: serializePeersSnapshot(this.peers),
+      });
+    }
+    for (const peer of this.peers || []) {
+      if (peer?.dead && Number.isFinite(peer.deathYear) && peer.deathYear === targetYear) {
+        const preYear = peer.deathYear - 1;
+        if (preYear >= 2026 && !this.worldSnapshots.has(preYear) && this._prevWorldSnap) {
+          this.worldSnapshots.set(preYear, structuredClone(this._prevWorldSnap));
+        }
+      }
+    }
+  }
+
+  _enterEnd() {
+    this.stopLoop();
+    this.awaitChoice = false;
+    this.pendingEvent = null;
+    this.pendingReflectYear = null;
+    this._deferredEvent = null;
+
+    if (this.st && this.world) {
+      this.ending = evaluateEnding(this.st, this.world.getWorldCtx(this.st.iso3));
+    } else if (this.st) {
+      this.ending = evaluateEnding(this.st, {});
+    }
+    this.screen = 'end';
+    const fxKind = this.st?.dead
+      ? (this.st.deathReason === 'nuked' ? 'nuke-flash' : 'ink-veil')
+      : 'victory-confetti';
+    this.onTransitionFx?.(fxKind, this.st);
+    this._emitRender();
+  }
+
+  advanceOneYear() {
+    if (this.screen !== 'game' || !this.st) {
+      return { ok: false, reason: 'not_in_game' };
+    }
+    if (this.awaitChoice || this.pendingEvent !== null || this.pendingReflectYear !== null) {
+      return { ok: false, reason: 'awaiting_choice' };
+    }
+    if (this.st.dead || Number(this.st.year) >= 2100) {
+      this._enterEnd();
+      return { ok: false, reason: 'ended' };
+    }
+
+    const targetYear = Number(this.st.year) + 1;
+    const stepRng = makeRng((this._baseSeed ^ Math.imul(targetYear, 2654435761)) >>> 0);
+    if (this.world && Number(this.world.year) >= 2025) {
+      this._prevWorldSnap = {
+        world: cloneWorldSnapshot(this.world),
+        peers: serializePeersSnapshot(this.peers),
+      };
+    }
+
+    if (this.autoMode) {
+      autoMaintainPolicies(this.st, this.world, 'balanced', stepRng);
+    }
+
+    stepCountryYear(this.st, {
+      ...this.world.getWorldCtx(this.st.iso3),
+      year: targetYear,
+      rng: stepRng,
+    });
+    stepPeersYear(this.peers, this.world);
+    stepWorldYear(this.world, this.st, this.peers, stepRng);
+
+    // Reconcile world outcomes onto player CountryState
+    const pn = this.world.nations[this.st.iso3];
+    this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
+    this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
+    if (pn && pn.status !== 'active' && !this.st.dead) {
+      this.st.dead = true;
+      this.st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;
+    }
+    if (targetYear > 2026 && pn) {
+      applyPendingPeerSync(this.st, pn);
+    }
+
+    this._captureWorldSnapshots(targetYear);
+    applyEraTheme(this.st.year, this.world.nuclearWinter);
+
+    // Hard stop at 2100 or death (never overshoot to 2101)
+    if (this.st.dead || Number(this.st.year) >= 2100) {
+      this._enterEnd();
+      return { ok: true, ended: true, year: this.st.year };
+    }
+
+    const { majorEvent, logs, mediaKeys } = pickYearlyEvents(this.st, this.world, stepRng);
+    for (const logEv of logs) {
+      this.st.historyLog.push({
+        year: this.st.year,
+        kind: 'ambient',
+        eventId: logEv.id,
+      });
+    }
+    this.pendingMedia = {
+      eventId: majorEvent?.id || logs[0]?.id || null,
+      keys: mediaKeys,
+    };
+
+    // Quarter-century reflection checkpoints (2025, 2050, 2075)
+    if (REFLECT_CHECKPOINT_YEARS.includes(targetYear) && !this.reflectDone.has(targetYear)) {
+      this.reflectDone.add(targetYear);
+      if (!this.autoMode) {
+        if (majorEvent) {
+          this._deferredEvent = majorEvent;
+        }
+        this.stopLoop();
+        this.pendingReflectYear = targetYear;
+        this.awaitChoice = true;
+        this._emitRender();
+        this.onReflect?.(targetYear, this.st, (txt) => this.submitReflection(txt));
+        return { ok: true, year: targetYear, reflect: true };
+      }
+    }
+
+    if (majorEvent) {
+      if (this.autoMode) {
+        const picked = chooseAutoOption(this.st, this.world, majorEvent, 'balanced', stepRng);
+        this._applyEventResolution(majorEvent, picked?.key);
+        if (this.st.dead || Number(this.st.year) >= 2100) {
+          this._enterEnd();
+          return { ok: true, ended: true, year: this.st.year };
+        }
+      } else {
+        this.stopLoop();
+        this.pendingEvent = majorEvent;
+        this.awaitChoice = true;
+        this._emitRender();
+        const officialMoods = computeOfficialMoods(this.st, this.world.getWorldCtx(this.st.iso3));
+        this.onNewspaper?.(majorEvent, this.st, officialMoods, (optionKey) => this.resolveEventChoice(optionKey));
+        return { ok: true, year: targetYear, event: majorEvent };
+      }
+    }
+
+    this._emitRender();
+    return { ok: true, year: targetYear };
+  }
+
+  stepToChoice() {
+    if (this.screen !== 'game' || !this.st) {
+      return { ok: false, reason: 'not_in_game' };
+    }
+    if (this.awaitChoice || this.pendingEvent !== null || this.pendingReflectYear !== null) {
+      return { ok: false, reason: 'awaiting_choice' };
+    }
+    if (this.st.dead || Number(this.st.year) >= 2100) {
+      this._enterEnd();
+      return { ok: false, reason: 'ended' };
+    }
+
+    this.stopLoop();
+    this._suppressRender = true;
+    let guard = 0;
+    try {
+      while (
+        guard < 110
+        && this.screen === 'game'
+        && !this.awaitChoice
+        && this.pendingEvent === null
+        && this.pendingReflectYear === null
+        && !this.st.dead
+        && Number(this.st.year) < 2100
+      ) {
+        guard += 1;
+        this.advanceOneYear();
+      }
+    } finally {
+      this._suppressRender = false;
+    }
+
+    this._emitRender();
+    return {
+      ok: true,
+      screen: this.screen,
+      year: this.st.year,
+      awaitChoice: this.awaitChoice,
+    };
+  }
+
+  experiencePeer(peerOrIso3, requestedYear) {
+    const peer = typeof peerOrIso3 === 'string'
+      ? this.peers.find((p) => p.iso3 === peerOrIso3 || p.state?.iso3 === peerOrIso3)
+      : peerOrIso3;
+    if (!peer) return { ok: false, canTakeover: false, reason: 'peer_not_found' };
+
+    const snap = getTakeoverSnapshot(peer, requestedYear);
+    if (!snap.canTakeover || !snap.snapshot) {
+      return {
+        ok: false,
+        canTakeover: false,
+        mode: 'archive',
+        peer,
+        country: COUNTRIES_BY_ISO3[peer.iso3] || null,
+      };
+    }
+
+    this.stopLoop();
+    this.selfStack.push({
+      st: this.st,
+      world: this.world,
+      peers: this.peers,
+      ending: this.ending,
+      screen: this.screen,
+      reflectDone: new Set(this.reflectDone),
+      pendingMedia: { ...this.pendingMedia },
+      selectedIso3: this.selectedIso3,
+    });
+
+    const restored = restoreCountryState(snap.snapshot);
+    restored.dead = false;
+    restored.deathReason = null;
+    this.st = restored;
+    this.selectedIso3 = restored.iso3;
+
+    const savedTimeline = this.worldSnapshots.get(snap.year);
+    if (savedTimeline && savedTimeline.world) {
+      this.world = restoreWorldSnapshot(savedTimeline.world, restored.iso3, this._baseSeed);
+      this.peers = restorePeersSnapshot(savedTimeline.peers, restored.iso3, this._baseSeed);
+    } else if (this.world) {
+      const cloned = cloneWorldSnapshot(this.world);
+      cloned.year = snap.year;
+      cloned.era = getEraFromYear(snap.year);
+      this.world = restoreWorldSnapshot(cloned, restored.iso3, this._baseSeed);
+      this.peers = (this.peers || []).filter((p) => p.iso3 !== restored.iso3 && Number(p.state?.year ?? 2000) <= snap.year);
+    } else {
+      this.world = createWorldState(restored.iso3, makeRng(this._baseSeed));
+      this.world.year = snap.year;
+      this.world.era = getEraFromYear(snap.year);
+      this.peers = (this.peers || []).filter((p) => p.iso3 !== restored.iso3 && Number(p.state?.year ?? 2000) <= snap.year);
+    }
+    if (this.world.nations?.[restored.iso3]) {
+      syncCountryStateIntoNation(this.world, restored, this.world.nations[restored.iso3], true);
+      refreshRankings(this.world);
+    }
+
+    this.reflectDone = new Set(REFLECT_CHECKPOINT_YEARS.filter((y) => y <= Number(this.st.year)));
+    this.awaitChoice = false;
+    this.pendingEvent = null;
+    this.pendingReflectYear = null;
+    this._deferredEvent = null;
+
+    applyEraTheme(this.st.year, this.world?.nuclearWinter ?? 0);
+    if (this.st.dead || Number(this.st.year) >= 2100) {
+      this._enterEnd();
+    } else {
+      this.screen = 'game';
+      this.paused = false;
+      this.ending = null;
+      this._emitRender();
+    }
+
+    return {
+      ok: true,
+      canTakeover: true,
+      year: snap.year,
+      iso3: restored.iso3,
+      screen: this.screen,
+    };
+  }
+
+  exitExperience() {
+    if (this.selfStack.length === 0) {
+      return { ok: false, reason: 'empty_stack' };
+    }
+    this.stopLoop();
+    closeNewspaperModal();
+    closeSimpleModal();
+    closeWorldMapModal();
+
+    const prev = this.selfStack.pop();
+    this.st = prev.st;
+    this.world = prev.world;
+    this.peers = prev.peers;
+    this.ending = prev.ending;
+    this.screen = prev.screen;
+    this.reflectDone = prev.reflectDone;
+    this.pendingMedia = prev.pendingMedia;
+    this.selectedIso3 = prev.selectedIso3;
+    this.awaitChoice = false;
+    this.pendingEvent = null;
+    this.pendingReflectYear = null;
+    this._deferredEvent = null;
+    this.paused = this.screen === 'end';
+
+    applyEraTheme(this.st?.year ?? 2000, this.world?.nuclearWinter ?? 0);
+    this._emitRender();
+    return {
+      ok: true,
+      screen: this.screen,
+      iso3: this.st?.iso3,
+      year: this.st?.year,
+    };
+  }
+}
+
+/**
+ * Attach World 2100 UI to browser DOM roots (#app, #modal-root, #fx-root).
+ */
+export async function bootstrapWorld2100() {
+  const appEl = document.getElementById('app');
+  const modalRoot = document.getElementById('modal-root') || document.body;
+  const fxRoot = document.getElementById('fx-root');
+  if (!appEl) return null;
+
+  await Promise.all([initI18n(), initAtlasManifests()]);
+
+  const ctrl = new GameController();
+
+  const renderNow = () => {
+    renderApp(appEl, modalRoot, fxRoot, ctrl.getViewModel(), {
+      getRegionFilter: () => ctrl.regionFilter,
+      onSearchChange: (q) => { ctrl.searchQuery = q; },
+      onRegionChange: (region) => {
+        ctrl.regionFilter = region;
+        renderNow();
+      },
+      onSelectCountry: (iso3) => ctrl.openDossier(iso3),
+      onRandomCountry: () => ctrl.pickRandomCountry(),
+      onToggleClassroom: (checked) => ctrl.setClassroomMode(checked),
+      onGoHome: () => ctrl.goHome(),
+      onAcceptSeal: () => ctrl.startGame(ctrl.selectedIso3),
+      onTogglePause: () => ctrl.togglePause(),
+      onSetSpeed: (sp) => ctrl.setSpeed(sp),
+      onStepToChoice: () => ctrl.stepToChoice(),
+      onToggleAuto: () => ctrl.toggleAuto(),
+      onSwitchPolicy: (slot, val) => ctrl.switchPolicy(slot, val),
+      onUpgradeTech: (trackId) => ctrl.upgradeTechTrack(trackId),
+      onSpendSwiss: () => ctrl.spendBlackMoney(8, 'secret.cabinet_soothe'),
+      onAppeaseFaction: (fid) => ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid),
+      onOpenWorldMap: () => {
+        const wasPaused = ctrl.paused;
+        if (!wasPaused) ctrl.pause();
+        openWorldMapModal(ctrl.world, ctrl.st?.iso3, {
+          container: modalRoot,
+          onClose: () => {
+            if (!wasPaused && !ctrl.awaitChoice && ctrl.screen === 'game') {
+              ctrl.resume();
+            }
+          },
+        });
+      },
+      onLangChange: async (code) => {
+        await setLang(code);
+        renderNow();
+      },
+      onToggleFx: () => ctrl.toggleFx(),
+      onToggleReducedMotion: () => {
+        setReducedMotion(!isReducedMotion());
+        renderNow();
+      },
+      onExperiencePeer: (iso3) => {
+        const res = ctrl.experiencePeer(iso3);
+        if (res.canTakeover && ctrl.screen === 'game') {
+          ctrl.startLoop();
+        } else if (!res.canTakeover && res.mode === 'archive') {
+          showPeerArchiveModal(iso3, { container: modalRoot });
+        }
+      },
+      onPreviewPeerArchive: (iso3) => {
+        showPeerArchiveModal(iso3, { container: modalRoot });
+      },
+      onExitExperience: () => ctrl.exitExperience(),
+      onExportPoster: () => downloadPoster(ctrl.st, ctrl.world, ctrl.st?.reflectionQuotes || []),
+    });
+  };
+
+  ctrl._onRender = renderNow;
+  ctrl.onNewspaper = (ev, st, officialMoods, resolveFn) => {
+    showNewspaperModal(ev, st, officialMoods, (optKey) => resolveFn(optKey), {
+      container: modalRoot,
+      world: ctrl.world,
+      reducedMotion: !ctrl.fxEnabled || isReducedMotion(),
+    });
+  };
+  ctrl.onReflect = (year, st, resolveFn) => {
+    showReflectModal(year, st, (txt) => resolveFn(txt), { container: modalRoot });
+  };
+  ctrl.onTransitionFx = (kind) => {
+    triggerEndTransitionFx(fxRoot, kind, !ctrl.fxEnabled || isReducedMotion());
+  };
+
+  renderNow();
+  return ctrl;
+}
+
+if (typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.getElementById('app')) {
+  bootstrapWorld2100();
+}

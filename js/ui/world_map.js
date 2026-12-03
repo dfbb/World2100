@@ -1,0 +1,460 @@
+/**
+ * World Situation Map modal & borderless fuzzy Canvas projection:
+ * - Zero border lines or disputed territory lines
+ * - 193 nation bubbles scaled by PowerScore, colored by bloc / war / nuclear / singularity / fallen
+ * - Toggleable Top 15 PowerScore vs ProsperityScore leaderboard + Doomsday Clock gauge
+ */
+
+import { COUNTRIES_193 } from '../data/countries_193.js';
+import { t, countryName, getLang, getDir, biDiNum } from '../i18n/index.js';
+import { computePowerScore, computeProsperityScore } from '../engine/world_sim.js';
+import { getWorldMapUrl } from './atlas.js';
+
+let activeWorldMapState = null;
+
+const BLOC_COLORS = Object.freeze({
+  atlantic: '#2563eb',
+  continental: '#ea580c',
+  non_aligned: '#059669',
+  isolated: '#7c3aed',
+  collectivist: '#db2777',
+  sovereign: '#ca8a04',
+  multipolar: '#0891b2',
+});
+
+const LAND_BLOBS = Object.freeze([
+  // [cxNorm, cyNorm, rxNorm, ryNorm, rotRad, fill] — fuzzy borderless landmasses
+  [0.215, 0.31, 0.125, 0.155, -0.18, 'rgba(186, 206, 174, 0.78)'],
+  [0.295, 0.65, 0.075, 0.185, 0.12, 'rgba(182, 202, 170, 0.78)'],
+  [0.515, 0.25, 0.088, 0.095, -0.06, 'rgba(190, 208, 176, 0.78)'],
+  [0.528, 0.56, 0.088, 0.195, 0.05, 'rgba(194, 206, 168, 0.78)'],
+  [0.725, 0.35, 0.145, 0.175, 0.08, 'rgba(184, 204, 172, 0.78)'],
+  [0.825, 0.73, 0.068, 0.082, -0.15, 'rgba(188, 206, 176, 0.78)'],
+]);
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function resolveNationColor(nation, world) {
+  if (!nation || nation.status === 'fallen' || nation.status === 'dissolved' || nation.status === 'submerged') {
+    return 'rgba(115, 125, 138, 0.45)';
+  }
+  if (nation.status === 'nuked') {
+    return '#dc2626';
+  }
+  const holders = world?.singularityHolders || {};
+  if (holders.agi === nation.iso3 || holders.superhuman === nation.iso3 || nation.singularityTrack) {
+    return '#f59e0b';
+  }
+  if (nation.atWarWith) {
+    return '#ef4444';
+  }
+  return BLOC_COLORS[nation.bloc] || '#0d9488';
+}
+
+function buildSortedEntries(world, rankMode) {
+  const year = Number(world?.year ?? 2000);
+  const nations = world?.nations || {};
+  const list = COUNTRIES_193.map((c) => {
+    const n = nations[c.iso3] || {
+      iso3: c.iso3,
+      iso2: c.iso2,
+      gdp: c.init2000.gdp,
+      pop: c.init2000.pop,
+      gdpPpp: c.init2000.gdpPpp,
+      tech: c.init2000.tech,
+      stability: c.init2000.stability,
+      happiness: c.init2000.happiness,
+      le: c.init2000.le,
+      status: 'active',
+      powerRank: 193,
+      prosperityRank: 193,
+      initProsperityRank: 193,
+    };
+    const powerScore = Number(n.powerScore) > 0 ? Number(n.powerScore) : computePowerScore(n, year);
+    const prosperityScore = Number(n.prosperityScore) > 0 ? Number(n.prosperityScore) : computeProsperityScore(n);
+    return {
+      iso3: c.iso3,
+      iso2: c.iso2,
+      status: n.status || 'active',
+      powerScore,
+      prosperityScore,
+      powerRank: Number(n.powerRank) || 0,
+      prosperityRank: Number(n.prosperityRank) || 0,
+      atWarWith: n.atWarWith || null,
+      singularityTrack: n.singularityTrack || null,
+      hasNukes: Boolean(n.hasNukes),
+    };
+  });
+
+  const isProsperity = rankMode === 'prosperity';
+  list.sort((a, b) => {
+    const aActive = a.status === 'active' ? 1 : 0;
+    const bActive = b.status === 'active' ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+    return isProsperity
+      ? b.prosperityScore - a.prosperityScore
+      : b.powerScore - a.powerScore;
+  });
+
+  return list.map((item, idx) => ({
+    ...item,
+    rank: idx + 1,
+    score: isProsperity ? item.prosperityScore : item.powerScore,
+  }));
+}
+
+/**
+ * Build pure data model for the world situation modal (Top 15 + Doomsday Clock).
+ * @param {object} world
+ * @param {string} [playerIso3]
+ * @param {'power'|'prosperity'} [rankMode='power']
+ * @returns {object}
+ */
+export function buildWorldMapModel(world, playerIso3 = null, rankMode = 'power') {
+  const safeWorld = world && typeof world === 'object' ? world : { year: 2000, era: 1, nations: {} };
+  const mode = rankMode === 'prosperity' ? 'prosperity' : 'power';
+  const sorted = buildSortedEntries(safeWorld, mode);
+  const top15 = sorted.slice(0, 15);
+  const targetIso = playerIso3 || safeWorld.playerIso3 || null;
+  const playerEntry = targetIso ? sorted.find((e) => e.iso3 === targetIso) || null : null;
+
+  let activeCount = 0;
+  for (const item of sorted) {
+    if (item.status === 'active') activeCount += 1;
+  }
+
+  const doomsdayClock = Math.max(5, Math.min(100, Number(safeWorld.doomsdayClock ?? 15)));
+  const minutesToMidnight = Math.max(0.5, Number(((105 - doomsdayClock) * 0.14).toFixed(1)));
+  const nuclearWinter = Math.max(0, Number(safeWorld.nuclearWinter ?? 0));
+
+  let playerRankDelta = 0;
+  if (playerEntry && targetIso) {
+    const initNation = safeWorld.nations?.[targetIso];
+    const baseRank = mode === 'prosperity'
+      ? Number(initNation?.initProsperityRank || playerEntry.rank)
+      : Number(safeWorld.powerRankMap?.[targetIso] ? (initNation?.initPowerRank || playerEntry.rank) : playerEntry.rank);
+    playerRankDelta = baseRank - playerEntry.rank;
+  }
+
+  return {
+    year: Number(safeWorld.year ?? 2000),
+    era: Number(safeWorld.era ?? 1),
+    rankMode: mode,
+    doomsdayClock,
+    minutesToMidnight,
+    nuclearWinter,
+    activeCount,
+    top15,
+    playerEntry,
+    playerRankDelta,
+    dir: getDir(),
+  };
+}
+
+function drawFuzzyBlob(ctx, cx, cy, rx, ry, rot, fill) {
+  ctx.save();
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  if (typeof ctx.ellipse === 'function') {
+    ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  } else {
+    ctx.arc(cx, cy, (rx + ry) * 0.5, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Render abstract borderless fuzzy world map + 193 nation bubbles onto a 2D Canvas.
+ * @param {HTMLCanvasElement|object} canvas
+ * @param {object} world
+ * @param {string|null} [playerIso3]
+ * @param {{ backdropImage?: object }} [options]
+ */
+export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const w = Number(canvas.width || 960);
+  const h = Number(canvas.height || 540);
+  const year = Number(world?.year ?? 2000);
+  const nuclearWinter = Number(world?.nuclearWinter ?? 0);
+
+  // Soft parchment ocean backdrop (ash tone during nuclear winter)
+  ctx.fillStyle = nuclearWinter >= 20 ? '#31373d' : '#cfe2e8';
+  ctx.fillRect(0, 0, w, h);
+
+  // Gentle grid graticules (non-political)
+  ctx.save();
+  ctx.strokeStyle = nuclearWinter >= 20 ? 'rgba(200,210,220,0.12)' : 'rgba(29, 78, 95, 0.12)';
+  ctx.lineWidth = 1;
+  for (let gx = 1; gx < 6; gx += 1) {
+    ctx.beginPath();
+    ctx.moveTo((w * gx) / 6, 0);
+    ctx.lineTo((w * gx) / 6, h);
+    ctx.stroke();
+  }
+  for (let gy = 1; gy < 4; gy += 1) {
+    ctx.beginPath();
+    ctx.moveTo(0, (h * gy) / 4);
+    ctx.lineTo(w, (h * gy) / 4);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (options.backdropImage) {
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.drawImage(options.backdropImage, 0, 0, w, h);
+    ctx.restore();
+  }
+
+  // Fuzzy organic borderless continents (strictly no border lines)
+  for (const [cxn, cyn, rxn, ryn, rot, fill] of LAND_BLOBS) {
+    const blobFill = nuclearWinter >= 20 ? 'rgba(110, 114, 108, 0.65)' : fill;
+    drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w, ryn * h, rot, blobFill);
+    drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w * 1.12, ryn * h * 1.12, rot, 'rgba(180, 198, 165, 0.22)');
+  }
+
+  const nations = world?.nations || {};
+  const scores = COUNTRIES_193.map((c) => {
+    const n = nations[c.iso3];
+    const s = n ? (Number(n.powerScore) || computePowerScore(n, year)) : computePowerScore({ ...c.init2000, status: 'active' }, year);
+    return s;
+  });
+  const maxScore = Math.max(1, ...scores);
+
+  const sortedForLabels = [];
+  const activeTarget = playerIso3 || world?.playerIso3 || null;
+
+  for (let i = 0; i < COUNTRIES_193.length; i += 1) {
+    const c = COUNTRIES_193[i];
+    const n = nations[c.iso3] || { iso3: c.iso3, status: 'active', bloc: 'non_aligned' };
+    const score = scores[i];
+    const x = Math.max(12, Math.min(w - 12, Number(c.mapXY?.[0] ?? 0.5) * w));
+    const y = Math.max(12, Math.min(h - 12, Number(c.mapXY?.[1] ?? 0.5) * h));
+    const rel = Math.pow(Math.max(0.0001, score) / maxScore, 0.22);
+    const radius = n.status === 'active' ? (3.2 + rel * 16.5) : 3.2;
+    const color = resolveNationColor(n, world);
+    const isPlayer = c.iso3 === activeTarget;
+
+    if (isPlayer) {
+      ctx.save();
+      ctx.strokeStyle = '#9b2226';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = n.status === 'active' ? 0.84 : 0.45;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = isPlayer ? 2.2 : 1;
+    ctx.strokeStyle = isPlayer ? '#ffffff' : 'rgba(15, 23, 42, 0.35)';
+    ctx.stroke();
+    ctx.restore();
+
+    if (n.status === 'active') {
+      sortedForLabels.push({ iso3: c.iso3, iso2: c.iso2, x, y, radius, score, isPlayer });
+    }
+  }
+
+  // Draw crisp labels for player + top 5 powers only to avoid clutter
+  sortedForLabels.sort((a, b) => b.score - a.score);
+  const labelPicks = new Map();
+  for (const item of sortedForLabels.slice(0, 5)) {
+    labelPicks.set(item.iso3, item);
+  }
+  const playerItem = sortedForLabels.find((i) => i.isPlayer);
+  if (playerItem) labelPicks.set(playerItem.iso3, playerItem);
+
+  ctx.save();
+  ctx.font = '700 11px sans-serif';
+  ctx.textAlign = 'center';
+  for (const item of labelPicks.values()) {
+    const label = item.isPlayer ? `★ ${item.iso3}` : item.iso3;
+    ctx.fillStyle = item.isPlayer ? '#9b2226' : '#1e293b';
+    ctx.fillText(label, item.x, Math.max(12, item.y - item.radius - 4));
+  }
+  ctx.restore();
+}
+
+function buildTop15RowsHtml(model) {
+  const lang = getLang();
+  return model.top15
+    .map((row) => {
+      const isPlayer = model.playerEntry?.iso3 === row.iso3;
+      const name = countryName(row.iso2, lang);
+      const statusBadge = row.status !== 'active'
+        ? `<span class="world-row-status">${escapeHtml(t(`game.status_${row.status}`))}</span>`
+        : (row.singularityTrack ? '✨' : (row.atWarWith ? '⚔️' : ''));
+      const scoreDisp = model.rankMode === 'prosperity'
+        ? row.score.toFixed(1)
+        : Math.round(row.score).toLocaleString();
+      return (
+        `<div class="world-rank-row${isPlayer ? ' is-player' : ''}" data-iso3="${escapeHtml(row.iso3)}">`
+        + `<span class="world-rank-num">${biDiNum(`#${row.rank}`)}</span>`
+        + `<img class="flag-icon" src="assets/flags/${escapeHtml(row.iso2.toLowerCase())}.svg" alt="${escapeHtml(row.iso3)}" />`
+        + `<span class="world-rank-name">${escapeHtml(name)}</span>`
+        + `<span class="world-rank-score">${biDiNum(scoreDisp)} ${statusBadge}</span>`
+        + '</div>'
+      );
+    })
+    .join('');
+}
+
+function buildWorldModalHtml(model) {
+  const clockColor = model.doomsdayClock >= 70
+    ? '#dc2626'
+    : (model.doomsdayClock >= 40 ? '#d97706' : '#16a34a');
+  const topTitle = model.rankMode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
+  const deltaStr = model.playerRankDelta > 0
+    ? `▲${model.playerRankDelta}`
+    : (model.playerRankDelta < 0 ? `▼${Math.abs(model.playerRankDelta)}` : '—');
+  const playerBanner = model.playerEntry
+    ? `<div class="world-player-rank">${escapeHtml(t('world.player_rank_delta', { rank: model.playerEntry.rank, delta: deltaStr }))}</div>`
+    : '';
+
+  return (
+    `<div class="world-map-modal newspaper-backdrop is-open" role="dialog" aria-modal="true" dir="${escapeHtml(model.dir)}">`
+    + '<article class="world-map-sheet panel-card">'
+    + '<header class="world-map-header">'
+    + `<div><h2 class="world-map-title">${escapeHtml(t('world.title'))}</h2><p class="world-map-sub">${escapeHtml(t('world.no_borders_note'))} · ${biDiNum(model.year)}</p></div>`
+    + `<button type="button" class="dq-btn dq-btn--ghost world-close-btn">${escapeHtml(t('ui.close'))}</button>`
+    + '</header>'
+    + '<div class="world-map-grid">'
+    + '<div class="world-map-canvas-col">'
+    + '<canvas class="world-map-canvas" width="960" height="540"></canvas>'
+    + '<div class="world-legend-row">'
+    + `<span class="pill-badge"><i class="wl-dot wl-dot--active"></i>${escapeHtml(t('world.legend_active'))}</span>`
+    + `<span class="pill-badge"><i class="wl-dot wl-dot--war"></i>${escapeHtml(t('world.legend_war'))}</span>`
+    + `<span class="pill-badge"><i class="wl-dot wl-dot--nuked"></i>${escapeHtml(t('world.legend_nuked'))}</span>`
+    + `<span class="pill-badge"><i class="wl-dot wl-dot--sing"></i>${escapeHtml(t('world.legend_singularity'))}</span>`
+    + `<span class="pill-badge"><i class="wl-dot wl-dot--fallen"></i>${escapeHtml(t('world.legend_fallen'))}</span>`
+    + '</div>'
+    + '</div>'
+    + '<aside class="world-map-side">'
+    + '<div class="world-doomsday panel-card">'
+    + `<div class="panel-title"><span>⏳ ${escapeHtml(t('world.doomsday_clock'))}</span><span>${biDiNum(t('world.active_nations', { active: model.activeCount }))}</span></div>`
+    + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${model.doomsdayClock}%;background:${clockColor};"></div></div>`
+    + `<div class="world-doomsday-meta">${escapeHtml(t('world.minutes_to_midnight', { mins: model.minutesToMidnight, clock: model.doomsdayClock }))}</div>`
+    + '</div>'
+    + '<div class="world-leaderboard panel-card">'
+    + '<div class="world-tab-row">'
+    + `<button type="button" class="dq-btn world-tab-btn${model.rankMode === 'power' ? ' dq-btn--primary' : ' dq-btn--ghost'}" data-rank-mode="power">${escapeHtml(t('world.tab_power'))}</button>`
+    + `<button type="button" class="dq-btn world-tab-btn${model.rankMode === 'prosperity' ? ' dq-btn--primary' : ' dq-btn--ghost'}" data-rank-mode="prosperity">${escapeHtml(t('world.tab_prosperity'))}</button>`
+    + '</div>'
+    + `<h3 class="world-top-heading">${escapeHtml(topTitle)}</h3>`
+    + playerBanner
+    + `<div class="world-rank-list dq-scroll">${buildTop15RowsHtml(model)}</div>`
+    + '</div>'
+    + '</aside>'
+    + '</div>'
+    + '</article>'
+    + '</div>'
+  );
+}
+
+export function closeWorldMapModal() {
+  if (!activeWorldMapState) return;
+  const { backdrop, doc, onKeyDown, onClose } = activeWorldMapState;
+  activeWorldMapState = null;
+  if (doc && typeof doc.removeEventListener === 'function' && onKeyDown) {
+    doc.removeEventListener('keydown', onKeyDown);
+  }
+  if (backdrop && typeof backdrop.remove === 'function') {
+    backdrop.remove();
+  }
+  if (typeof onClose === 'function') {
+    onClose();
+  }
+}
+
+/**
+ * Open the World Situation Map modal (works cleanly in browser DOM and headless Node).
+ * @param {object} world
+ * @param {string|null} [playerIso3]
+ * @param {{ document?: object, container?: object, rankMode?: 'power'|'prosperity', onClose?: () => void }} [handlers]
+ * @returns {{ mounted: boolean, html: string, model: object, close: () => void }}
+ */
+export function openWorldMapModal(world, playerIso3 = null, handlers = {}) {
+  let currentMode = handlers.rankMode === 'prosperity' ? 'prosperity' : 'power';
+  const model = buildWorldMapModel(world, playerIso3, currentMode);
+  const html = buildWorldModalHtml(model);
+  const doc = handlers.document || (typeof document !== 'undefined' ? document : null);
+  const mountTarget = handlers.container || doc?.body || null;
+
+  if (!doc || typeof doc.createElement !== 'function' || !mountTarget || typeof mountTarget.appendChild !== 'function') {
+    return { mounted: false, html, model, close: closeWorldMapModal };
+  }
+
+  closeWorldMapModal();
+
+  const wrapper = doc.createElement('div');
+  wrapper.innerHTML = html;
+  const backdrop = wrapper.children?.[0] || wrapper.firstElementChild || wrapper;
+
+  const paintCanvas = () => {
+    const canvas = backdrop.querySelector?.('.world-map-canvas');
+    if (!canvas) return;
+    drawWorldMapCanvas(canvas, world, playerIso3);
+    if (typeof Image !== 'undefined') {
+      const img = new Image();
+      img.onload = () => drawWorldMapCanvas(canvas, world, playerIso3, { backdropImage: img });
+      img.src = getWorldMapUrl();
+    }
+  };
+
+  const rebind = () => {
+    const closeBtn = backdrop.querySelector?.('.world-close-btn');
+    if (closeBtn) {
+      closeBtn.onclick = closeWorldMapModal;
+    }
+    const tabBtns = backdrop.querySelectorAll?.('.world-tab-btn') || [];
+    for (const btn of tabBtns) {
+      btn.onclick = () => {
+        const nextMode = btn.getAttribute?.('data-rank-mode') || btn.dataset?.rankMode;
+        if (!nextMode || nextMode === currentMode) return;
+        currentMode = nextMode === 'prosperity' ? 'prosperity' : 'power';
+        const nextModel = buildWorldMapModel(world, playerIso3, currentMode);
+        const listEl = backdrop.querySelector?.('.world-rank-list');
+        const headingEl = backdrop.querySelector?.('.world-top-heading');
+        if (listEl) listEl.innerHTML = buildTop15RowsHtml(nextModel);
+        if (headingEl) headingEl.textContent = currentMode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
+        for (const b of backdrop.querySelectorAll?.('.world-tab-btn') || []) {
+          const m = b.getAttribute?.('data-rank-mode') || b.dataset?.rankMode;
+          b.className = `dq-btn world-tab-btn${m === currentMode ? ' dq-btn--primary' : ' dq-btn--ghost'}`;
+        }
+      };
+    }
+  };
+
+  const onKeyDown = (evt) => {
+    if (evt?.key === 'Escape') {
+      closeWorldMapModal();
+    }
+  };
+  if (typeof doc.addEventListener === 'function') {
+    doc.addEventListener('keydown', onKeyDown);
+  }
+
+  activeWorldMapState = { backdrop, doc, onKeyDown, onClose: handlers.onClose };
+  mountTarget.appendChild(backdrop);
+  paintCanvas();
+  rebind();
+
+  return { mounted: true, html, model, element: backdrop, close: closeWorldMapModal };
+}
