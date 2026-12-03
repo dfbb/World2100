@@ -62,6 +62,100 @@ const UN_COUNTRY_OVERRIDES = {
     TL: '東帝汶',
     CV: '維德角',
     SZ: '史瓦帝尼',
+    CZ: '捷克',
+    MK: '北馬其頓',
+    TR: '土耳其',
+    MM: '緬甸',
+  },
+  es: {
+    MM: 'Myanmar',
+    CV: 'Cabo Verde',
+    SZ: 'Esuatini',
+    CZ: 'Chequia',
+    MK: 'Macedonia del Norte',
+    TR: 'Türkiye',
+    TL: 'Timor-Leste',
+  },
+  pt: {
+    MM: 'Mianmar',
+    CV: 'Cabo Verde',
+    SZ: 'Essuatíni',
+    CZ: 'Tchéquia',
+    MK: 'Macedônia do Norte',
+    TR: 'Türkiye',
+    TL: 'Timor-Leste',
+  },
+  fr: {
+    MM: 'Myanmar',
+    CV: 'Cabo Verde',
+    SZ: 'Eswatini',
+    CZ: 'Tchéquie',
+    MK: 'Macédoine du Nord',
+    TR: 'Türkiye',
+    TL: 'Timor-Leste',
+  },
+  ja: {
+    MM: 'ミャンマー',
+    CV: 'カーボベルデ',
+    SZ: 'エスワティニ',
+    CZ: 'チェコ',
+    MK: '北マケドニア',
+    TR: 'トルコ',
+    TL: '東ティモール',
+  },
+  ko: {
+    MM: '미얀마',
+    CV: '카보베르데',
+    SZ: '에스와티니',
+    CZ: '체코',
+    MK: '북마케도니아',
+    TR: '튀르키예',
+    TL: '동티모르',
+  },
+  de: {
+    MM: 'Myanmar',
+    CV: 'Cabo Verde',
+    SZ: 'Eswatini',
+    CZ: 'Tschechien',
+    MK: 'Nordmazedonien',
+    TR: 'Türkiye',
+    TL: 'Timor-Leste',
+  },
+  hi: {
+    MM: 'म्यांमार',
+    CV: 'काबो वर्डे',
+    SZ: 'एस्वाटिनी',
+    CZ: 'चेकिया',
+    MK: 'उत्तरी मकदूनिया',
+    TR: 'तुर्किये',
+    TL: 'तिमोर-लेस्ते',
+  },
+  id: {
+    MM: 'Myanmar',
+    CV: 'Cabo Verde',
+    SZ: 'Eswatini',
+    CZ: 'Ceko',
+    MK: 'Makedonia Utara',
+    TR: 'Türkiye',
+    TL: 'Timor-Leste',
+  },
+  ar: {
+    MM: 'ميانمار',
+    CV: 'كابو فيردي',
+    SZ: 'إسواتيني',
+    CZ: 'التشيك',
+    MK: 'مقدونيا الشمالية',
+    TR: 'تركيا',
+    TL: 'تيمور الشرقية',
+  },
+  ru: {
+    MM: 'Мьянма',
+    CV: 'Кабо-Верде',
+    SZ: 'Эсватини',
+    CZ: 'Чехия',
+    MK: 'Северная Македония',
+    TR: 'Турция',
+    TL: 'Восточный Тимор',
   },
 };
 
@@ -454,4 +548,15 @@ function escapeBdi(str) {
 export function biDiNum(val) {
   const safe = val === undefined || val === null ? '' : escapeBdi(val);
   return `<bdi dir="ltr">${safe}</bdi>`;
+}
+
+/**
+ * Wrap plain-text numeric/rank/year tokens with Unicode LTR isolation marks (LRI/PDI: \u2066...\u2069)
+ * for non-HTML contexts (e.g., Canvas posters or SVG text under RTL locales).
+ * @param {string|number} val
+ * @returns {string}
+ */
+export function biDiIsolate(val) {
+  const safe = val === undefined || val === null ? '' : String(val);
+  return `\u2066${safe}\u2069`;
 }
