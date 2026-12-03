@@ -1,0 +1,161 @@
+/* Dragon Quest Retro RPG Frame, Buttons, Parchment, Progress Bars & Sprites */
+
+.dq-box {
+  position: relative;
+  background: linear-gradient(180deg, #163b8a 0%, #0b1f54 100%);
+  color: #f8faff;
+  border: 3px solid #f4f7ff;
+  border-radius: 8px;
+  outline: 2px solid #09122b;
+  box-shadow: 0 6px 0 rgba(8, 16, 40, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.16);
+  padding: 14px 16px;
+  text-align: start;
+}
+
+.dq-parchment {
+  position: relative;
+  background: linear-gradient(180deg, #faf3e1 0%, #efe2c4 100%);
+  color: #211a11;
+  border: 3px double #755832;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(34, 24, 12, 0.18), inset 0 0 24px rgba(139, 102, 50, 0.12);
+  padding: 16px 18px;
+  text-align: start;
+}
+
+.dq-ribbon {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+  padding-inline: 16px;
+  background: linear-gradient(180deg, #f3cd69 0%, #c98e27 100%);
+  color: #251703;
+  border: 2px solid #593a0b;
+  border-radius: 4px;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 0 3px 0 rgba(54, 34, 6, 0.35);
+  overflow-wrap: anywhere;
+}
+
+.dq-btn {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 38px;
+  padding-block: 8px;
+  padding-inline: 14px;
+  border-radius: 6px;
+  border: 2px solid #493822;
+  background: linear-gradient(180deg, #f7eed6 0%, #dfd0ab 100%);
+  color: #21180d;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 3px 0 #493822;
+  transition: transform 0.1s ease, filter 0.15s ease;
+  overflow-wrap: anywhere;
+}
+
+.dq-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.dq-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #493822;
+}
+
+.dq-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dq-btn--primary {
+  background: linear-gradient(180deg, #b83236 0%, #861c20 100%);
+  border-color: #480e11;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #480e11;
+}
+
+.dq-btn--gold {
+  background: linear-gradient(180deg, #f6d573 0%, #cf9229 100%);
+  border-color: #5d3f0c;
+  color: #221504;
+  box-shadow: 0 3px 0 #5d3f0c;
+}
+
+.dq-btn--ghost {
+  background: transparent;
+  color: var(--era-ink);
+  border-color: var(--era-border);
+  box-shadow: none;
+}
+
+/* Progress meter bar */
+.dq-bar {
+  position: relative;
+  inline-size: 100%;
+  block-size: 10px;
+  border-radius: 999px;
+  background: rgba(16, 24, 34, 0.22);
+  border: 1px solid var(--era-border);
+  overflow: hidden;
+}
+
+.dq-bar__fill {
+  block-size: 100%;
+  inline-size: var(--bar-pct, 50%);
+  background: linear-gradient(90deg, var(--era-accent) 0%, #eab308 100%);
+  border-radius: inherit;
+  transition: inline-size 0.35s ease;
+}
+
+/* Sprite containers (M1 vector/emoji placeholder and M2 atlas slice) */
+.dq-sprite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  line-height: 1;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.dq-sprite--placeholder {
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.dq-sprite--atlas {
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+/* Stamp / wax seal decoration for dossier and modal choices */
+.dq-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: 4px;
+  padding-inline: 10px;
+  border: 2px solid #9b2226;
+  border-radius: 999px;
+  color: #9b2226;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transform: rotate(-4deg);
+}
+
+/* Logical scrollbar styling */
+.dq-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--era-border) transparent;
+}
