@@ -1,0 +1,439 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+
+import { EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
+import { MOOD_KEYS } from '../js/engine/mood.js';
+import {
+  removeChromaKeyBfs,
+  resolveRawInput,
+  packGridAtlas,
+  cleanPortrait,
+  packUiAtlas,
+  packEventBanner,
+  packWorldMap,
+  main as packAtlasMain,
+  ATLAS_KEY_SETS,
+  OFFICIAL_ROLES,
+  OFFICIAL_VARIANTS,
+  UI_SLICE_KEYS,
+} from '../scripts/pack_atlas.mjs';
+import { validateEvents } from '../scripts/validate_events.mjs';
+
+function makeTempDir(prefix = 'world2100-pack-atlas-') {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function setPixel(buf, width, x, y, r, g, b, a = 255) {
+  const idx = (y * width + x) * 4;
+  buf[idx] = r;
+  buf[idx + 1] = g;
+  buf[idx + 2] = b;
+  buf[idx + 3] = a;
+}
+
+function fillRect(buf, width, height, x0, y0, w, h, rgba) {
+  const [r, g, b, a = 255] = rgba;
+  const xEnd = Math.min(width, x0 + w);
+  const yEnd = Math.min(height, y0 + h);
+  for (let y = Math.max(0, y0); y < yEnd; y += 1) {
+    for (let x = Math.max(0, x0); x < xEnd; x += 1) {
+      setPixel(buf, width, x, y, r, g, b, a);
+    }
+  }
+}
+
+function fillCircle(buf, width, height, cx, cy, radius, rgba) {
+  const [r, g, b, a = 255] = rgba;
+  const r2 = radius * radius;
+  for (let y = Math.max(0, Math.floor(cy - radius)); y <= Math.min(height - 1, Math.ceil(cy + radius)); y += 1) {
+    for (let x = Math.max(0, Math.floor(cx - radius)); x <= Math.min(width - 1, Math.ceil(cx + radius)); x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= r2) {
+        setPixel(buf, width, x, y, r, g, b, a);
+      }
+    }
+  }
+}
+
+describe('scripts/pack_atlas.mjs', () => {
+  it('strips #FF00FF magenta background via BFS, centers +-12px shifted 4x4 grid icons, and writes 1024x1024 RGBA + JSON', async () => {
+    const tmpDir = makeTempDir();
+    try {
+      const W = 1024;
+      const H = 1024;
+      const raw = Buffer.alloc(W * H * 4);
+      fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+      for (let row = 0; row < 4; row += 1) {
+        for (let col = 0; col < 4; col += 1) {
+          const idx = row * 4 + col;
+          const dx = col % 2 === 0 ? -12 : 12;
+          const dy = row % 2 === 0 ? -12 : 12;
+          const cx = col * 256 + 128 + dx;
+          const cy = row * 256 + 128 + dy;
+
+          // Dark DQ outline + bright colored fill + enclosed white highlight
+          const color = [
+            40 + ((idx * 37) % 180),
+            60 + ((idx * 71) % 170),
+            50 + ((idx * 97) % 180),
+            255,
+          ];
+          fillCircle(raw, W, H, cx, cy, 74, [28, 18, 14, 255]);
+          fillCircle(raw, W, H, cx, cy, 66, color);
+          fillCircle(raw, W, H, cx - 18, cy - 18, 12, [255, 255, 255, 255]);
+        }
+      }
+
+      const inputPath = path.join(tmpDir, 'raw_moods.png');
+      const outputPng = path.join(tmpDir, 'icons_moods.png');
+      const outputJson = path.join(tmpDir, 'icons_moods.json');
+      await sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png().toFile(inputPath);
+
+      const manifest = await packGridAtlas({
+        inputPath,
+        outputPng,
+        outputJson,
+        cols: 4,
+        rows: 4,
+        cellSize: 256,
+        keys: MOOD_KEYS,
+      });
+
+      assert.equal(manifest.width, 1024);
+      assert.equal(manifest.height, 1024);
+      assert.equal(Object.keys(manifest.frames).length, 16);
+
+      const savedJson = JSON.parse(fs.readFileSync(outputJson, 'utf8'));
+      assert.equal(savedJson.width, 1024);
+      assert.equal(savedJson.height, 1024);
+
+      const outImg = sharp(outputPng);
+      const meta = await outImg.metadata();
+      assert.equal(meta.width, 1024);
+      assert.equal(meta.height, 1024);
+      assert.equal(meta.hasAlpha, true);
+
+      const { data, info } = await outImg.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      assert.equal(info.width, 1024);
+      assert.equal(info.height, 1024);
+
+      const cornerCoords = [
+        [0, 0],
+        [1023, 0],
+        [0, 1023],
+        [1023, 1023],
+      ];
+      for (const [cx, cy] of cornerCoords) {
+        assert.equal(data[(cy * 1024 + cx) * 4 + 3], 0, `Corner (${cx},${cy}) alpha must be 0`);
+      }
+
+      for (let i = 0; i < MOOD_KEYS.length; i += 1) {
+        const key = MOOD_KEYS[i];
+        const col = i % 4;
+        const row = Math.floor(i / 4);
+        const frame = savedJson.frames[key];
+        assert.deepEqual(frame, { x: col * 256, y: row * 256, w: 256, h: 256 });
+
+        // Cell corners must be transparent
+        for (const [ox, oy] of [[0, 0], [255, 0], [0, 255], [255, 255]]) {
+          const px = frame.x + ox;
+          const py = frame.y + oy;
+          assert.equal(data[(py * 1024 + px) * 4 + 3], 0, `Cell ${key} corner (${ox},${oy}) must be transparent`);
+        }
+
+        // Centroid of opaque pixels inside cell must be centered within < 8px of (127.5, 127.5)
+        let sumX = 0;
+        let sumY = 0;
+        let count = 0;
+        let whiteInnerCount = 0;
+        for (let y = 0; y < 256; y += 1) {
+          for (let x = 0; x < 256; x += 1) {
+            const o = ((frame.y + y) * 1024 + (frame.x + x)) * 4;
+            const a = data[o + 3];
+            if (a > 128) {
+              sumX += x;
+              sumY += y;
+              count += 1;
+              if (data[o] > 240 && data[o + 1] > 240 && data[o + 2] > 240) {
+                whiteInnerCount += 1;
+              }
+            }
+          }
+        }
+        assert.ok(count > 5000, `Cell ${key} must have non-empty icon pixels`);
+        assert.ok(whiteInnerCount > 100, `Cell ${key} enclosed white highlight must stay opaque`);
+        const centroidX = sumX / count;
+        const centroidY = sumY / count;
+        const dist = Math.hypot(centroidX - 127.5, centroidY - 127.5);
+        assert.ok(dist < 8, `Cell ${key} centroid (${centroidX.toFixed(1)}, ${centroidY.toFixed(1)}) off-center by ${dist.toFixed(2)}px`);
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('removeChromaKeyBfs strips outer #FFFFFF without removing enclosed white inside dark outline', () => {
+    const W = 128;
+    const H = 128;
+    const raw = Buffer.alloc(W * H * 4);
+    fillRect(raw, W, H, 0, 0, W, H, [255, 255, 255, 255]);
+    fillCircle(raw, W, H, 64, 64, 40, [24, 18, 16, 255]);
+    fillCircle(raw, W, H, 64, 64, 28, [255, 255, 255, 255]);
+
+    const cleaned = removeChromaKeyBfs(raw, W, H, { bgTolerance: 40 });
+    assert.equal(cleaned[3], 0, 'Outer corner must be transparent');
+    assert.equal(cleaned[((H - 1) * W + (W - 1)) * 4 + 3], 0, 'Bottom-right corner must be transparent');
+    assert.equal(cleaned[(64 * W + 64) * 4 + 3], 255, 'Enclosed white center must stay opaque');
+  });
+
+  it('resolves .jpg raw inputs and cleanly keys JPEG-compressed #FF00FF portraits to 512x512 transparent PNG without magenta halo', async () => {
+    const tmpDir = makeTempDir();
+    try {
+      const W = 640;
+      const H = 640;
+      const raw = Buffer.alloc(W * H * 4);
+      fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+      // Off-center Q-style bust silhouette: dark outline + skin + coat
+      fillCircle(raw, W, H, 340, 260, 118, [30, 20, 16, 255]);
+      fillCircle(raw, W, H, 340, 260, 108, [242, 208, 180, 255]);
+      fillRect(raw, W, H, 205, 360, 270, 230, [30, 20, 16, 255]);
+      fillRect(raw, W, H, 215, 370, 250, 210, [34, 78, 59, 255]);
+
+      const rawJpg = path.join(tmpDir, 'finance_east_asia.jpg');
+      const outputPng = path.join(tmpDir, 'out_portrait.png');
+      await sharp(raw, { raw: { width: W, height: H, channels: 4 } })
+        .removeAlpha()
+        .jpeg({ quality: 85 })
+        .toFile(rawJpg);
+
+      const resolved = resolveRawInput(tmpDir, 'finance_east_asia');
+      assert.equal(resolved, rawJpg);
+
+      await cleanPortrait({ inputPath: resolved, outputPng, size: 512 });
+
+      const stat = fs.statSync(outputPng);
+      assert.ok(stat.size <= 180 * 1024, `Portrait size ${stat.size} exceeds 180 KB`);
+
+      const outImg = sharp(outputPng);
+      const meta = await outImg.metadata();
+      assert.equal(meta.width, 512);
+      assert.equal(meta.height, 512);
+      assert.equal(meta.hasAlpha, true);
+
+      const { data } = await outImg.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+
+      // All 4 corners + bottom-right mood badge corner margin must have alpha === 0
+      for (const [cx, cy] of [[0, 0], [511, 0], [0, 511], [511, 511], [500, 500], [10, 500]]) {
+        assert.equal(data[(cy * 512 + cx) * 4 + 3], 0, `Corner (${cx},${cy}) alpha must be 0`);
+      }
+
+      // Verify zero visible magenta halo pixels survive on outer boundary
+      let magentaHaloCount = 0;
+      let opaqueCount = 0;
+      for (let i = 0; i < 512 * 512; i += 1) {
+        const o = i * 4;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const a = data[o + 3];
+        if (a > 128) opaqueCount += 1;
+        if (a > 64 && r > 180 && b > 180 && g < 80) {
+          magentaHaloCount += 1;
+        }
+      }
+      assert.ok(opaqueCount > 20000, 'Portrait must preserve opaque character body');
+      assert.equal(magentaHaloCount, 0, `Expected zero magenta halo pixels, found ${magentaHaloCount}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('packs 5x2 UI sheet into 2048x1024 transparent ui_dq_atlas.png + JSON with frames and nineSlice metadata', async () => {
+    const tmpDir = makeTempDir();
+    try {
+      const W = 2048;
+      const H = 1024;
+      const raw = Buffer.alloc(W * H * 4);
+      fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+      const cellW = Math.floor(W / 5);
+      const cellH = Math.floor(H / 2);
+      for (let i = 0; i < UI_SLICE_KEYS.length; i += 1) {
+        const col = i % 5;
+        const row = Math.floor(i / 5);
+        const key = UI_SLICE_KEYS[i];
+        const x0 = col * cellW + 32;
+        const y0 = row * cellH + (key === 'progress_frame' || key === 'progress_fill' ? 180 : 60);
+        const bw = key === 'scrollbar_thumb' ? 90 : cellW - 72;
+        const bh = key === 'progress_frame' || key === 'progress_fill' ? 76 : cellH - 130;
+        fillRect(raw, W, H, x0, y0, bw, bh, [28, 60, 140, 255]);
+        fillRect(raw, W, H, x0 + 8, y0 + 8, bw - 16, bh - 16, [230, 195, 95, 255]);
+      }
+
+      const inputPath = path.join(tmpDir, 'ui_raw.png');
+      const outputPng = path.join(tmpDir, 'ui_dq_atlas.png');
+      const outputJson = path.join(tmpDir, 'ui_dq_atlas.json');
+      await sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png().toFile(inputPath);
+
+      const manifest = await packUiAtlas({ inputPath, outputPng, outputJson });
+      assert.equal(manifest.width, 2048);
+      assert.equal(manifest.height, 1024);
+
+      const meta = await sharp(outputPng).metadata();
+      assert.equal(meta.width, 2048);
+      assert.equal(meta.height, 1024);
+      assert.equal(meta.hasAlpha, true);
+
+      const saved = JSON.parse(fs.readFileSync(outputJson, 'utf8'));
+      for (const key of UI_SLICE_KEYS) {
+        const rect = saved.frames[key];
+        assert.ok(rect, `Missing UI frame ${key}`);
+        assert.ok(rect.x >= 0 && rect.y >= 0 && rect.w > 0 && rect.h > 0);
+        assert.ok(rect.x + rect.w <= 2048 && rect.y + rect.h <= 1024);
+      }
+      assert.ok(saved.nineSlice?.panel_blue_9slice, 'Missing nineSlice for panel_blue_9slice');
+      assert.ok(saved.nineSlice?.scroll_parchment_9slice, 'Missing nineSlice for scroll_parchment_9slice');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('resizes and compresses event banners (1024x640 <= 450 KB) and world map (1600x900 <= 600 KB)', async () => {
+    const tmpDir = makeTempDir();
+    try {
+      const evRaw = Buffer.alloc(1408 * 768 * 3);
+      for (let i = 0; i < evRaw.length; i += 3) {
+        evRaw[i] = (i * 13) % 256;
+        evRaw[i + 1] = (i * 29) % 256;
+        evRaw[i + 2] = (i * 47) % 256;
+      }
+      const evIn = path.join(tmpDir, 'ev_raw.jpg');
+      const evOut = path.join(tmpDir, 'ev_out.png');
+      await sharp(evRaw, { raw: { width: 1408, height: 768, channels: 3 } }).jpeg({ quality: 92 }).toFile(evIn);
+      await packEventBanner({ inputPath: evIn, outputPng: evOut });
+
+      const evMeta = await sharp(evOut).metadata();
+      assert.equal(evMeta.width, 1024);
+      assert.equal(evMeta.height, 640);
+      assert.ok(fs.statSync(evOut).size <= 450 * 1024);
+
+      const mapRaw = Buffer.alloc(1920 * 1080 * 3);
+      for (let i = 0; i < mapRaw.length; i += 3) {
+        mapRaw[i] = (i * 7) % 256;
+        mapRaw[i + 1] = (i * 17) % 256;
+        mapRaw[i + 2] = (i * 31) % 256;
+      }
+      const mapIn = path.join(tmpDir, 'map_raw.jpg');
+      const mapOut = path.join(tmpDir, 'world_blur_dq.png');
+      await sharp(mapRaw, { raw: { width: 1920, height: 1080, channels: 3 } }).jpeg({ quality: 92 }).toFile(mapIn);
+      await packWorldMap({ inputPath: mapIn, outputPng: mapOut });
+
+      const mapMeta = await sharp(mapOut).metadata();
+      assert.equal(mapMeta.width, 1600);
+      assert.equal(mapMeta.height, 900);
+      assert.ok(fs.statSync(mapOut).size <= 600 * 1024);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('art_prompts.json aligns 100% with 28 event keys, 24 official role_variants, 64 icon/mood keys, and 10 UI keys', () => {
+    const prompts = JSON.parse(fs.readFileSync(path.resolve('scripts/art_prompts.json'), 'utf8'));
+    assert.deepEqual(Object.keys(prompts.events), [...EVENT_ILLUSTRATION_KEYS]);
+    assert.deepEqual(Object.keys(prompts.map), ['world_blur_dq']);
+
+    const expectedOfficials = [];
+    for (const role of OFFICIAL_ROLES) {
+      for (const variant of OFFICIAL_VARIANTS) {
+        expectedOfficials.push(`${role}_${variant}`);
+      }
+    }
+    assert.deepEqual(Object.keys(prompts.officials), expectedOfficials);
+    assert.equal(expectedOfficials.length, 24);
+
+    for (const [atlasName, expectedKeys] of Object.entries(ATLAS_KEY_SETS)) {
+      assert.deepEqual(prompts.atlases[atlasName]?.keys, [...expectedKeys]);
+    }
+    assert.deepEqual(prompts.atlases.icons_moods.keys, [...MOOD_KEYS]);
+    assert.deepEqual(prompts.atlases.ui_dq_atlas.keys, [...UI_SLICE_KEYS]);
+    assert.match(prompts.style.negativePrompt, /real politician/i);
+    assert.match(prompts.map.world_blur_dq.prompt, /ZERO country border lines/i);
+  });
+
+  it('runs CLI --all end-to-end on synthetic .jpg/.png raw tree and passes validateEvents({ stage: "m2" })', async () => {
+    const tmpDir = makeTempDir('world2100-m2-e2e-');
+    try {
+      const rawDir = path.join(tmpDir, 'raw');
+      const outDir = path.join(tmpDir, 'assets');
+      for (const sub of ['events', 'map', 'officials', 'atlases']) {
+        fs.mkdirSync(path.join(rawDir, sub), { recursive: true });
+      }
+
+      const evJpgBuf = await sharp({
+        create: { width: 1024, height: 640, channels: 3, background: { r: 210, g: 190, b: 145 } },
+      }).jpeg({ quality: 85 }).toBuffer();
+      for (const key of EVENT_ILLUSTRATION_KEYS) {
+        fs.writeFileSync(path.join(rawDir, 'events', `${key}.jpg`), evJpgBuf);
+      }
+
+      await sharp({
+        create: { width: 1600, height: 900, channels: 3, background: { r: 205, g: 220, b: 200 } },
+      }).jpeg({ quality: 85 }).toFile(path.join(rawDir, 'map', 'world_blur_dq.jpg'));
+
+      const offRaw = Buffer.alloc(512 * 512 * 4);
+      fillRect(offRaw, 512, 512, 0, 0, 512, 512, [255, 0, 255, 255]);
+      fillCircle(offRaw, 512, 512, 256, 230, 120, [30, 20, 16, 255]);
+      fillCircle(offRaw, 512, 512, 256, 230, 110, [235, 195, 165, 255]);
+      const offJpgBuf = await sharp(offRaw, { raw: { width: 512, height: 512, channels: 4 } })
+        .removeAlpha()
+        .jpeg({ quality: 85 })
+        .toBuffer();
+      for (const role of OFFICIAL_ROLES) {
+        for (const variant of OFFICIAL_VARIANTS) {
+          fs.writeFileSync(path.join(rawDir, 'officials', `${role}_${variant}.jpg`), offJpgBuf);
+        }
+      }
+
+      const gridRaw = Buffer.alloc(1024 * 1024 * 4);
+      fillRect(gridRaw, 1024, 1024, 0, 0, 1024, 1024, [255, 0, 255, 255]);
+      for (let r = 0; r < 4; r += 1) {
+        for (let c = 0; c < 4; c += 1) {
+          fillCircle(gridRaw, 1024, 1024, c * 256 + 128, r * 256 + 128, 70, [22, 20, 18, 255]);
+          fillCircle(gridRaw, 1024, 1024, c * 256 + 128, r * 256 + 128, 60, [60, 150, 220, 255]);
+        }
+      }
+      const gridPngBuf = await sharp(gridRaw, { raw: { width: 1024, height: 1024, channels: 4 } }).png().toBuffer();
+      for (const atlasName of Object.keys(ATLAS_KEY_SETS)) {
+        fs.writeFileSync(path.join(rawDir, 'atlases', `${atlasName}.png`), gridPngBuf);
+      }
+
+      const uiRaw = Buffer.alloc(2048 * 1024 * 4);
+      fillRect(uiRaw, 2048, 1024, 0, 0, 2048, 1024, [255, 0, 255, 255]);
+      const cellW = Math.floor(2048 / 5);
+      const cellH = Math.floor(1024 / 2);
+      for (let i = 0; i < UI_SLICE_KEYS.length; i += 1) {
+        const col = i % 5;
+        const row = Math.floor(i / 5);
+        fillRect(uiRaw, 2048, 1024, col * cellW + 30, row * cellH + 40, cellW - 60, cellH - 80, [20, 55, 130, 255]);
+      }
+      await sharp(uiRaw, { raw: { width: 2048, height: 1024, channels: 4 } })
+        .png()
+        .toFile(path.join(rawDir, 'atlases', 'ui_dq_atlas.png'));
+
+      const exitCode = await packAtlasMain(['--all', '--raw-dir', rawDir, '--out-dir', outDir]);
+      assert.equal(exitCode, 0);
+
+      const m2Check = validateEvents({ stage: 'm2', assetsDir: outDir });
+      assert.equal(m2Check.ok, true, `Expected M2 validation pass, got: ${m2Check.errors.join('; ')}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

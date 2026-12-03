@@ -1,9 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
+import { MOOD_KEYS } from '../js/engine/mood.js';
+import {
+  ATLAS_KEY_SETS,
+  OFFICIAL_ROLES,
+  OFFICIAL_VARIANTS,
+  UI_SLICE_KEYS,
+} from './pack_atlas.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_FLAGS_DIR = path.join(ROOT_DIR, 'assets', 'flags');
@@ -20,9 +28,12 @@ const VALID_CONTINENTS = new Set(['asia', 'europe', 'africa', 'americas', 'ocean
 const VALID_REGIONS = new Set(['asia', 'europe', 'africa', 'americas', 'mena', 'oceania']);
 const VALID_TYPES = new Set(['log', 'choice', 'ultimatum', 'chain']);
 const VALID_PRESENTATIONS = new Set(['newspaper', 'ticker']);
-const VALID_ROLES = new Set(['finance', 'military', 'tech', 'diplomacy', 'interior', 'broker']);
-const OFFICIAL_VARIANTS = ['east_asia', 'western', 'mena_south_asia', 'africa_latam'];
+const VALID_ROLES = new Set(OFFICIAL_ROLES);
 const ATLAS_NAMES = ['icons_metrics', 'icons_actions', 'icons_tech_status', 'icons_moods', 'ui_dq_atlas'];
+const VALID_ONLY_TARGETS = new Set(['events', 'map', 'officials', 'atlases']);
+const MAX_EVENT_BYTES = 450 * 1024;
+const MAX_MAP_BYTES = 600 * 1024;
+const MAX_OFFICIAL_BYTES = 180 * 1024;
 const METRIC_KEYS = ['economy', 'happiness', 'liberty', 'stability', 'tech', 'military', 'prestige', 'ecology'];
 
 function getDefaultLogicFiles(rootDir = ROOT_DIR) {
@@ -237,56 +248,366 @@ function validateNoHardcodedChinese(logicFiles, overrides, errors) {
   }
 }
 
-function validateM2ArtAssets(assetsDir, errors) {
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function samplesPerPixelForColorType(colorType) {
+  if (colorType === 6) return 4;
+  if (colorType === 4) return 2;
+  if (colorType === 2) return 3;
+  if (colorType === 3 || colorType === 0) return 1;
+  return 0;
+}
+
+function readRowPixelAlpha(rowBuf, x, colorType, bitDepth, trnsBuf) {
+  if (colorType === 6) {
+    return bitDepth === 16 ? rowBuf[x * 8 + 6] : rowBuf[x * 4 + 3];
+  }
+  if (colorType === 4) {
+    return bitDepth === 16 ? rowBuf[x * 4 + 2] : rowBuf[x * 2 + 1];
+  }
+  if (colorType === 3) {
+    let idx = 0;
+    if (bitDepth === 8) {
+      idx = rowBuf[x];
+    } else if (bitDepth === 4) {
+      idx = (rowBuf[x >> 1] >> ((1 - (x & 1)) * 4)) & 0x0f;
+    } else if (bitDepth === 2) {
+      idx = (rowBuf[x >> 2] >> ((3 - (x & 3)) * 2)) & 0x03;
+    } else if (bitDepth === 1) {
+      idx = (rowBuf[x >> 3] >> (7 - (x & 7))) & 0x01;
+    }
+    if (!trnsBuf) return 255;
+    return idx < trnsBuf.length ? trnsBuf[idx] : 255;
+  }
+  return 255;
+}
+
+function inspectPngFile(filePath, { decodeCorners = false } = {}) {
+  let buf;
+  try {
+    buf = fs.readFileSync(filePath);
+  } catch (err) {
+    return { error: `Unable to read PNG ${filePath}: ${err.message}` };
+  }
+  if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) {
+    return { error: `Invalid PNG signature in ${filePath}` };
+  }
+
+  let offset = 8;
+  let ihdr = null;
+  let trnsBuf = null;
+  const idatChunks = [];
+
+  while (offset + 12 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.toString('ascii', offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > buf.length) {
+      return { error: `Truncated PNG chunk "${type}" in ${filePath}` };
+    }
+    const chunkData = buf.subarray(dataStart, dataEnd);
+    if (type === 'IHDR') {
+      if (len < 13) return { error: `Malformed IHDR in ${filePath}` };
+      ihdr = {
+        width: chunkData.readUInt32BE(0),
+        height: chunkData.readUInt32BE(4),
+        bitDepth: chunkData[8],
+        colorType: chunkData[9],
+        interlace: chunkData[12],
+      };
+    } else if (type === 'tRNS') {
+      trnsBuf = Buffer.from(chunkData);
+    } else if (type === 'IDAT') {
+      if (!decodeCorners) break;
+      idatChunks.push(chunkData);
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+
+  if (!ihdr) {
+    return { error: `Missing IHDR chunk in ${filePath}` };
+  }
+
+  const hasAlpha =
+    ihdr.colorType === 6
+    || ihdr.colorType === 4
+    || ((ihdr.colorType === 3 || ihdr.colorType === 2 || ihdr.colorType === 0) && Boolean(trnsBuf));
+
+  if (!decodeCorners) {
+    return { ...ihdr, hasAlpha, corners: null };
+  }
+
+  if (ihdr.interlace !== 0) {
+    return { error: `Interlaced PNG not supported for corner alpha inspection: ${filePath}` };
+  }
+  const samples = samplesPerPixelForColorType(ihdr.colorType);
+  if (!samples) {
+    return { error: `Unsupported PNG colorType ${ihdr.colorType} in ${filePath}` };
+  }
+
+  let inflated;
+  try {
+    inflated = zlib.inflateSync(Buffer.concat(idatChunks));
+  } catch (err) {
+    return { error: `Corrupt PNG IDAT stream in ${filePath}: ${err.message}` };
+  }
+
+  const rowBytes = Math.ceil((ihdr.width * samples * ihdr.bitDepth) / 8);
+  const stride = 1 + rowBytes;
+  if (inflated.length < ihdr.height * stride) {
+    return { error: `Incomplete PNG scanlines in ${filePath}` };
+  }
+
+  const filterBpp = Math.max(1, Math.ceil((samples * ihdr.bitDepth) / 8));
+  let prevRow = Buffer.alloc(rowBytes, 0);
+  let curRow = Buffer.alloc(rowBytes, 0);
+  let tl = 255;
+  let tr = 255;
+  let bl = 255;
+  let br = 255;
+
+  for (let y = 0; y < ihdr.height; y += 1) {
+    const rowStart = y * stride;
+    const filterType = inflated[rowStart];
+    const scan = inflated.subarray(rowStart + 1, rowStart + 1 + rowBytes);
+    for (let i = 0; i < rowBytes; i += 1) {
+      const xByte = scan[i];
+      const a = i >= filterBpp ? curRow[i - filterBpp] : 0;
+      const b = prevRow[i];
+      const c = i >= filterBpp ? prevRow[i - filterBpp] : 0;
+      if (filterType === 0) curRow[i] = xByte;
+      else if (filterType === 1) curRow[i] = (xByte + a) & 0xff;
+      else if (filterType === 2) curRow[i] = (xByte + b) & 0xff;
+      else if (filterType === 3) curRow[i] = (xByte + ((a + b) >> 1)) & 0xff;
+      else if (filterType === 4) curRow[i] = (xByte + paethPredictor(a, b, c)) & 0xff;
+      else return { error: `Unknown PNG filter type ${filterType} in ${filePath}` };
+    }
+    if (y === 0) {
+      tl = readRowPixelAlpha(curRow, 0, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+      tr = readRowPixelAlpha(curRow, ihdr.width - 1, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+    }
+    if (y === ihdr.height - 1) {
+      bl = readRowPixelAlpha(curRow, 0, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+      br = readRowPixelAlpha(curRow, ihdr.width - 1, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+    }
+    const swap = prevRow;
+    prevRow = curRow;
+    curRow = swap;
+  }
+
+  return { ...ihdr, hasAlpha, corners: [tl, tr, bl, br] };
+}
+
+function validateM2EventBanners(assetsDir, errors) {
   for (const key of EVENT_ILLUSTRATION_KEYS) {
     const rel = path.join('events', `${key}.png`);
-    if (!fs.existsSync(path.join(assetsDir, rel))) {
+    const fullPath = path.join(assetsDir, rel);
+    if (!fs.existsSync(fullPath)) {
       errors.push(`Missing M2 event illustration: assets/${rel}`);
+      continue;
+    }
+    const size = fs.statSync(fullPath).size;
+    if (size > MAX_EVENT_BYTES) {
+      errors.push(`M2 event illustration assets/${rel} exceeds 450 KB (${size} bytes)`);
+    }
+    const png = inspectPngFile(fullPath);
+    if (png.error) {
+      errors.push(png.error);
+    } else if (png.width !== 1024 || png.height !== 640) {
+      errors.push(`M2 event illustration assets/${rel} must be 1024x640, got ${png.width}x${png.height}`);
     }
   }
+}
+
+function validateM2WorldMap(assetsDir, errors) {
+  const mapRel = path.join('map', 'world_blur_dq.png');
+  const fullPath = path.join(assetsDir, mapRel);
+  if (!fs.existsSync(fullPath)) {
+    errors.push(`Missing M2 blurred world map: assets/${mapRel}`);
+    return;
+  }
+  const size = fs.statSync(fullPath).size;
+  if (size > MAX_MAP_BYTES) {
+    errors.push(`M2 blurred world map assets/${mapRel} exceeds 600 KB (${size} bytes)`);
+  }
+  const png = inspectPngFile(fullPath);
+  if (png.error) {
+    errors.push(png.error);
+  } else if (png.width !== 1600 || png.height !== 900) {
+    errors.push(`M2 blurred world map assets/${mapRel} must be 1600x900, got ${png.width}x${png.height}`);
+  }
+}
+
+function validateM2Officials(assetsDir, errors) {
   for (const role of VALID_ROLES) {
     for (const variant of OFFICIAL_VARIANTS) {
       const rel = path.join('officials', `${role}_${variant}.png`);
-      if (!fs.existsSync(path.join(assetsDir, rel))) {
+      const fullPath = path.join(assetsDir, rel);
+      if (!fs.existsSync(fullPath)) {
         errors.push(`Missing M2 official portrait: assets/${rel}`);
+        continue;
+      }
+      const size = fs.statSync(fullPath).size;
+      if (size > MAX_OFFICIAL_BYTES) {
+        errors.push(`M2 official portrait assets/${rel} exceeds 180 KB (${size} bytes)`);
+      }
+      const png = inspectPngFile(fullPath, { decodeCorners: true });
+      if (png.error) {
+        errors.push(png.error);
+        continue;
+      }
+      if (png.width !== 512 || png.height !== 512) {
+        errors.push(`M2 official portrait assets/${rel} must be 512x512, got ${png.width}x${png.height}`);
+      }
+      if (!png.hasAlpha) {
+        errors.push(`M2 official portrait assets/${rel} must have an alpha channel`);
+      } else if (png.corners && png.corners.some((a) => a !== 0)) {
+        errors.push(`M2 official portrait assets/${rel} corners must be transparent (alpha=0), got [${png.corners.join(',')}]`);
       }
     }
   }
+}
+
+function validateM2Atlases(assetsDir, errors) {
   for (const atlas of ATLAS_NAMES) {
     const pngRel = path.join('atlases', `${atlas}.png`);
     const jsonRel = path.join('atlases', `${atlas}.json`);
     const pngPath = path.join(assetsDir, pngRel);
     const jsonPath = path.join(assetsDir, jsonRel);
-    if (!fs.existsSync(pngPath)) errors.push(`Missing M2 atlas image: assets/${pngRel}`);
+    const expectedW = atlas === 'ui_dq_atlas' ? 2048 : 1024;
+    const expectedH = 1024;
+
+    if (!fs.existsSync(pngPath)) {
+      errors.push(`Missing M2 atlas image: assets/${pngRel}`);
+    } else {
+      const png = inspectPngFile(pngPath);
+      if (png.error) {
+        errors.push(png.error);
+      } else {
+        if (png.width !== expectedW || png.height !== expectedH) {
+          errors.push(`M2 atlas image assets/${pngRel} must be ${expectedW}x${expectedH}, got ${png.width}x${png.height}`);
+        }
+        if (!png.hasAlpha) {
+          errors.push(`M2 atlas image assets/${pngRel} must have an alpha channel`);
+        }
+      }
+    }
+
     if (!fs.existsSync(jsonPath)) {
       errors.push(`Missing M2 atlas manifest: assets/${jsonRel}`);
       continue;
     }
+
+    let data;
     try {
-      const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-      const width = Number(data?.width ?? 0);
-      const height = Number(data?.height ?? 0);
-      const frames = data?.frames && typeof data.frames === 'object' ? Object.entries(data.frames) : [];
-      if (width <= 0 || height <= 0 || frames.length === 0) {
-        errors.push(`Invalid M2 atlas manifest dimensions/frames: assets/${jsonRel}`);
-      }
-      for (const [fname, rect] of frames) {
-        const x = Number(rect?.x ?? -1);
-        const y = Number(rect?.y ?? -1);
-        const w = Number(rect?.w ?? 0);
-        const h = Number(rect?.h ?? 0);
-        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) {
-          errors.push(`Out-of-bounds frame "${fname}" in assets/${jsonRel}`);
-        }
-      }
+      data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     } catch (err) {
       errors.push(`Unparseable JSON in assets/${jsonRel}: ${err.message}`);
+      continue;
+    }
+
+    const width = Number(data?.width ?? 0);
+    const height = Number(data?.height ?? 0);
+    const framesObj = data?.frames && typeof data.frames === 'object' ? data.frames : null;
+    const frames = framesObj ? Object.entries(framesObj) : [];
+
+    if (width !== expectedW || height !== expectedH || frames.length === 0) {
+      errors.push(`Invalid M2 atlas manifest dimensions/frames in assets/${jsonRel} (expected ${expectedW}x${expectedH})`);
+    }
+    if (typeof data?.image !== 'string' || !data.image.trim()) {
+      errors.push(`Missing image path in assets/${jsonRel}`);
+    }
+
+    for (const [fname, rect] of frames) {
+      const x = Number(rect?.x ?? -1);
+      const y = Number(rect?.y ?? -1);
+      const w = Number(rect?.w ?? 0);
+      const h = Number(rect?.h ?? 0);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)
+        || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) {
+        errors.push(`Out-of-bounds frame "${fname}" in assets/${jsonRel}`);
+      }
+    }
+
+    const expectedKeys = atlas === 'ui_dq_atlas'
+      ? UI_SLICE_KEYS
+      : atlas === 'icons_moods'
+        ? MOOD_KEYS
+        : ATLAS_KEY_SETS[atlas];
+
+    for (const reqKey of expectedKeys || []) {
+      if (!framesObj || !Object.prototype.hasOwnProperty.call(framesObj, reqKey)) {
+        errors.push(`Missing required sprite key "${reqKey}" in assets/${jsonRel}`);
+      }
+    }
+
+    if (atlas === 'ui_dq_atlas') {
+      const ns = data?.nineSlice;
+      if (!ns || typeof ns !== 'object') {
+        errors.push(`Missing nineSlice metadata in assets/${jsonRel}`);
+      } else {
+        for (const reqNs of ['panel_blue_9slice', 'scroll_parchment_9slice']) {
+          if (!ns[reqNs]) {
+            errors.push(`Missing nineSlice rect for "${reqNs}" in assets/${jsonRel}`);
+          }
+        }
+        for (const [nsKey, inset] of Object.entries(ns)) {
+          const frame = framesObj?.[nsKey];
+          if (!frame) continue;
+          const top = Number(inset?.top ?? -1);
+          const right = Number(inset?.right ?? -1);
+          const bottom = Number(inset?.bottom ?? -1);
+          const left = Number(inset?.left ?? -1);
+          if (top < 0 || right < 0 || bottom < 0 || left < 0 || left + right >= frame.w || top + bottom >= frame.h) {
+            errors.push(`Invalid nineSlice insets for "${nsKey}" in assets/${jsonRel}`);
+          }
+        }
+      }
     }
   }
-  const mapRel = path.join('map', 'world_blur_dq.png');
-  if (!fs.existsSync(path.join(assetsDir, mapRel))) {
-    errors.push(`Missing M2 blurred world map: assets/${mapRel}`);
+}
+
+function validateM2ArtAssets(assetsDir, onlySet, errors) {
+  if (onlySet.has('events')) validateM2EventBanners(assetsDir, errors);
+  if (onlySet.has('map')) validateM2WorldMap(assetsDir, errors);
+  if (onlySet.has('officials')) validateM2Officials(assetsDir, errors);
+  if (onlySet.has('atlases')) validateM2Atlases(assetsDir, errors);
+}
+
+function resolveOnlyTargets(onlyOpt, errors) {
+  if (onlyOpt == null) {
+    return new Set(VALID_ONLY_TARGETS);
   }
+  const rawList = Array.isArray(onlyOpt)
+    ? onlyOpt
+    : String(onlyOpt).split(',');
+  const tokens = rawList.map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+  if (tokens.length === 0) {
+    errors.push('Empty --only filter (expected events, map, officials, atlases)');
+    return new Set();
+  }
+  const selected = new Set();
+  for (const tok of tokens) {
+    if (!VALID_ONLY_TARGETS.has(tok)) {
+      errors.push(`Unsupported --only target "${tok}" (expected events, map, officials, atlases)`);
+    } else {
+      selected.add(tok);
+    }
+  }
+  return selected;
 }
 
 /**
@@ -311,17 +632,20 @@ export function validateEvents(opts = {}) {
     errors.push(`Unsupported stage "${stage}" (expected "m1" or "m2")`);
   }
 
+  const onlySet = resolveOnlyTargets(opts.only ?? null, errors);
+
   const flagCount = validateCountriesAndFlags(countries, flagsDir, errors);
   validateEventsCollection(events, errors);
   validateNoHardcodedChinese(logicFiles, logicSourceOverrides, errors);
 
   if (stage === 'm2') {
-    validateM2ArtAssets(assetsDir, errors);
+    validateM2ArtAssets(assetsDir, onlySet, errors);
   }
 
   return {
     ok: errors.length === 0,
     stage,
+    only: [...onlySet],
     errors,
     warnings,
     stats: {
@@ -335,6 +659,7 @@ export function validateEvents(opts = {}) {
 
 function parseCliArgs(argv) {
   let stage = 'm1';
+  let only = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--stage') {
@@ -343,11 +668,17 @@ function parseCliArgs(argv) {
       i += 1;
     } else if (arg.startsWith('--stage=')) {
       stage = arg.slice('--stage='.length);
+    } else if (arg === '--only') {
+      if (i + 1 >= argv.length) return { error: 'Missing value for --only' };
+      only = argv[i + 1];
+      i += 1;
+    } else if (arg.startsWith('--only=')) {
+      only = arg.slice('--only='.length);
     } else {
       return { error: `Unknown argument: ${arg}` };
     }
   }
-  return { stage };
+  return { stage, only };
 }
 
 export function main(argv = process.argv.slice(2)) {
@@ -356,10 +687,11 @@ export function main(argv = process.argv.slice(2)) {
     console.error(`[validate_events] ${parsed.error}`);
     return 1;
   }
-  const res = validateEvents({ stage: parsed.stage });
+  const res = validateEvents({ stage: parsed.stage, only: parsed.only });
   if (res.ok) {
+    const scopeTag = res.stage === 'm2' && res.only.length < 4 ? ` [${res.only.join(',')}]` : '';
     console.log(
-      `[validate_events:${res.stage}] PASS — ${res.stats.countryCount} UN nations, ${res.stats.flagCount} SVG flags, ${res.stats.eventCount} events, ${res.stats.illustrationKeyCount} illustration keys.`,
+      `[validate_events:${res.stage}${scopeTag}] PASS — ${res.stats.countryCount} UN nations, ${res.stats.flagCount} SVG flags, ${res.stats.eventCount} events, ${res.stats.illustrationKeyCount} illustration keys.`,
     );
     return 0;
   }

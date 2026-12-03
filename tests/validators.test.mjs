@@ -1,9 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { ENDINGS } from '../js/data/endings.js';
-import { ALL_EVENTS, HISTORY_EVENTS } from '../js/data/events/index.js';
+import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, HISTORY_EVENTS } from '../js/data/events/index.js';
+import { MOOD_KEYS } from '../js/engine/mood.js';
+import { ATLAS_KEY_SETS, OFFICIAL_ROLES, OFFICIAL_VARIANTS, UI_SLICE_KEYS } from '../scripts/pack_atlas.mjs';
 import { UI_COPY as UI_ZH } from '../js/i18n/locales/zh-CN/ui.js';
 import { UI_COPY as UI_EN } from '../js/i18n/locales/en/ui.js';
 import { EVENT_COPY as EVENTS_ZH } from '../js/i18n/locales/zh-CN/events.js';
@@ -124,6 +130,105 @@ describe('validate_events.mjs', () => {
 
     const badStage = validateEvents({ stage: 'invalid_stage' });
     assert.equal(badStage.ok, false);
+
+    const badOnly = validateEvents({ stage: 'm2', only: 'unknown_bucket' });
+    assert.equal(badOnly.ok, false);
+    assert.ok(badOnly.errors.some((e) => e.includes('unknown_bucket')));
+  });
+
+  it('enforces M2 --only scoping, dimensions, transparent portrait corners, file size caps, and strict atlas keys', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'world2100-m2-val-'));
+    try {
+      for (const sub of ['events', 'map', 'officials', 'atlases']) {
+        fs.mkdirSync(path.join(tmpDir, sub), { recursive: true });
+      }
+
+      const evBuf = await sharp({
+        create: { width: 1024, height: 640, channels: 3, background: { r: 210, g: 190, b: 145 } },
+      }).png().toBuffer();
+      for (const key of EVENT_ILLUSTRATION_KEYS) {
+        fs.writeFileSync(path.join(tmpDir, 'events', `${key}.png`), evBuf);
+      }
+      await sharp({
+        create: { width: 1600, height: 900, channels: 3, background: { r: 205, g: 220, b: 200 } },
+      }).png().toFile(path.join(tmpDir, 'map', 'world_blur_dq.png'));
+
+      const offBuf = await sharp({
+        create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+      }).png().toBuffer();
+      for (const role of OFFICIAL_ROLES) {
+        for (const variant of OFFICIAL_VARIANTS) {
+          fs.writeFileSync(path.join(tmpDir, 'officials', `${role}_${variant}.png`), offBuf);
+        }
+      }
+
+      const gridPng = await sharp({
+        create: { width: 1024, height: 1024, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+      }).png().toBuffer();
+      for (const [atlasName, keys] of Object.entries(ATLAS_KEY_SETS)) {
+        fs.writeFileSync(path.join(tmpDir, 'atlases', `${atlasName}.png`), gridPng);
+        const frames = Object.fromEntries(
+          keys.map((k, idx) => [k, { x: (idx % 4) * 256, y: Math.floor(idx / 4) * 256, w: 256, h: 256 }]),
+        );
+        fs.writeFileSync(
+          path.join(tmpDir, 'atlases', `${atlasName}.json`),
+          JSON.stringify({ image: `assets/atlases/${atlasName}.png`, width: 1024, height: 1024, frames }),
+        );
+      }
+
+      await sharp({
+        create: { width: 2048, height: 1024, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+      }).png().toFile(path.join(tmpDir, 'atlases', 'ui_dq_atlas.png'));
+      const uiFrames = Object.fromEntries(
+        UI_SLICE_KEYS.map((k, idx) => [k, { x: (idx % 5) * 400 + 16, y: Math.floor(idx / 5) * 500 + 16, w: 360, h: 440 }]),
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, 'atlases', 'ui_dq_atlas.json'),
+        JSON.stringify({
+          image: 'assets/atlases/ui_dq_atlas.png',
+          width: 2048,
+          height: 1024,
+          frames: uiFrames,
+          nineSlice: {
+            panel_blue_9slice: { top: 40, right: 40, bottom: 40, left: 40 },
+            scroll_parchment_9slice: { top: 40, right: 40, bottom: 40, left: 40 },
+          },
+        }),
+      );
+
+      assert.equal(validateEvents({ stage: 'm2', assetsDir: tmpDir }).ok, true);
+      assert.equal(validateEvents({ stage: 'm2', only: 'events,map', assetsDir: tmpDir }).ok, true);
+      assert.equal(validateEvents({ stage: 'm2', only: 'officials', assetsDir: tmpDir }).ok, true);
+      assert.equal(validateEvents({ stage: 'm2', only: 'atlases', assetsDir: tmpDir }).ok, true);
+
+      // Break one event dimension -> fails events check, but --only officials still passes
+      await sharp({
+        create: { width: 1024, height: 600, channels: 3, background: { r: 0, g: 0, b: 0 } },
+      }).png().toFile(path.join(tmpDir, 'events', `${EVENT_ILLUSTRATION_KEYS[0]}.png`));
+      const badEv = validateEvents({ stage: 'm2', only: 'events,map', assetsDir: tmpDir });
+      assert.equal(badEv.ok, false);
+      assert.ok(badEv.errors.some((e) => e.includes('1024x640')));
+      assert.equal(validateEvents({ stage: 'm2', only: 'officials', assetsDir: tmpDir }).ok, true);
+
+      // Break one official opaque corner -> fails officials check
+      await sharp({
+        create: { width: 512, height: 512, channels: 4, background: { r: 255, g: 0, b: 255, alpha: 1 } },
+      }).png().toFile(path.join(tmpDir, 'officials', 'finance_east_asia.png'));
+      const badOff = validateEvents({ stage: 'm2', only: 'officials', assetsDir: tmpDir });
+      assert.equal(badOff.ok, false);
+      assert.ok(badOff.errors.some((e) => e.includes('alpha=0')));
+
+      // Remove a mood key from icons_moods.json -> fails atlases check
+      const moodsJsonPath = path.join(tmpDir, 'atlases', 'icons_moods.json');
+      const moodsJson = JSON.parse(fs.readFileSync(moodsJsonPath, 'utf8'));
+      delete moodsJson.frames[MOOD_KEYS[MOOD_KEYS.length - 1]];
+      fs.writeFileSync(moodsJsonPath, JSON.stringify(moodsJson));
+      const badAtlas = validateEvents({ stage: 'm2', only: 'atlases', assetsDir: tmpDir });
+      assert.equal(badAtlas.ok, false);
+      assert.ok(badAtlas.errors.some((e) => e.includes(MOOD_KEYS[MOOD_KEYS.length - 1])));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 
