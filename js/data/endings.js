@@ -90,26 +90,19 @@ export function isBottom50Pop(st, world) {
   if (typeof world?.isBottom50Pop === 'function') {
     return Boolean(world.isBottom50Pop(st?.iso3));
   }
-  if (Number.isFinite(st?.initPopOrder)) {
-    return st.initPopOrder >= 143;
-  }
-  if (st?.iso3 && COUNTRIES_BY_ISO3[st.iso3]) {
-    return BOTTOM_50_POP_ISO3.has(st.iso3);
-  }
-  if (Number.isFinite(st?.initPop) && st.initPop > 0) {
-    return st.initPop <= BOTTOM_50_POP_CUTOFF;
-  }
-  return false;
+  return BOTTOM_50_POP_ISO3.has(st?.iso3);
 }
 
 function hasExclusiveSingularity(st, world, track) {
-  const holder = world?.singularityHolders?.[track];
-  if (typeof holder === 'string' && holder.length > 0) {
-    return holder === st?.iso3;
+  const holders = world?.singularityHolders;
+  if (holders && Object.hasOwn(holders, track)) {
+    const holder = holders[track];
+    return typeof holder === 'string' && holder.length > 0 && holder === st?.iso3 && !(st?.singularityMult < 3);
   }
-  if (st?.singularityTrack === track) return true;
+  const mult = Number(st?.singularityMult ?? 1);
+  if (st?.singularityTrack === track && mult >= 3) return true;
   const wonderId = track === 'agi' ? 'agi_dominance' : 'superhuman_legion';
-  return hasWonder(st, wonderId) && Number(st?.singularityMult ?? 1) >= 3;
+  return hasWonder(st, wonderId) && mult >= 3;
 }
 
 function makeEnding(id, tier, priority, match) {
@@ -166,9 +159,9 @@ export const ENDINGS = [
     'singularity',
     8,
     (st) =>
-      (getPolicy(st, 'secretProject') === 'ai_overlord'
-        || hasWonder(st, 'ai_overlord')
+      (hasWonder(st, 'ai_overlord')
         || hasFlag(st, 'ai_overlord')
+        || hasFlag(st, 'ai_overlord_complete')
         || getTechLevel(st, 'ai') >= 4)
       && Number(st.happiness ?? 0) >= 75,
   ),

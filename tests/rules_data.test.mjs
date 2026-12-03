@@ -13,7 +13,7 @@ import {
 } from '../js/data/factions.js';
 import { TECH_TRACKS, SINGULARITY_WONDERS, isTechTrackUnlocked, meetsWonderRequirements } from '../js/data/techs.js';
 import { SYNERGY_RULES, compileCausalGraph } from '../js/data/causal_graph.js';
-import { ENDINGS, evaluateEnding, isBottom50Pop } from '../js/data/endings.js';
+import { ENDINGS, BOTTOM_50_POP_ISO3, evaluateEnding, isBottom50Pop } from '../js/data/endings.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -359,18 +359,37 @@ describe('waterfall endings', () => {
     }
   });
 
-  it('enforces mini_juggernaut and superhuman_island comeback rules', () => {
+  it('enforces mini_juggernaut and superhuman_island comeback rules and boundary negatives', () => {
+    assert.equal(BOTTOM_50_POP_ISO3.size, 50);
+
     const miniHit = evaluateEnding(
       makeBaseState({ iso3: 'TUV', initPop: 9544, tech: 70 }),
       { prosperityRanks: ['SGP', 'NOR', 'TUV', 'CHE', 'LUX'], powerRanks: ['USA', 'CHN'] },
     );
     assert.equal(miniHit.id, 'mini_juggernaut');
 
-    const miniByOrder = evaluateEnding(
-      makeBaseState({ iso3: 'CUSTOM', initPop: 5_000_000, initPopOrder: 150 }),
-      { prosperityRank: 4, powerRank: 60 },
+    // Exact 50th smallest UN nation (GMB) qualifies; 51st smallest (BWA) does not
+    const gmbMiniHit = evaluateEnding(
+      makeBaseState({ iso3: 'GMB', initPop: 1_455_084 }),
+      { prosperityRank: 5, powerRank: 80 },
     );
-    assert.equal(miniByOrder.id, 'mini_juggernaut');
+    assert.equal(gmbMiniHit.id, 'mini_juggernaut');
+
+    const bwaNotMini = evaluateEnding(
+      makeBaseState({ iso3: 'BWA', initPop: 1_677_382, happiness: 80 }),
+      { prosperityRank: 5, powerRank: 80 },
+    );
+    assert.equal(isBottom50Pop({ iso3: 'BWA' }, {}), false);
+    assert.notEqual(bwaNotMini.id, 'mini_juggernaut');
+    assert.equal(bwaNotMini.id, 'small_rich_paradise');
+
+    // prosperityRank === 6 misses mini_juggernaut Top 5 cutoff
+    const rank6NotMini = evaluateEnding(
+      makeBaseState({ iso3: 'TUV', initPop: 9544, happiness: 80 }),
+      { prosperityRank: 6, powerRank: 80 },
+    );
+    assert.notEqual(rank6NotMini.id, 'mini_juggernaut');
+    assert.equal(rank6NotMini.id, 'small_rich_paradise');
 
     const miniByWorldHelper = evaluateEnding(
       makeBaseState({ iso3: 'ISL', initPop: 281_205 }),
@@ -400,6 +419,52 @@ describe('waterfall endings', () => {
     );
     assert.equal(superIsland.id, 'superhuman_island');
 
+    // superhuman_island negatives: powerRank: 21, singularityMult < 3, explicit null in singularityHolders
+    const rank21NotSuper = evaluateEnding(
+      makeBaseState({
+        iso3: 'ISL',
+        initPop: 281_205,
+        singularityTrack: 'superhuman',
+        singularityMult: 4,
+      }),
+      { powerRank: 21, prosperityRank: 12, singularityHolders: { agi: null, superhuman: 'ISL' } },
+    );
+    assert.notEqual(rank21NotSuper.id, 'superhuman_island');
+
+    const lowMultNotSuper = evaluateEnding(
+      makeBaseState({
+        iso3: 'ISL',
+        initPop: 281_205,
+        singularityTrack: 'superhuman',
+        singularityMult: 2,
+      }),
+      { powerRank: 10, prosperityRank: 12 },
+    );
+    assert.notEqual(lowMultNotSuper.id, 'superhuman_island');
+
+    const lowMultWithHolderNotSuper = evaluateEnding(
+      makeBaseState({
+        iso3: 'ISL',
+        initPop: 281_205,
+        singularityTrack: 'superhuman',
+        singularityMult: 2,
+      }),
+      { powerRank: 10, prosperityRank: 12, singularityHolders: { agi: null, superhuman: 'ISL' } },
+    );
+    assert.notEqual(lowMultWithHolderNotSuper.id, 'superhuman_island');
+
+    const nullHolderNotSuper = evaluateEnding(
+      makeBaseState({
+        iso3: 'ISL',
+        initPop: 281_205,
+        singularityTrack: 'superhuman',
+        singularityMult: 4,
+        wonders: new Set(['superhuman_legion']),
+      }),
+      { powerRank: 10, prosperityRank: 12, singularityHolders: { agi: null, superhuman: null } },
+    );
+    assert.notEqual(nullHolderNotSuper.id, 'superhuman_island');
+
     // Large nation with superhuman must NOT trigger superhuman_island
     const bigSuper = evaluateEnding(
       makeBaseState({
@@ -423,6 +488,26 @@ describe('waterfall endings', () => {
       { powerRank: 10, prosperityRank: 10, singularityHolders: { agi: null, superhuman: 'CHN' } },
     );
     assert.notEqual(blockedSuper.id, 'superhuman_island');
+
+    // cyber_deity: unfinished secretProject: 'ai_overlord' (0 progress) must NOT trigger cyber_deity;
+    // completed wonder / flag / ai>=4 DO trigger cyber_deity
+    const unfinishedAi = evaluateEnding(
+      makeBaseState({
+        policies: { budgetFocus: 'balanced', diploStance: 'neutral', regimeTrack: 'technocracy', secretProject: 'ai_overlord' },
+        happiness: 85,
+      }),
+      { powerRank: 12 },
+    );
+    assert.notEqual(unfinishedAi.id, 'cyber_deity');
+
+    const flagCompleteAi = evaluateEnding(
+      makeBaseState({
+        flags: ['ai_overlord_complete'],
+        happiness: 85,
+      }),
+      { powerRank: 12 },
+    );
+    assert.equal(flagCompleteAi.id, 'cyber_deity');
 
     // Defensive null safety
     assert.equal(evaluateEnding(null, null).id, 'ordinary_century');
@@ -448,7 +533,7 @@ describe('waterfall endings', () => {
       [
         'cyber_deity',
         makeBaseState({
-          policies: { budgetFocus: 'balanced', diploStance: 'neutral', regimeTrack: 'technocracy', secretProject: 'ai_overlord' },
+          wonders: new Set(['ai_overlord']),
           happiness: 85,
         }),
         { powerRank: 12 },
