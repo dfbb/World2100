@@ -388,15 +388,17 @@ export function removeChromaKeyBfs(rgbaBuffer, width, height, opts = {}) {
   return out;
 }
 
-function collectCellBoundarySeeds(rgbaBuffer, width, height, regions, bgColor, bgTolerance) {
+function collectValleyBoundarySeeds(rgbaBuffer, width, height, segments, bgColor, bgTolerance) {
   if (!bgColor) return [];
   const [bgR, bgG, bgB] = bgColor;
+  const strictTol = Math.min(bgTolerance, 42);
   const seeds = [];
-  for (const { x0, y0, x1, y1 } of regions) {
+  for (const { x0, y0, x1, y1 } of segments) {
+    if (x1 <= x0 || y1 <= y0) continue;
     for (let x = x0; x < x1; x += 1) {
       for (const y of [y0, y1 - 1]) {
         const o = (y * width + x) * 4;
-        if (rgbDist(rgbaBuffer[o], rgbaBuffer[o + 1], rgbaBuffer[o + 2], bgR, bgG, bgB) <= bgTolerance) {
+        if (rgbaBuffer[o + 3] >= 16 && rgbDist(rgbaBuffer[o], rgbaBuffer[o + 1], rgbaBuffer[o + 2], bgR, bgG, bgB) <= strictTol) {
           seeds.push([x, y]);
         }
       }
@@ -404,13 +406,297 @@ function collectCellBoundarySeeds(rgbaBuffer, width, height, regions, bgColor, b
     for (let y = y0; y < y1; y += 1) {
       for (const x of [x0, x1 - 1]) {
         const o = (y * width + x) * 4;
-        if (rgbDist(rgbaBuffer[o], rgbaBuffer[o + 1], rgbaBuffer[o + 2], bgR, bgG, bgB) <= bgTolerance) {
+        if (rgbaBuffer[o + 3] >= 16 && rgbDist(rgbaBuffer[o], rgbaBuffer[o + 1], rgbaBuffer[o + 2], bgR, bgG, bgB) <= strictTol) {
           seeds.push([x, y]);
         }
       }
     }
   }
   return seeds;
+}
+
+function splitAxisIntoSegments(density, start, end, count) {
+  if (count <= 1) {
+    let minP = end;
+    let maxP = start - 1;
+    for (let p = start; p < end; p += 1) {
+      if (density[p] > 0) {
+        if (p < minP) minP = p;
+        if (p > maxP) maxP = p;
+      }
+    }
+    return minP <= maxP ? [{ start: minP, end: maxP + 1 }] : [{ start, end }];
+  }
+
+  const runs = [];
+  let inRun = false;
+  let runStart = start;
+  for (let p = start; p < end; p += 1) {
+    if (density[p] > 0 && !inRun) {
+      inRun = true;
+      runStart = p;
+    } else if (density[p] === 0 && inRun) {
+      inRun = false;
+      runs.push({ start: runStart, end: p });
+    }
+  }
+  if (inRun) runs.push({ start: runStart, end });
+
+  if (runs.length === 0) {
+    return Array.from({ length: count }, (_, i) => ({
+      start: start + Math.round((i * (end - start)) / count),
+      end: start + Math.round(((i + 1) * (end - start)) / count),
+    }));
+  }
+
+  const firstFg = runs[0].start;
+  const lastFg = runs[runs.length - 1].end;
+  const fullSpan = Math.max(1, end - start);
+  const fullNominal = fullSpan / count;
+  const leadingEmpty = firstFg - start;
+  const trailingEmpty = end - lastFg;
+
+  // Keep leading/trailing empty span in bounds only when an entire end cell looks missing
+  const activeStart = leadingEmpty >= 0.75 * fullNominal ? start : firstFg;
+  const activeEnd = trailingEmpty >= 0.75 * fullNominal ? end : lastFg;
+  const activeSpan = Math.max(1, activeEnd - activeStart);
+  const nominalCell = activeSpan / count;
+
+  const gaps = [];
+  if (activeStart < firstFg) {
+    gaps.push({
+      start: activeStart,
+      end: firstFg,
+      width: firstFg - activeStart,
+      mid: Math.floor((activeStart + firstFg) / 2),
+      isOuter: true,
+    });
+  }
+  for (let i = 0; i < runs.length - 1; i += 1) {
+    const gs = runs[i].end;
+    const ge = runs[i + 1].start;
+    gaps.push({
+      start: gs,
+      end: ge,
+      width: ge - gs,
+      mid: Math.floor((gs + ge) / 2),
+      isOuter: false,
+    });
+  }
+  if (lastFg < activeEnd) {
+    gaps.push({
+      start: lastFg,
+      end: activeEnd,
+      width: activeEnd - lastFg,
+      mid: Math.floor((lastFg + activeEnd) / 2),
+      isOuter: true,
+    });
+  }
+
+  // Case A: Exact number of non-oversized zero gaps (or outer gaps matching missing ends)
+  const hasOversizedEmptyGap = gaps.some((g) => g.width >= 1.1 * nominalCell);
+  const maxRunWidth = runs.reduce((m, r) => Math.max(m, r.end - r.start), 0);
+
+  // When fewer blobs exist than target count AND there is an oversized empty gap without merged blobs,
+  // subdivide empty gaps along nominal slots so missing cells stay cleanly empty.
+  if (runs.length < count && (hasOversizedEmptyGap || maxRunWidth <= 1.25 * nominalCell)) {
+    const cuts = [];
+    for (const g of gaps) {
+      if (g.width >= 1.05 * nominalCell) {
+        const extraCuts = Math.max(1, Math.round(g.width / nominalCell));
+        for (let k = 1; k <= extraCuts; k += 1) {
+          cuts.push(Math.round(g.start + (k * g.width) / (extraCuts + 1)));
+        }
+      } else if (!g.isOuter) {
+        cuts.push(g.mid);
+      }
+    }
+    if (cuts.length >= count - 1) {
+      const chosenCuts = cuts.slice(0, count - 1).sort((a, b) => a - b);
+      const out = [];
+      let prev = activeStart;
+      for (const c of chosenCuts) {
+        out.push({ start: prev, end: c });
+        prev = c;
+      }
+      out.push({ start: prev, end: activeEnd });
+      return out;
+    }
+  }
+
+  const interiorGaps = gaps.filter((g) => !g.isOuter);
+  if (interiorGaps.length === count - 1 && !hasOversizedEmptyGap) {
+    const out = [];
+    let prev = activeStart;
+    for (const g of interiorGaps) {
+      out.push({ start: prev, end: g.mid });
+      prev = g.mid;
+    }
+    out.push({ start: prev, end: activeEnd });
+    return out;
+  }
+
+  // Case B: Extra interior zero-density gaps (e.g. disconnected accent within an icon) -> DP choose count-1 cuts
+  if (interiorGaps.length > count - 1) {
+    const cutsCount = count - 1;
+    const prefixMass = new Int32Array(activeSpan + 1);
+    for (let p = activeStart; p < activeEnd; p += 1) {
+      prefixMass[p - activeStart + 1] = prefixMass[p - activeStart] + density[p];
+    }
+    const massBetween = (a, b) => prefixMass[Math.max(0, b - activeStart)] - prefixMass[Math.max(0, a - activeStart)];
+
+    const solveDp = (minSegW) => {
+      const G = interiorGaps.length;
+      const negInf = -1e15;
+      const dp = Array.from({ length: cutsCount }, () => new Float64Array(G).fill(negInf));
+      const parent = Array.from({ length: cutsCount }, () => new Int32Array(G).fill(-1));
+
+      for (let i = 0; i < G; i += 1) {
+        const g = interiorGaps[i];
+        const segW = g.mid - activeStart;
+        if (segW >= minSegW && massBetween(activeStart, g.mid) > 0) {
+          const nom = activeStart + nominalCell;
+          dp[0][i] = Math.min(g.width, 48) * 12 - Math.abs(g.mid - nom) * 0.05;
+        }
+      }
+
+      for (let k = 1; k < cutsCount; k += 1) {
+        const nom = activeStart + (k + 1) * nominalCell;
+        for (let i = k; i < G; i += 1) {
+          const gi = interiorGaps[i];
+          const gapScore = Math.min(gi.width, 48) * 12 - Math.abs(gi.mid - nom) * 0.05;
+          for (let j = k - 1; j < i; j += 1) {
+            if (dp[k - 1][j] <= negInf / 2) continue;
+            const gj = interiorGaps[j];
+            if (gi.mid - gj.mid < minSegW || massBetween(gj.mid, gi.mid) <= 0) continue;
+            const cand = dp[k - 1][j] + gapScore;
+            if (cand > dp[k][i]) {
+              dp[k][i] = cand;
+              parent[k][i] = j;
+            }
+          }
+        }
+      }
+
+      let bestEnd = -1;
+      let bestScore = negInf;
+      for (let i = cutsCount - 1; i < G; i += 1) {
+        if (dp[cutsCount - 1][i] <= negInf / 2) continue;
+        const gi = interiorGaps[i];
+        if (activeEnd - gi.mid < minSegW || massBetween(gi.mid, activeEnd) <= 0) continue;
+        if (dp[cutsCount - 1][i] > bestScore) {
+          bestScore = dp[cutsCount - 1][i];
+          bestEnd = i;
+        }
+      }
+      if (bestEnd === -1) return null;
+
+      const chosen = new Array(cutsCount);
+      let cur = bestEnd;
+      for (let k = cutsCount - 1; k >= 0; k -= 1) {
+        chosen[k] = interiorGaps[cur].mid;
+        cur = parent[k][cur];
+      }
+      const out = [];
+      let prev = activeStart;
+      for (const c of chosen) {
+        out.push({ start: prev, end: c });
+        prev = c;
+      }
+      out.push({ start: prev, end: activeEnd });
+      return out;
+    };
+
+    const dpRes = solveDp(Math.max(8, Math.floor(nominalCell * 0.16))) || solveDp(4);
+    if (dpRes) return dpRes;
+  }
+
+  // Case C: Fewer interior zero gaps than count-1 -> start from existing interior gaps and split merged blobs at lowest-density valleys
+  const segments = [];
+  let prev = activeStart;
+  for (const g of interiorGaps) {
+    segments.push({ start: prev, end: g.mid });
+    prev = g.mid;
+  }
+  segments.push({ start: prev, end: activeEnd });
+
+  while (segments.length < count) {
+    let splitIdx = -1;
+    let bestWidth = -1;
+    for (let i = 0; i < segments.length; i += 1) {
+      const w = segments[i].end - segments[i].start;
+      if (w > bestWidth) {
+        bestWidth = w;
+        splitIdx = i;
+      }
+    }
+    const target = segments[splitIdx];
+    const segW = target.end - target.start;
+    if (segW < 8) break;
+
+    const margin = Math.max(4, Math.min(Math.floor(segW * 0.25), Math.round(segW * 0.28)));
+    const searchStart = target.start + margin;
+    const searchEnd = target.end - margin;
+    const segMid = Math.floor((target.start + target.end) / 2);
+
+    let bestCut = segMid;
+    let bestCost = Infinity;
+    for (let p = searchStart; p <= searchEnd; p += 1) {
+      const cost = density[p] * 1000 + Math.abs(p - segMid);
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestCut = p;
+      }
+    }
+    segments.splice(splitIdx, 1, { start: target.start, end: bestCut }, { start: bestCut, end: target.end });
+  }
+
+  return segments;
+}
+
+function segmentGridCells(cleanedRgba, width, height, cols, rows) {
+  const globalBbox = findAlphaBbox(cleanedRgba, width, 0, 0, width, height, 16);
+  if (!globalBbox) {
+    return Array.from({ length: cols * rows }, () => ({ x0: 0, y0: 0, x1: 0, y1: 0 }));
+  }
+
+  const gx0 = globalBbox.minX;
+  const gx1 = globalBbox.maxX + 1;
+  const gy0 = globalBbox.minY;
+  const gy1 = globalBbox.maxY + 1;
+
+  const rowDensity = new Int32Array(height);
+  for (let y = gy0; y < gy1; y += 1) {
+    let c = 0;
+    for (let x = gx0; x < gx1; x += 1) {
+      if (cleanedRgba[(y * width + x) * 4 + 3] >= 16) c += 1;
+    }
+    rowDensity[y] = c;
+  }
+
+  const rowBands = splitAxisIntoSegments(rowDensity, gy0, gy1, rows);
+  const cells = [];
+
+  for (let r = 0; r < rows; r += 1) {
+    const band = rowBands[r] || { start: gy0, end: gy1 };
+    const colDensity = new Int32Array(width);
+    for (let y = band.start; y < band.end; y += 1) {
+      for (let x = gx0; x < gx1; x += 1) {
+        if (cleanedRgba[(y * width + x) * 4 + 3] >= 16) colDensity[x] += 1;
+      }
+    }
+    const colSegs = splitAxisIntoSegments(colDensity, gx0, gx1, cols);
+    for (let c = 0; c < cols; c += 1) {
+      const seg = colSegs[c] || { start: gx0, end: gx1 };
+      cells.push({
+        x0: seg.start,
+        y0: band.start,
+        x1: seg.end,
+        y1: band.end,
+      });
+    }
+  }
+  return cells;
 }
 
 function findAlphaBbox(rgbaBuffer, width, x0, y0, x1, y1, alphaThreshold = 16) {
@@ -468,18 +754,20 @@ async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = 
   const { preferPalette = true } = options;
   const attempts = preferPalette
     ? [
-        { compressionLevel: 9, palette: true, quality: 95, effort: 8 },
-        { compressionLevel: 9, palette: true, quality: 88, effort: 9 },
-        { compressionLevel: 9, palette: true, quality: 80, effort: 9, colours: 224 },
-        { compressionLevel: 9, palette: true, quality: 70, effort: 9, colours: 160 },
-        { compressionLevel: 9, palette: true, quality: 60, effort: 10, colours: 128 },
+        { compressionLevel: 9, palette: true, quality: 95, effort: 8, dither: 0.5 },
+        { compressionLevel: 9, palette: true, quality: 88, effort: 9, dither: 0.4, colours: 256 },
+        { compressionLevel: 9, palette: true, quality: 80, effort: 9, dither: 0.3, colours: 192 },
+        { compressionLevel: 9, palette: true, quality: 72, effort: 10, dither: 0.25, colours: 128 },
+        { compressionLevel: 9, palette: true, quality: 65, effort: 10, dither: 0.2, colours: 96 },
+        { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
       ]
     : [
         { compressionLevel: 9, palette: false, effort: 8 },
-        { compressionLevel: 9, palette: true, quality: 92, effort: 9 },
-        { compressionLevel: 9, palette: true, quality: 82, effort: 9 },
-        { compressionLevel: 9, palette: true, quality: 72, effort: 9, colours: 192 },
-        { compressionLevel: 9, palette: true, quality: 60, effort: 10, colours: 128 },
+        { compressionLevel: 9, palette: true, quality: 92, effort: 9, dither: 0.4, colours: 256 },
+        { compressionLevel: 9, palette: true, quality: 82, effort: 9, dither: 0.3, colours: 192 },
+        { compressionLevel: 9, palette: true, quality: 72, effort: 10, dither: 0.25, colours: 128 },
+        { compressionLevel: 9, palette: true, quality: 64, effort: 10, dither: 0.2, colours: 96 },
+        { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
       ];
 
   let lastBuf = null;
@@ -491,8 +779,7 @@ async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = 
       return buf.length;
     }
   }
-  fs.writeFileSync(outputPng, lastBuf);
-  return lastBuf.length;
+  throw new Error(`PNG output ${outputPng} exceeds byte budget (${lastBuf.length} > ${maxBytes} bytes)`);
 }
 
 function defaultManifestImagePath(outputPng) {
@@ -569,19 +856,14 @@ export async function packGridAtlas(opts) {
     .toBuffer({ resolveWithObject: true });
 
   const bgColor = detectBorderBgColor(raw, info.width, info.height);
-  const cellRegions = [];
-  for (let r = 0; r < rows; r += 1) {
-    for (let c = 0; c < cols; c += 1) {
-      cellRegions.push({
-        x0: Math.round((c * info.width) / cols),
-        y0: Math.round((r * info.height) / rows),
-        x1: Math.round(((c + 1) * info.width) / cols),
-        y1: Math.round(((r + 1) * info.height) / rows),
-      });
-    }
+  let cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance, bgColor });
+  const cellRegions = segmentGridCells(cleaned, info.width, info.height, cols, rows);
+
+  // Seed only along verified valley cut edges matching strict bgColor to clear any trapped inner pockets
+  const extraSeeds = collectValleyBoundarySeeds(raw, info.width, info.height, cellRegions, bgColor, bgTolerance);
+  if (extraSeeds.length > 0) {
+    cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance, bgColor, extraSeeds });
   }
-  const extraSeeds = collectCellBoundarySeeds(raw, info.width, info.height, cellRegions, bgColor, bgTolerance);
-  const cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance, bgColor, extraSeeds });
 
   const outW = cols * cellSize;
   const outH = rows * cellSize;
@@ -600,7 +882,9 @@ export async function packGridAtlas(opts) {
     frames[key] = { x: cellX, y: cellY, w: cellSize, h: cellSize };
 
     const bbox = findAlphaBbox(cleaned, info.width, x0, y0, x1, y1, 16);
-    if (!bbox) continue;
+    if (!bbox) {
+      throw new Error(`packGridAtlas: cell "${key}" (col=${col}, row=${row}) is empty after chroma-key removal`);
+    }
 
     const { data: resizedBuf, info: resInfo } = await fitCropIntoCanvas(
       cleaned,
@@ -693,21 +977,22 @@ export async function cleanPortrait(opts) {
   return { width: size, height: size, bytes };
 }
 
-function normalizeUiSlices(slices, srcW, srcH, dstW, dstH, cols, rows) {
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function normalizeUiSlices(slices, cleanedRgba, srcW, srcH, dstW, dstH, cols, rows) {
   if (!slices) {
+    const cellRegions = segmentGridCells(cleanedRgba, srcW, srcH, cols, rows);
     const out = [];
     for (let i = 0; i < UI_SLICE_KEYS.length; i += 1) {
       const key = UI_SLICE_KEYS[i];
       const col = i % cols;
       const row = Math.floor(i / cols);
+      const srcRect = cellRegions[i] || { x0: 0, y0: 0, x1: 0, y1: 0 };
       out.push({
         key,
-        srcRect: {
-          x0: Math.round((col * srcW) / cols),
-          y0: Math.round((row * srcH) / rows),
-          x1: Math.round(((col + 1) * srcW) / cols),
-          y1: Math.round(((row + 1) * srcH) / rows),
-        },
+        srcRect,
         dstSlot: {
           x: Math.round((col * dstW) / cols),
           y: Math.round((row * dstH) / rows),
@@ -727,11 +1012,80 @@ function normalizeUiSlices(slices, srcW, srcH, dstW, dstH, cols, rows) {
   const scaleX = srcW / dstW;
   const scaleY = srcH / dstH;
 
+  const autoKeys = [];
+  const explicitSlots = [];
+  for (const [key, spec] of entries) {
+    const hasDst = spec && [spec.x, spec.y, spec.w, spec.h].every((v) => v != null && Number.isFinite(Number(v)));
+    if (hasDst) {
+      explicitSlots.push({
+        x: Math.max(0, Math.round(Number(spec.x))),
+        y: Math.max(0, Math.round(Number(spec.y))),
+        w: Math.max(1, Math.round(Number(spec.w))),
+        h: Math.max(1, Math.round(Number(spec.h))),
+      });
+    } else {
+      autoKeys.push(key);
+    }
+  }
+
+  const autoSlotMap = new Map();
+  if (autoKeys.length > 0) {
+    const n = autoKeys.length;
+    const autoCols = Math.max(1, Math.min(n, Math.ceil(Math.sqrt((n * dstW) / Math.max(1, dstH)))));
+    const autoRows = Math.ceil(n / autoCols);
+    if (explicitSlots.length === 0) {
+      for (let i = 0; i < n; i += 1) {
+        const col = i % autoCols;
+        const row = Math.floor(i / autoCols);
+        autoSlotMap.set(autoKeys[i], {
+          x: Math.round((col * dstW) / autoCols),
+          y: Math.round((row * dstH) / autoRows),
+          w: Math.round(((col + 1) * dstW) / autoCols) - Math.round((col * dstW) / autoCols),
+          h: Math.round(((row + 1) * dstH) / autoRows) - Math.round((row * dstH) / autoRows),
+        });
+      }
+    } else {
+      // Shelf/grid search for non-overlapping slots around explicit rects
+      const cellW = Math.max(32, Math.floor(dstW / autoCols));
+      const cellH = Math.max(32, Math.floor(dstH / Math.max(autoRows, 2)));
+      const occupied = [...explicitSlots];
+      for (const k of autoKeys) {
+        let placed = null;
+        for (let sy = 0; sy + cellH <= dstH && !placed; sy += Math.max(16, Math.floor(cellH / 2))) {
+          for (let sx = 0; sx + cellW <= dstW && !placed; sx += Math.max(16, Math.floor(cellW / 2))) {
+            const cand = { x: sx, y: sy, w: cellW, h: cellH };
+            if (!occupied.some((occ) => rectsOverlap(occ, cand))) {
+              placed = cand;
+              occupied.push(cand);
+            }
+          }
+        }
+        if (!placed) {
+          throw new Error(`packUiAtlas: unable to allocate non-overlapping destination slot for "${k}"`);
+        }
+        autoSlotMap.set(k, placed);
+      }
+    }
+  }
+
   return entries.map(([key, spec]) => {
-    const sx = Number(spec.srcX ?? Math.round((spec.x ?? 0) * scaleX));
-    const sy = Number(spec.srcY ?? Math.round((spec.y ?? 0) * scaleY));
-    const sw = Number(spec.srcW ?? Math.round((spec.w ?? dstW) * scaleX));
-    const sh = Number(spec.srcH ?? Math.round((spec.h ?? dstH) * scaleY));
+    const autoSlot = autoSlotMap.get(key);
+    const dstSlot = autoSlot || {
+      x: Math.max(0, Math.round(Number(spec.x))),
+      y: Math.max(0, Math.round(Number(spec.y))),
+      w: Math.max(1, Math.round(Number(spec.w))),
+      h: Math.max(1, Math.round(Number(spec.h))),
+    };
+    const srcObj = spec?.src && typeof spec.src === 'object' ? spec.src : null;
+    const rawSx = srcObj?.x ?? spec?.srcX ?? spec?.sx;
+    const rawSy = srcObj?.y ?? spec?.srcY ?? spec?.sy;
+    const rawSw = srcObj?.w ?? spec?.srcW ?? spec?.sw;
+    const rawSh = srcObj?.h ?? spec?.srcH ?? spec?.sh;
+
+    const sx = Number(rawSx ?? Math.round(dstSlot.x * scaleX));
+    const sy = Number(rawSy ?? Math.round(dstSlot.y * scaleY));
+    const sw = Number(rawSw ?? Math.round(dstSlot.w * scaleX));
+    const sh = Number(rawSh ?? Math.round(dstSlot.h * scaleY));
     return {
       key,
       srcRect: {
@@ -740,12 +1094,7 @@ function normalizeUiSlices(slices, srcW, srcH, dstW, dstH, cols, rows) {
         x1: Math.min(srcW, sx + sw),
         y1: Math.min(srcH, sy + sh),
       },
-      dstSlot: {
-        x: Math.max(0, Math.round(spec.x ?? 0)),
-        y: Math.max(0, Math.round(spec.y ?? 0)),
-        w: Math.max(1, Math.round(spec.w ?? dstW)),
-        h: Math.max(1, Math.round(spec.h ?? dstH)),
-      },
+      dstSlot,
       nineSliceRatios: spec.nineSliceRatios || DEFAULT_UI_NINE_SLICE_RATIOS[key] || null,
       nineSlicePx: spec.nineSlice || null,
     };
@@ -793,9 +1142,10 @@ export async function packUiAtlas(opts) {
     .raw()
     .toBuffer({ resolveWithObject: true });
 
-  const normalized = normalizeUiSlices(slices, info.width, info.height, width, height, cols, rows);
   const bgColor = detectBorderBgColor(raw, info.width, info.height);
-  const extraSeeds = collectCellBoundarySeeds(
+  let cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance, bgColor });
+  const normalized = normalizeUiSlices(slices, cleaned, info.width, info.height, width, height, cols, rows);
+  const extraSeeds = collectValleyBoundarySeeds(
     raw,
     info.width,
     info.height,
@@ -803,7 +1153,9 @@ export async function packUiAtlas(opts) {
     bgColor,
     bgTolerance,
   );
-  const cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance, bgColor, extraSeeds });
+  if (extraSeeds.length > 0) {
+    cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance, bgColor, extraSeeds });
+  }
 
   const canvas = Buffer.alloc(width * height * 4, 0);
   const frames = {};
@@ -816,27 +1168,22 @@ export async function packUiAtlas(opts) {
     const maxH = Math.max(8, dstSlot.h - 2 * padPx);
 
     if (!bbox) {
-      frames[key] = {
-        x: dstSlot.x + padPx,
-        y: dstSlot.y + padPx,
-        w: maxW,
-        h: maxH,
-      };
-    } else {
-      const { data: resizedBuf, info: resInfo } = await fitCropIntoCanvas(
-        cleaned,
-        info.width,
-        bbox,
-        maxW,
-        maxH,
-      );
-
-      const destX = Math.max(0, Math.min(width - resInfo.width, dstSlot.x + Math.floor((dstSlot.w - resInfo.width) / 2)));
-      const destY = Math.max(0, Math.min(height - resInfo.height, dstSlot.y + Math.floor((dstSlot.h - resInfo.height) / 2)));
-      blitRgba(resizedBuf, resInfo.width, resInfo.height, canvas, width, height, destX, destY);
-
-      frames[key] = { x: destX, y: destY, w: resInfo.width, h: resInfo.height };
+      throw new Error(`packUiAtlas: UI slice "${key}" is empty after chroma-key removal`);
     }
+
+    const { data: resizedBuf, info: resInfo } = await fitCropIntoCanvas(
+      cleaned,
+      info.width,
+      bbox,
+      maxW,
+      maxH,
+    );
+
+    const destX = Math.max(0, Math.min(width - resInfo.width, dstSlot.x + Math.floor((dstSlot.w - resInfo.width) / 2)));
+    const destY = Math.max(0, Math.min(height - resInfo.height, dstSlot.y + Math.floor((dstSlot.h - resInfo.height) / 2)));
+    blitRgba(resizedBuf, resInfo.width, resInfo.height, canvas, width, height, destX, destY);
+
+    frames[key] = { x: destX, y: destY, w: resInfo.width, h: resInfo.height };
 
     const f = frames[key];
     if (nineSlicePx) {

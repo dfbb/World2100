@@ -436,4 +436,238 @@ describe('scripts/pack_atlas.mjs', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('segments 4x4 grid with asymmetric outer padding and cross-quarter-line shifted icons cleanly via valleys', async () => {
+    const tmpDir = makeTempDir('world2100-valley-grid-');
+    try {
+      const W = 1200;
+      const H = 1200;
+      const raw = Buffer.alloc(W * H * 4);
+      fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+      // Asymmetric outer padding (left ~140, top ~110) and Row 1 Col 0 shifted past W/4=300 up to x=340,
+      // separated by clear magenta gutter before Col 1 at x=375..520
+      const rowCentersY = [190, 440, 710, 980];
+      const colCentersByRow = [
+        [210, 460, 720, 990],
+        [270, 470, 730, 1000], // Col 0 spans 200..340, crossing W/4=300!
+        [210, 465, 725, 995],
+        [215, 475, 735, 1010],
+      ];
+
+      for (let r = 0; r < 4; r += 1) {
+        for (let c = 0; c < 4; c += 1) {
+          const cx = colCentersByRow[r][c];
+          const cy = rowCentersY[r];
+          fillCircle(raw, W, H, cx, cy, 70, [20, 18, 16, 255]);
+          fillCircle(raw, W, H, cx, cy, 60, [40 + c * 40, 180 - r * 30, 210, 255]);
+        }
+      }
+
+      const inputPath = path.join(tmpDir, 'asymmetric_grid.png');
+      const outputPng = path.join(tmpDir, 'packed.png');
+      const outputJson = path.join(tmpDir, 'packed.json');
+      await sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png().toFile(inputPath);
+
+      const manifest = await packGridAtlas({
+        inputPath,
+        outputPng,
+        outputJson,
+        cols: 4,
+        rows: 4,
+        cellSize: 256,
+        keys: MOOD_KEYS,
+      });
+
+      const { data } = await sharp(outputPng).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      for (const [key, r] of Object.entries(manifest.frames)) {
+        let sumX = 0;
+        let sumY = 0;
+        let count = 0;
+        let borderTouch = 0;
+        for (let y = 0; y < r.h; y += 1) {
+          for (let x = 0; x < r.w; x += 1) {
+            const a = data[((r.y + y) * 1024 + (r.x + x)) * 4 + 3];
+            if (a > 128) {
+              sumX += x;
+              sumY += y;
+              count += 1;
+              if (x === 0 || x === r.w - 1 || y === 0 || y === r.h - 1) borderTouch += 1;
+            }
+          }
+        }
+        assert.ok(count > 8000, `Cell ${key} lost foreground pixels (${count})`);
+        assert.equal(borderTouch, 0, `Cell ${key} touched border (${borderTouch}px)`);
+        const dist = Math.hypot(sumX / count - 127.5, sumY / count - 127.5);
+        assert.ok(dist < 8, `Cell ${key} centroid drifted by ${dist.toFixed(2)}px`);
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('segments 5x2 UI sheet with bottom-row items shifted across nominal 60%/80% marks without clipping or overlap', async () => {
+    const tmpDir = makeTempDir('world2100-ui-valley-');
+    try {
+      const W = 1376;
+      const H = 768;
+      const raw = Buffer.alloc(W * H * 4);
+      fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+      // Row 0: 5 roughly even widgets inside y=30..350
+      const row0Boxes = [
+        [20, 35, 235, 310],
+        [295, 35, 245, 310],
+        [570, 120, 235, 130],
+        [845, 120, 235, 130],
+        [1120, 120, 235, 130],
+      ];
+      // Row 1: ribbon_gold spans 585..935 (past 60%=825), seal_stamp spans 985..1190 (past 80%=1100), scrollbar_thumb 1264..1332
+      const row1Boxes = [
+        [16, 510, 240, 100],
+        [295, 515, 245, 90],
+        [585, 500, 350, 120],
+        [985, 460, 205, 205],
+        [1264, 445, 68, 260],
+      ];
+
+      const allBoxes = [...row0Boxes, ...row1Boxes];
+      allBoxes.forEach(([x, y, bw, bh], i) => {
+        fillRect(raw, W, H, x, y, bw, bh, [25 + (i * 21) % 200, 60 + (i * 33) % 160, 180 - (i * 15) % 120, 255]);
+      });
+
+      const inputPath = path.join(tmpDir, 'ui_shifted.png');
+      const outputPng = path.join(tmpDir, 'ui_dq_atlas.png');
+      const outputJson = path.join(tmpDir, 'ui_dq_atlas.json');
+      await sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png().toFile(inputPath);
+
+      const manifest = await packUiAtlas({ inputPath, outputPng, outputJson });
+      assert.equal(Object.keys(manifest.frames).length, 10);
+
+      const frameList = Object.entries(manifest.frames);
+      for (let i = 0; i < frameList.length; i += 1) {
+        for (let j = i + 1; j < frameList.length; j += 1) {
+          const [ka, a] = frameList[i];
+          const [kb, b] = frameList[j];
+          const overlaps = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+          assert.equal(overlaps, false, `UI frames ${ka} and ${kb} overlapped`);
+        }
+      }
+      // Verify ribbon_gold preserved its wide aspect ratio (w > h * 2) instead of getting clipped at 60%
+      const ribbon = manifest.frames.ribbon_gold;
+      assert.ok(ribbon.w > ribbon.h * 2, `Expected unclipped wide ribbon_gold, got ${ribbon.w}x${ribbon.h}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('allocates non-overlapping frames when custom UI slices omit destination x, y, w, h', async () => {
+    const tmpDir = makeTempDir('world2100-ui-auto-dst-');
+    try {
+      const W = 1000;
+      const H = 600;
+      const raw = Buffer.alloc(W * H * 4);
+      fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+      fillRect(raw, W, H, 40, 40, 240, 140, [40, 90, 200, 255]);
+      fillRect(raw, W, H, 340, 40, 240, 140, [200, 140, 40, 255]);
+      fillRect(raw, W, H, 640, 40, 240, 140, [60, 170, 90, 255]);
+
+      const inputPath = path.join(tmpDir, 'ui_custom_raw.png');
+      const outputPng = path.join(tmpDir, 'ui_custom.png');
+      const outputJson = path.join(tmpDir, 'ui_custom.json');
+      await sharp(raw, { raw: { width: W, height: H, channels: 4 } }).png().toFile(inputPath);
+
+      const manifest = await packUiAtlas({
+        inputPath,
+        outputPng,
+        outputJson,
+        slices: {
+          btn_normal: { srcX: 20, srcY: 20, srcW: 280, srcH: 180 },
+          btn_hover: { srcX: 320, srcY: 20, srcW: 280, srcH: 180 },
+          btn_pressed: { srcX: 620, srcY: 20, srcW: 280, srcH: 180 },
+        },
+      });
+
+      const entries = Object.entries(manifest.frames);
+      assert.equal(entries.length, 3);
+      for (let i = 0; i < entries.length; i += 1) {
+        for (let j = i + 1; j < entries.length; j += 1) {
+          const [ka, a] = entries[i];
+          const [kb, b] = entries[j];
+          const overlaps = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+          assert.equal(overlaps, false, `Auto-slotted frames ${ka} and ${kb} overlapped`);
+        }
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects empty cells in packGridAtlas / packUiAtlas and fails loudly when PNG exceeds maxBytes', async () => {
+    const tmpDir = makeTempDir('world2100-reject-empty-');
+    try {
+      // 4x4 grid with cell (col=2, row=1) missing
+      const W = 1024;
+      const H = 1024;
+      const gridRaw = Buffer.alloc(W * H * 4);
+      fillRect(gridRaw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+      for (let r = 0; r < 4; r += 1) {
+        for (let c = 0; c < 4; c += 1) {
+          if (r === 1 && c === 2) continue;
+          fillCircle(gridRaw, W, H, c * 256 + 128, r * 256 + 128, 60, [40, 120, 200, 255]);
+        }
+      }
+      const gridIn = path.join(tmpDir, 'missing_cell.png');
+      await sharp(gridRaw, { raw: { width: W, height: H, channels: 4 } }).png().toFile(gridIn);
+
+      await assert.rejects(
+        packGridAtlas({
+          inputPath: gridIn,
+          outputPng: path.join(tmpDir, 'out.png'),
+          outputJson: path.join(tmpDir, 'out.json'),
+          cols: 4,
+          rows: 4,
+          cellSize: 256,
+          keys: MOOD_KEYS,
+        }),
+        /empty/i,
+      );
+
+      // UI sheet with missing bottom-right slice
+      const uiRaw = Buffer.alloc(2048 * 1024 * 4);
+      fillRect(uiRaw, 2048, 1024, 0, 0, 2048, 1024, [255, 0, 255, 255]);
+      for (let i = 0; i < 9; i += 1) {
+        const col = i % 5;
+        const row = Math.floor(i / 5);
+        fillRect(uiRaw, 2048, 1024, col * 409 + 40, row * 512 + 40, 300, 300, [40, 90, 180, 255]);
+      }
+      const uiIn = path.join(tmpDir, 'missing_ui.png');
+      await sharp(uiRaw, { raw: { width: 2048, height: 1024, channels: 4 } }).png().toFile(uiIn);
+
+      await assert.rejects(
+        packUiAtlas({
+          inputPath: uiIn,
+          outputPng: path.join(tmpDir, 'ui_out.png'),
+          outputJson: path.join(tmpDir, 'ui_out.json'),
+        }),
+        /empty/i,
+      );
+
+      // Unreachable tiny maxBytes must throw instead of silently writing oversized file
+      const noisy = Buffer.alloc(1024 * 640 * 3);
+      for (let i = 0; i < noisy.length; i += 3) {
+        noisy[i] = (i * 19) % 256;
+        noisy[i + 1] = (i * 37) % 256;
+        noisy[i + 2] = (i * 53) % 256;
+      }
+      const noisyIn = path.join(tmpDir, 'noisy.png');
+      await sharp(noisy, { raw: { width: 1024, height: 640, channels: 3 } }).png().toFile(noisyIn);
+      await assert.rejects(
+        packEventBanner({ inputPath: noisyIn, outputPng: path.join(tmpDir, 'noisy_out.png'), maxBytes: 128 }),
+        /exceeds byte budget/i,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

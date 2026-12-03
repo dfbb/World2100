@@ -292,7 +292,8 @@ function readRowPixelAlpha(rowBuf, x, colorType, bitDepth, trnsBuf) {
   return 255;
 }
 
-function inspectPngFile(filePath, { decodeCorners = false } = {}) {
+function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false } = {}) {
+  const needIdat = decodeCorners || decodePixels;
   let buf;
   try {
     buf = fs.readFileSync(filePath);
@@ -329,7 +330,7 @@ function inspectPngFile(filePath, { decodeCorners = false } = {}) {
     } else if (type === 'tRNS') {
       trnsBuf = Buffer.from(chunkData);
     } else if (type === 'IDAT') {
-      if (!decodeCorners) break;
+      if (!needIdat) break;
       idatChunks.push(chunkData);
     } else if (type === 'IEND') {
       break;
@@ -346,12 +347,12 @@ function inspectPngFile(filePath, { decodeCorners = false } = {}) {
     || ihdr.colorType === 4
     || ((ihdr.colorType === 3 || ihdr.colorType === 2 || ihdr.colorType === 0) && Boolean(trnsBuf));
 
-  if (!decodeCorners) {
-    return { ...ihdr, hasAlpha, corners: null };
+  if (!needIdat) {
+    return { ...ihdr, hasAlpha, corners: null, alphaGrid: null };
   }
 
   if (ihdr.interlace !== 0) {
-    return { error: `Interlaced PNG not supported for corner alpha inspection: ${filePath}` };
+    return { error: `Interlaced PNG not supported for alpha inspection: ${filePath}` };
   }
   const samples = samplesPerPixelForColorType(ihdr.colorType);
   if (!samples) {
@@ -374,6 +375,7 @@ function inspectPngFile(filePath, { decodeCorners = false } = {}) {
   const filterBpp = Math.max(1, Math.ceil((samples * ihdr.bitDepth) / 8));
   let prevRow = Buffer.alloc(rowBytes, 0);
   let curRow = Buffer.alloc(rowBytes, 0);
+  const alphaGrid = decodePixels ? new Uint8Array(ihdr.width * ihdr.height) : null;
   let tl = 255;
   let tr = 255;
   let bl = 255;
@@ -395,6 +397,12 @@ function inspectPngFile(filePath, { decodeCorners = false } = {}) {
       else if (filterType === 4) curRow[i] = (xByte + paethPredictor(a, b, c)) & 0xff;
       else return { error: `Unknown PNG filter type ${filterType} in ${filePath}` };
     }
+    if (decodePixels) {
+      const rowOffset = y * ihdr.width;
+      for (let x = 0; x < ihdr.width; x += 1) {
+        alphaGrid[rowOffset + x] = readRowPixelAlpha(curRow, x, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+      }
+    }
     if (y === 0) {
       tl = readRowPixelAlpha(curRow, 0, ihdr.colorType, ihdr.bitDepth, trnsBuf);
       tr = readRowPixelAlpha(curRow, ihdr.width - 1, ihdr.colorType, ihdr.bitDepth, trnsBuf);
@@ -408,7 +416,7 @@ function inspectPngFile(filePath, { decodeCorners = false } = {}) {
     curRow = swap;
   }
 
-  return { ...ihdr, hasAlpha, corners: [tl, tr, bl, br] };
+  return { ...ihdr, hasAlpha, corners: [tl, tr, bl, br], alphaGrid };
 }
 
 function validateM2EventBanners(assetsDir, errors) {
@@ -490,12 +498,14 @@ function validateM2Atlases(assetsDir, errors) {
     const expectedW = atlas === 'ui_dq_atlas' ? 2048 : 1024;
     const expectedH = 1024;
 
+    let png = null;
     if (!fs.existsSync(pngPath)) {
       errors.push(`Missing M2 atlas image: assets/${pngRel}`);
     } else {
-      const png = inspectPngFile(pngPath);
+      png = inspectPngFile(pngPath, { decodePixels: true });
       if (png.error) {
         errors.push(png.error);
+        png = null;
       } else {
         if (png.width !== expectedW || png.height !== expectedH) {
           errors.push(`M2 atlas image assets/${pngRel} must be ${expectedW}x${expectedH}, got ${png.width}x${png.height}`);
@@ -524,7 +534,7 @@ function validateM2Atlases(assetsDir, errors) {
     const framesObj = data?.frames && typeof data.frames === 'object' ? data.frames : null;
     const frames = framesObj ? Object.entries(framesObj) : [];
 
-    if (width !== expectedW || height !== expectedH || frames.length === 0) {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width !== expectedW || height !== expectedH || frames.length === 0) {
       errors.push(`Invalid M2 atlas manifest dimensions/frames in assets/${jsonRel} (expected ${expectedW}x${expectedH})`);
     }
     if (typeof data?.image !== 'string' || !data.image.trim()) {
@@ -532,13 +542,33 @@ function validateM2Atlases(assetsDir, errors) {
     }
 
     for (const [fname, rect] of frames) {
-      const x = Number(rect?.x ?? -1);
-      const y = Number(rect?.y ?? -1);
-      const w = Number(rect?.w ?? 0);
-      const h = Number(rect?.h ?? 0);
+      const x = typeof rect?.x === 'number' ? rect.x : NaN;
+      const y = typeof rect?.y === 'number' ? rect.y : NaN;
+      const w = typeof rect?.w === 'number' ? rect.w : NaN;
+      const h = typeof rect?.h === 'number' ? rect.h : NaN;
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)
         || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) {
         errors.push(`Out-of-bounds frame "${fname}" in assets/${jsonRel}`);
+        continue;
+      }
+      if (png?.alphaGrid && x + w <= png.width && y + h <= png.height) {
+        const ix0 = Math.floor(x);
+        const iy0 = Math.floor(y);
+        const ix1 = Math.ceil(x + w);
+        const iy1 = Math.ceil(y + h);
+        let nonTransparent = 0;
+        for (let py = iy0; py < iy1 && nonTransparent === 0; py += 1) {
+          const rowBase = py * png.width;
+          for (let px = ix0; px < ix1; px += 1) {
+            if (png.alphaGrid[rowBase + px] > 0) {
+              nonTransparent += 1;
+              break;
+            }
+          }
+        }
+        if (nonTransparent === 0) {
+          errors.push(`Empty transparent frame "${fname}" in assets/${pngRel} (0 non-transparent pixels)`);
+        }
       }
     }
 
@@ -567,11 +597,13 @@ function validateM2Atlases(assetsDir, errors) {
         for (const [nsKey, inset] of Object.entries(ns)) {
           const frame = framesObj?.[nsKey];
           if (!frame) continue;
-          const top = Number(inset?.top ?? -1);
-          const right = Number(inset?.right ?? -1);
-          const bottom = Number(inset?.bottom ?? -1);
-          const left = Number(inset?.left ?? -1);
-          if (top < 0 || right < 0 || bottom < 0 || left < 0 || left + right >= frame.w || top + bottom >= frame.h) {
+          const top = typeof inset?.top === 'number' ? inset.top : NaN;
+          const right = typeof inset?.right === 'number' ? inset.right : NaN;
+          const bottom = typeof inset?.bottom === 'number' ? inset.bottom : NaN;
+          const left = typeof inset?.left === 'number' ? inset.left : NaN;
+          if (![top, right, bottom, left].every(Number.isFinite)
+            || top < 0 || right < 0 || bottom < 0 || left < 0
+            || left + right >= frame.w || top + bottom >= frame.h) {
             errors.push(`Invalid nineSlice insets for "${nsKey}" in assets/${jsonRel}`);
           }
         }

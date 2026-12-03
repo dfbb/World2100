@@ -162,9 +162,21 @@ describe('validate_events.mjs', () => {
         }
       }
 
-      const gridPng = await sharp({
-        create: { width: 1024, height: 1024, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-      }).png().toBuffer();
+      const gridRaw = Buffer.alloc(1024 * 1024 * 4, 0);
+      for (let i = 0; i < 16; i += 1) {
+        const cx = (i % 4) * 256 + 128;
+        const cy = Math.floor(i / 4) * 256 + 128;
+        for (let dy = -20; dy <= 20; dy += 1) {
+          for (let dx = -20; dx <= 20; dx += 1) {
+            const o = ((cy + dy) * 1024 + (cx + dx)) * 4;
+            gridRaw[o] = 50;
+            gridRaw[o + 1] = 130;
+            gridRaw[o + 2] = 220;
+            gridRaw[o + 3] = 255;
+          }
+        }
+      }
+      const gridPng = await sharp(gridRaw, { raw: { width: 1024, height: 1024, channels: 4 } }).png().toBuffer();
       for (const [atlasName, keys] of Object.entries(ATLAS_KEY_SETS)) {
         fs.writeFileSync(path.join(tmpDir, 'atlases', `${atlasName}.png`), gridPng);
         const frames = Object.fromEntries(
@@ -176,14 +188,29 @@ describe('validate_events.mjs', () => {
         );
       }
 
-      await sharp({
-        create: { width: 2048, height: 1024, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-      }).png().toFile(path.join(tmpDir, 'atlases', 'ui_dq_atlas.png'));
+      const uiRaw = Buffer.alloc(2048 * 1024 * 4, 0);
       const uiFrames = Object.fromEntries(
-        UI_SLICE_KEYS.map((k, idx) => [k, { x: (idx % 5) * 400 + 16, y: Math.floor(idx / 5) * 500 + 16, w: 360, h: 440 }]),
+        UI_SLICE_KEYS.map((k, idx) => {
+          const rx = (idx % 5) * 400 + 16;
+          const ry = Math.floor(idx / 5) * 500 + 16;
+          for (let dy = 20; dy < 400; dy += 1) {
+            for (let dx = 20; dx < 320; dx += 1) {
+              const o = ((ry + dy) * 2048 + (rx + dx)) * 4;
+              uiRaw[o] = 24;
+              uiRaw[o + 1] = 64;
+              uiRaw[o + 2] = 148;
+              uiRaw[o + 3] = 255;
+            }
+          }
+          return [k, { x: rx, y: ry, w: 360, h: 440 }];
+        }),
       );
+      await sharp(uiRaw, { raw: { width: 2048, height: 1024, channels: 4 } })
+        .png()
+        .toFile(path.join(tmpDir, 'atlases', 'ui_dq_atlas.png'));
+      const uiJsonPath = path.join(tmpDir, 'atlases', 'ui_dq_atlas.json');
       fs.writeFileSync(
-        path.join(tmpDir, 'atlases', 'ui_dq_atlas.json'),
+        uiJsonPath,
         JSON.stringify({
           image: 'assets/atlases/ui_dq_atlas.png',
           width: 2048,
@@ -200,6 +227,34 @@ describe('validate_events.mjs', () => {
       assert.equal(validateEvents({ stage: 'm2', only: 'events,map', assetsDir: tmpDir }).ok, true);
       assert.equal(validateEvents({ stage: 'm2', only: 'officials', assetsDir: tmpDir }).ok, true);
       assert.equal(validateEvents({ stage: 'm2', only: 'atlases', assetsDir: tmpDir }).ok, true);
+
+      // Reject NaN/string nineSlice inset values
+      const badNsJson = JSON.parse(fs.readFileSync(uiJsonPath, 'utf8'));
+      badNsJson.nineSlice.panel_blue_9slice.top = 'not-a-number';
+      fs.writeFileSync(uiJsonPath, JSON.stringify(badNsJson));
+      const badNsRes = validateEvents({ stage: 'm2', only: 'atlases', assetsDir: tmpDir });
+      assert.equal(badNsRes.ok, false);
+      assert.ok(badNsRes.errors.some((e) => e.includes('Invalid nineSlice insets')));
+
+      // Restore valid ui_dq_atlas.json, then make frame (0,0) in icons_metrics.png completely transparent -> reject empty frame
+      badNsJson.nineSlice.panel_blue_9slice.top = 40;
+      fs.writeFileSync(uiJsonPath, JSON.stringify(badNsJson));
+      const emptyCellRaw = Buffer.from(gridRaw);
+      for (let y = 0; y < 256; y += 1) {
+        for (let x = 0; x < 256; x += 1) {
+          const o = (y * 1024 + x) * 4;
+          emptyCellRaw[o] = 0;
+          emptyCellRaw[o + 1] = 0;
+          emptyCellRaw[o + 2] = 0;
+          emptyCellRaw[o + 3] = 0;
+        }
+      }
+      await sharp(emptyCellRaw, { raw: { width: 1024, height: 1024, channels: 4 } })
+        .png()
+        .toFile(path.join(tmpDir, 'atlases', 'icons_metrics.png'));
+      const emptyFrameRes = validateEvents({ stage: 'm2', only: 'atlases', assetsDir: tmpDir });
+      assert.equal(emptyFrameRes.ok, false);
+      assert.ok(emptyFrameRes.errors.some((e) => e.includes('Empty transparent frame') && e.includes('treasury')));
 
       // Break one event dimension -> fails events check, but --only officials still passes
       await sharp({
