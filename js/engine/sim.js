@@ -179,6 +179,7 @@ export function applyEffects(st, effects = {}, factionDeltas = {}) {
       st.pop = Math.max(100, Math.round(Number(st.pop ?? 100) * (1 + effects.popMul)));
     }
     if (effects.techTrack && typeof effects.techTrack === 'object') {
+      if (!st.techLevels || typeof st.techLevels !== 'object') st.techLevels = {};
       for (const [track, delta] of Object.entries(effects.techTrack)) {
         if (TECH_TRACK_IDS.includes(track) && Number.isFinite(delta)) {
           st.techLevels[track] = clamp((st.techLevels[track] ?? 0) + delta, 0, 5);

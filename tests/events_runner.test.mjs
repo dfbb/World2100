@@ -411,6 +411,14 @@ describe('event_runner scheduler and resolution rules', () => {
       const w = computeEventWeight(ev, st, world);
       assert.ok(w <= 0.1, `${ev.id} weight in classroomMode was ${w} (> 0.1)`);
     }
+
+    const apocalypseMerch = EVENTS_BY_ID.hist_2012_calendar_apocalypse_merch;
+    assert.ok(apocalypseMerch, 'Expected hist_2012_calendar_apocalypse_merch');
+    assert.equal(isNuclearOrCollapseEvent(apocalypseMerch), false);
+    assert.ok(computeEventWeight(apocalypseMerch, st, world) > 0.1);
+    const warDoomsday = EVENTS_BY_ID.com_war_doomsday_bomber_telemetry_glitches;
+    assert.ok(warDoomsday, 'Expected com_war_doomsday_bomber_telemetry_glitches');
+    assert.equal(isNuclearOrCollapseEvent(warDoomsday), true);
   });
 
   it('triggers underground revolt under liberty < 25, logs swissFund spends to secretLedger, and fires scheduled chains', () => {

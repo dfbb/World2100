@@ -280,7 +280,7 @@ export const HISTORY_EVENTS = [
       {
         key: 'keep_local_coin',
         cond: isStable(25),
-        effects: { stability: 2, nationalists: 0, economy: 1 },
+        effects: { stability: 2, economy: 1 },
         factions: { nationalists: 5, globalists: -3 },
         fallbackOption: makeFallback({ stability: 1 }),
       },
@@ -965,7 +965,7 @@ export const HISTORY_EVENTS = [
       {
         key: 'refuse_airspace_apology',
         cond: () => true,
-        effects: { prestige: -3, stability: 2, nationalists: 0 },
+        effects: { prestige: -3, stability: 2 },
         factions: { nationalists: 5, globalists: -4 },
         fallbackOption: makeFallback({ stability: 1 }),
       },
@@ -1582,7 +1582,7 @@ export const HISTORY_EVENTS = [
       {
         key: 'refuse_glass_roof_pitch',
         cond: () => true,
-        effects: { stability: 4, tradition: 0, tech: -1 },
+        effects: { stability: 4, tech: -1 },
         factions: { tradition: 6, accel: -4 },
         fallbackOption: makeFallback({ stability: 2 }),
       },

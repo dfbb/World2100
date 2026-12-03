@@ -64,7 +64,7 @@ export function isNuclearOrCollapseEvent(ev) {
   if (ev.fxKey === 'explosions/nuke') return true;
   const tag = `${ev.id || ''} ${ev.kind || ''}`;
   if (ev.category === 'war' && /(nuke|nuclear|worldwar|atomic|doomsday)/i.test(tag)) return true;
-  return /(collapse|civil_war|dissolve|nuclear_war|nuke_strike|doomsday)/i.test(tag);
+  return /(collapse|civil_war|dissolve|nuclear_war|nuke_strike)/i.test(tag);
 }
 
 /**

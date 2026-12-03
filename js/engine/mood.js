@@ -90,7 +90,7 @@ function extractMoodContext(st, worldCtx) {
   const bankrupt =
     bankruptFlag ||
     debtRatio > DEBT_BANKRUPTCY_RATIO ||
-    (bankruptCount > 0 && treasury < 30);
+    (bankruptCount > 0 && debtRatio > 0.3 && treasury < 30);
   const imfRestructured = hasEntry(safeSt.flags, 'imf_restructured');
   const scandalRecent =
     hasEntry(safeSt.flags, 'scandal_exposed') ||
@@ -104,7 +104,11 @@ function extractMoodContext(st, worldCtx) {
     maxTechTrackLevel >= 4 ||
     hasEntry(safeSt.flags, 'tech_breakthrough') ||
     hasEntry(safeSt.wonders, 'agi') ||
+    hasEntry(safeSt.wonders, 'agi_dominance') ||
     hasEntry(safeSt.wonders, 'superhuman') ||
+    hasEntry(safeSt.wonders, 'superhuman_legion') ||
+    hasEntry(safeSt.wonders, 'ai_overlord') ||
+    hasEntry(safeSt.wonders, 'immortality') ||
     hasEntry(safeSt.wonders, 'space_elevator') ||
     hasEntry(safeSt.wonders, 'star_ark');
 

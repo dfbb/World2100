@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { ENDINGS } from '../js/data/endings.js';
@@ -35,7 +35,7 @@ export function extractPlaceholders(str) {
 
 function extractBraceTokens(str) {
   const raw = String(str ?? '');
-  const tokens = raw.match(/\{[^}\n]+\}/g) || [];
+  const tokens = raw.match(/\{[^}\n]*\}/g) || [];
   const openCount = (raw.match(/\{/g) || []).length;
   const closeCount = (raw.match(/\}/g) || []).length;
   const set = new Set(tokens);
@@ -503,7 +503,7 @@ async function loadLocaleFromDisk(langCode, localesDir) {
     if (!fs.existsSync(filePath)) {
       return { missingFile: filePath };
     }
-    const mod = await import(`${new URL(`file://${filePath}`).href}?v=${Date.now()}`);
+    const mod = await import(`${pathToFileURL(filePath).href}?v=${Date.now()}`);
     bundle[modName] = mod[exportName] || mod.default || null;
   }
   return bundle;

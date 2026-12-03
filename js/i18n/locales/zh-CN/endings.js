@@ -73,10 +73,10 @@ export const ENDING_COPY = {
     'AI 托管',
     '懒人天堂',
     '幸福爆棚',
-    '零 paperwork',
+    '零公文烦恼',
   ),
   immortal_aristocracy: makeEntry(
-    '永生不老长生club',
+    '永生不老长生俱乐部',
     '生物科技把平均寿命推到百岁之上，议会辩论经常以“我八十年前投反对票时也是这么说的”开场。',
     '百岁新人',
     '基因续费',

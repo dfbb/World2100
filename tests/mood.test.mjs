@@ -74,6 +74,10 @@ describe('computeOfficialMoods', () => {
     const moodsDebt = computeOfficialMoods(stHighDebt, { year: 2020 });
     assert.ok(['crash_shock', 'sad'].includes(moodsDebt.finance.mood));
 
+    const stCleared = makeState('ITA', { treasury: 15, cumulativeDebt: 0, bankruptCount: 2, economy: 60 });
+    const moodsCleared = computeOfficialMoods(stCleared, { year: 2045 });
+    assert.equal(moodsCleared.finance.mood, 'nervous');
+
     const stBoom = makeState('NOR', { treasury: 180, cumulativeDebt: 10, economy: 85 });
     const moodsBoom = computeOfficialMoods(stBoom, { year: 2025 });
     assert.equal(moodsBoom.finance.mood, 'rich_smug');
@@ -110,6 +114,13 @@ describe('computeOfficialMoods', () => {
     stTrack.techLevels.ai = 5;
     const moodsTrack = computeOfficialMoods(stTrack, { year: 2045 });
     assert.equal(moodsTrack.tech.mood, 'hyped_tech');
+
+    for (const wonderKey of ['ai_overlord', 'immortality', 'agi_dominance', 'superhuman_legion']) {
+      const stWonder = makeState('JPN', { tech: 50, singularityTrack: null, singularityMult: 1 });
+      stWonder.wonders.add(wonderKey);
+      const moodsWonder = computeOfficialMoods(stWonder, { year: 2050 });
+      assert.equal(moodsWonder.tech.mood, 'hyped_tech', `Expected hyped_tech for wonder ${wonderKey}`);
+    }
   });
 
   it('reacts cleanly to nuclear winter, pandemic, low liberty, and war for military/diplomacy/interior', () => {

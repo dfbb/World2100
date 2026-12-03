@@ -5,6 +5,7 @@
  */
 
 import { t, tEvent, countryName, biDiNum, getLang, getDir } from '../i18n/index.js';
+import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { getAvailableOptions, pickMediaKeys } from '../engine/event_runner.js';
 import {
   getEventArtUrl,
@@ -17,6 +18,10 @@ import {
 import { isReducedMotion } from './era_themes.js';
 
 let activeModalState = null;
+
+const FALLBACK_FLAG_DATA_URI =
+  'data:image/svg+xml;charset=utf-8,'
+  + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" rx="2" fill="#E8DFCA" stroke="#B7A98B"/><circle cx="12" cy="8" r="4" fill="none" stroke="#1D4E5F" stroke-width="1.5"/></svg>');
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -79,8 +84,10 @@ export function buildNewspaperModel(ev, st, officialMood = null, opts = {}) {
   const safeSt = st && typeof st === 'object' ? st : {};
   const safeWorld = opts.world && typeof opts.world === 'object' ? opts.world : {};
   const year = Number(safeSt.year ?? safeWorld.year ?? 2000);
-  const iso2Lower = String(safeSt.iso2 || 'un').toLowerCase();
-  const country = countryName(safeSt.iso2 || safeSt.iso3 || 'UN', getLang());
+  const iso3Upper = safeSt.iso3 ? String(safeSt.iso3).trim().toUpperCase() : '';
+  const resolvedIso2 = safeSt.iso2 || COUNTRIES_BY_ISO3[iso3Upper]?.iso2 || '';
+  const iso2Lower = String(resolvedIso2).trim().toLowerCase();
+  const country = countryName(resolvedIso2 || safeSt.iso3 || 'UN', getLang());
   const role = ev?.speakerRole || 'interior';
   const variant = resolveOfficialVariant(safeSt);
   const speakerMood = resolveSpeakerMood(officialMood, role);
@@ -141,7 +148,7 @@ export function buildNewspaperModel(ev, st, officialMood = null, opts = {}) {
     issueNum,
     dir: getDir(),
     country,
-    flagUrl: `assets/flags/${iso2Lower}.svg`,
+    flagUrl: iso2Lower && iso2Lower !== 'un' ? `assets/flags/${iso2Lower}.svg` : FALLBACK_FLAG_DATA_URI,
     masthead: t('newspaper.masthead', { country }),
     extraBadge: t('newspaper.extra_badge'),
     issueText: t('newspaper.issue', { year, issue: issueNum }),
@@ -220,8 +227,7 @@ function buildMediaCardsHtml(m) {
  * @param {object} [opts]
  * @returns {string}
  */
-export function buildNewspaperHtml(ev, st, officialMood = null, opts = {}) {
-  const m = buildNewspaperModel(ev, st, officialMood, opts);
+export function renderNewspaperMarkup(m) {
   const motionClass = m.reducedMotion ? ' reduced-motion' : '';
 
   const optionsHtml = m.options
@@ -256,6 +262,18 @@ export function buildNewspaperHtml(ev, st, officialMood = null, opts = {}) {
     + '</article>'
     + '</div>'
   );
+}
+
+/**
+ * Render semantic HTML markup for the vintage EXTRA! newspaper modal.
+ * @param {object} ev
+ * @param {object} st
+ * @param {object} [officialMood]
+ * @param {object} [opts]
+ * @returns {string}
+ */
+export function buildNewspaperHtml(ev, st, officialMood = null, opts = {}) {
+  return renderNewspaperMarkup(buildNewspaperModel(ev, st, officialMood, opts));
 }
 
 /**
@@ -332,7 +350,7 @@ function buildChoiceButtonElement(doc, opt, onSelect) {
  */
 export function showNewspaperModal(ev, st, officialMood, onPick, opts = {}) {
   const model = buildNewspaperModel(ev, st, officialMood, opts);
-  const html = buildNewspaperHtml(ev, st, officialMood, opts);
+  const html = renderNewspaperMarkup(model);
   const doc = opts.document || (typeof document !== 'undefined' ? document : null);
   const mountTarget = opts.container || doc?.body || null;
 

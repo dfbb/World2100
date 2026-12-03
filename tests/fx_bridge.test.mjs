@@ -177,6 +177,33 @@ describe('fx_bridge.js minimal pixelfx catalog, toggles, and lifecycle cleanup',
     });
     assert.equal(reducedHandle.active, false);
     assert.equal(dom.pendingRafCount(), 0);
+
+    // Non-2D canvas context safety: must not mount or expose a visible empty canvas
+    const non2dDom = createMockFxDom();
+    const origCreate = non2dDom.doc.createElement.bind(non2dDom.doc);
+    const createdCanvases = [];
+    non2dDom.doc.createElement = (tag) => {
+      const el = origCreate(tag);
+      if (tag === 'canvas') {
+        el.getContext = () => null;
+        createdCanvases.push(el);
+      }
+      return el;
+    };
+    const non2dHandle = playFx('explosions/cartoon-pow', null, {
+      document: non2dDom.doc,
+      fxRoot: non2dDom.fxRoot,
+      raf: non2dDom.raf,
+      cancelRaf: non2dDom.cancelRaf,
+      reducedMotion: false,
+    });
+    assert.equal(non2dHandle.active, false);
+    assert.equal(non2dDom.pendingRafCount(), 0);
+    assert.equal(non2dDom.fxRoot.querySelector('canvas'), null);
+    for (const c of createdCanvases) {
+      assert.notEqual(c.style.display, 'block');
+      assert.notEqual(c.dataset.fxActive, '1');
+    }
     stopAllFx();
   });
 

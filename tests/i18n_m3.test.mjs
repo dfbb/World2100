@@ -103,6 +103,12 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     assert.equal(res.placeholderMismatches[0].key, 'ui.ui.country_stat');
     assert.deepEqual(res.placeholderMismatches[0].expected, ['{country}', '{year}']);
     assert.ok(res.placeholderMismatches[0].actual.includes('{país}'));
+
+    const emptyBraceTarget = structuredClone(target);
+    emptyBraceTarget.ui['ui.country_stat'] = '{} ({year})';
+    const emptyBraceRes = validateLocale('es', baseline, { target: emptyBraceTarget, baseLang: 'en' });
+    assert.equal(emptyBraceRes.ok, false);
+    assert.ok(emptyBraceRes.placeholderMismatches.some((m) => m.actual.includes('{}')));
   });
 
   it('detects empty strings, missing keys, lengthWarnings, and untranslatedWarnings (skipping allowlisted acronyms)', () => {
@@ -319,6 +325,32 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
           assert.ok(fx.draws.some((d) => d.font.includes('Noto Sans Devanagari')));
         }
       }
+
+      // 3. Grapheme-safe wrapTextFit truncation (Devanagari cluster + ZWJ emoji) and quote year guard
+      await setLang('de');
+      const wrapFx = createFontAwareCanvasFactory();
+      const clusterSummary = `${Array(60).fill('क\u094D\u0937क\u094D\u0937').join(' ')} ${Array(20).fill('👨\u200D👩\u200D👧\u200D👦').join(' ')}`;
+      await buildPosterCanvas(
+        st,
+        world,
+        [{ year: null, text: 'Timeless statecraft.' }],
+        {
+          canvasFactory: wrapFx.canvasFactory,
+          ending: {
+            id: 'test_wrap',
+            titleKey: 'ending.test_wrap.title',
+            summaryKey: clusterSummary,
+            keywordKeys: ['K1', 'K2', 'K3', 'K4'],
+          },
+        },
+      );
+      const loneSurrogateRe = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+      assert.ok(wrapFx.draws.some((d) => d.text.endsWith('…')), 'Expected truncated summary line ending with ellipsis');
+      assert.equal(wrapFx.draws.some((d) => d.text.endsWith('\u094D…')), false, 'Must not slice mid-Devanagari cluster');
+      assert.equal(wrapFx.draws.some((d) => loneSurrogateRe.test(d.text)), false, 'Must not slice mid-surrogate');
+      const quoteDraw = wrapFx.draws.find((d) => d.text.includes('Timeless statecraft.'));
+      assert.ok(quoteDraw);
+      assert.equal(quoteDraw.text, '“Timeless statecraft.”');
     } finally {
       await setLang('zh-CN');
     }

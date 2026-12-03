@@ -174,10 +174,17 @@ function wrapTextFit(ctx, text, maxWidth, maxLines = 3, approxPx = 16) {
     const candidate = current ? `${current}${sep}${unit}` : unit;
     if (safeMeasureWidth(ctx, candidate, approxPx) > maxWidth && current) {
       if (lines.length + 1 >= maxLines) {
-        let trimmed = current;
-        while (trimmed.length > 1 && safeMeasureWidth(ctx, `${trimmed}…`, approxPx) > maxWidth) {
-          trimmed = trimmed.slice(0, -1).trimEnd();
+        const graphemes = segmentGraphemes(current);
+        while (
+          graphemes.length > 1
+          && safeMeasureWidth(ctx, `${graphemes.join('').trimEnd()}…`, approxPx) > maxWidth
+        ) {
+          graphemes.pop();
+          while (graphemes.length > 1 && /^\s+$/.test(graphemes[graphemes.length - 1])) {
+            graphemes.pop();
+          }
         }
+        const trimmed = graphemes.join('').trimEnd();
         lines.push(`${trimmed}…`);
         return { lines, truncated: true };
       }
@@ -829,9 +836,13 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     let qY = sectionY + 38;
     for (const q of allQuotes.slice(0, 2)) {
       if (qY > H - 155) break;
-      const rawTxt = String(q.text || '').trim().slice(0, 84);
-      const qYear = isRtl ? biDiIsolate(q.year) : String(q.year);
-      const snippet = isolateRtlText(`“${rawTxt}” — `, isRtl) + qYear;
+      const rawTxt = String(q?.text || '').trim().slice(0, 84);
+      const rawYear = q?.year ?? '';
+      const hasYear = rawYear !== '' && String(rawYear).trim() !== '';
+      const qYear = hasYear ? (isRtl ? biDiIsolate(rawYear) : String(rawYear).trim()) : '';
+      const snippet = hasYear
+        ? isolateRtlText(`“${rawTxt}” — `, isRtl) + qYear
+        : isolateRtlText(`“${rawTxt}”`, isRtl);
       const qFit = fitFontToWidth(x, snippet, {
         maxSize: 22,
         minSize: 14,

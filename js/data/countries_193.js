@@ -5988,7 +5988,7 @@ export const COUNTRIES_193 = [
         {
           "year": 2015,
           "kind": "economy",
-          "summary": "正式启用欧元并借电子牌照政策迅速聚拢欧洲金融科技企"
+          "summary": "正式启用欧元并借电子牌照政策迅速聚拢欧洲金融科技企业"
         },
         {
           "year": 2022,

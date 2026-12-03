@@ -317,7 +317,7 @@ export function getTakeoverSnapshot(peer, requestedYear) {
 
   if (requestedYear !== undefined && requestedYear !== null) {
     const req = Number(requestedYear);
-    if (!Number.isFinite(req) || req < 2026 || !peer.snapshots.has(req)) {
+    if (!Number.isFinite(req) || req < 2026 || req >= 2100 || !peer.snapshots.has(req)) {
       return { canTakeover: false, year: req };
     }
     return {

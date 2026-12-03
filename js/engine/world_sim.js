@@ -649,6 +649,7 @@ function buildPeerLookup(peerSet) {
 function markPeerDeadFromWorld(peer, evalYear, status, fallenTo) {
   if (!peer || !peer.state) return;
   const reason = status === 'fallen' ? 'annexed' : status;
+  peer.snapshots?.delete?.(evalYear);
   if (peer.snapshots instanceof Map && evalYear - 1 >= 2026 && !peer.snapshots.has(evalYear - 1)) {
     const snap = peer._lastAliveYear === evalYear - 1
       ? peer._lastAliveSnapshot

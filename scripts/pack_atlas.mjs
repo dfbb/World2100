@@ -1096,7 +1096,7 @@ function normalizeUiSlices(slices, cleanedRgba, srcW, srcH, dstW, dstH, cols, ro
   const autoKeys = [];
   const explicitSlots = [];
   for (const [key, spec] of entries) {
-    const hasDst = spec && [spec.x, spec.y, spec.w, spec.h].every((v) => v != null && Number.isFinite(Number(v)));
+    const hasDst = spec && [spec.x, spec.y, spec.w, spec.h].every((v) => typeof v === 'number' && Number.isFinite(v));
     if (hasDst) {
       explicitSlots.push({
         x: Math.max(0, Math.round(Number(spec.x))),
@@ -1176,8 +1176,8 @@ function normalizeUiSlices(slices, cleanedRgba, srcW, srcH, dstW, dstH, cols, ro
         y1: Math.min(srcH, sy + sh),
       },
       dstSlot,
-      nineSliceRatios: spec.nineSliceRatios || DEFAULT_UI_NINE_SLICE_RATIOS[key] || null,
-      nineSlicePx: spec.nineSlice || null,
+      nineSliceRatios: spec?.nineSliceRatios || DEFAULT_UI_NINE_SLICE_RATIOS[key] || null,
+      nineSlicePx: spec?.nineSlice || null,
     };
   });
 }

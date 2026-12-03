@@ -282,8 +282,11 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     assert.equal(getTakeoverSnapshot(peers[0], 2026).canTakeover, true);
     assert.equal(getTakeoverSnapshot(peers[0], 2030).canTakeover, true);
 
-    // Verify deep clone safety on returned snapshot
+    // Verify deep clone safety on returned snapshot and >= 2100 boundary guard
     const snap = getTakeoverSnapshot(peers[0], 2030);
+    peers[0].snapshots.set(2100, structuredClone(snap.snapshot));
+    assert.equal(getTakeoverSnapshot(peers[0], 2100).canTakeover, false);
+
     snap.snapshot.gdp = 123;
     assert.notEqual(getTakeoverSnapshot(peers[0], 2030).snapshot.gdp, 123);
   });
@@ -432,6 +435,63 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     stepPeersYear(peers, world);
     assert.equal(losePeer.state.warsFought, preLoseWars + 1);
     assert.ok(world.nations[losePeer.iso3].gdp <= postTreatyGdp * 1.25, 'subsequent stepPeersYear must not revert reparation deduction');
+
+    // 3. Peer killed via markPeerDeadFromWorld in a 5-year-multiple death year (2045) deletes 2045 snapshot and preserves 2044
+    while (world.year < 2044) {
+      stepPeersYear(peers, world);
+      stepWorldYear(world, null, peers, rng);
+    }
+    const pDead = peers.find((p) => !p.dead && !world.nations[p.iso3]?.atWarWith);
+    assert.ok(pDead, 'Expected an alive peer not at war before 2045');
+    const pDeadNation = world.nations[pDead.iso3];
+    pDead.state.stability = 75;
+    pDead.state.treasury = 100;
+    pDead.state.cumulativeDebt = 0;
+
+    // stepPeersYear advances peer to 2045 while alive and saves 5-year snapshot
+    stepPeersYear(peers, world);
+    assert.equal(pDead.dead, false);
+    assert.equal(pDead.snapshots.has(2045), true);
+
+    const pAttIso = COUNTRIES_193.find(
+      (c) => c.iso3 !== 'BRA' && !peers.some((p) => p.iso3 === c.iso3) && world.nations[c.iso3].status === 'active' && !world.nations[c.iso3].atWarWith,
+    ).iso3;
+    const pAtt = world.nations[pAttIso];
+    pAtt.mil = 99;
+    pAtt.stab = 95;
+    pAtt.diplo = 'expansion';
+    pAtt.hasNukes = false;
+    pAtt.pop = 500_000_000;
+    pAtt.gdp = 20_000_000_000_000;
+    pDead.state.military = 5;
+    pDead.state.stability = 5;
+    pDead.state.hasNukes = false;
+    pDead.state.pop = 1_000_000;
+    pDead.state.gdp = 1_000_000_000;
+    pDeadNation.mil = 5;
+    pDeadNation.stab = 5;
+    pDeadNation.hasNukes = false;
+    pDeadNation.pop = 1_000_000;
+    pDeadNation.gdp = 1_000_000_000;
+    pAtt.atWarWith = pDead.iso3;
+    pDeadNation.atWarWith = pAttIso;
+    world.globalWars.push({
+      id: `war_2044_${pAttIso}_${pDead.iso3}`,
+      startYear: 2044,
+      endYear: null,
+      attacker: pAttIso,
+      defender: pDead.iso3,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+    stepWorldYear(world, null, peers, annexRng);
+    assert.equal(pDead.dead, true);
+    assert.equal(pDead.deathYear, 2045);
+    assert.equal(pDead.snapshots.has(2045), false);
+    const snap2044 = getTakeoverSnapshot(pDead);
+    assert.equal(snap2044.canTakeover, true);
+    assert.equal(snap2044.year, 2044);
   });
 
   it('evolves 193 nations for a full century cleanly in < 10ms per year without Chinese strings', () => {

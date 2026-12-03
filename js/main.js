@@ -309,6 +309,7 @@ export class GameController {
   startGame(iso3 = this.selectedIso3) {
     const targetIso = COUNTRIES_BY_ISO3[iso3] ? iso3 : COUNTRIES_193[0].iso3;
     this.stopLoop();
+    stopAllFx();
     this.selfStack.length = 0;
     this.worldSnapshots.clear();
     this._prevWorldSnap = null;
@@ -874,6 +875,7 @@ export class GameController {
       return { ok: false, reason: 'empty_stack' };
     }
     this.stopLoop();
+    stopAllFx();
     closeNewspaperModal();
     closeSimpleModal();
     closeWorldMapModal();

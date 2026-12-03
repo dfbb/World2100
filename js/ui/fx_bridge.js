@@ -47,17 +47,23 @@ function resolveNow(options) {
 }
 
 function ensureOverlayCanvas(doc, fxRoot, w, h) {
-  if (fxRoot.style) {
-    fxRoot.style.pointerEvents = 'none';
-  }
   let canvas = fxRoot.querySelector?.('.fx-bridge-canvas') || null;
+  const isNew = !canvas;
   if (!canvas) {
     canvas = doc.createElement('canvas');
     canvas.className = 'fx-bridge-canvas';
     if (typeof canvas.setAttribute === 'function') {
       canvas.setAttribute('aria-hidden', 'true');
     }
+  }
+  const ctx = canvas.getContext?.('2d') || null;
+  if (!ctx) return null;
+
+  if (isNew) {
     fxRoot.appendChild(canvas);
+  }
+  if (fxRoot.style) {
+    fxRoot.style.pointerEvents = 'none';
   }
   canvas.width = w;
   canvas.height = h;
@@ -72,7 +78,7 @@ function ensureOverlayCanvas(doc, fxRoot, w, h) {
   if (canvas.dataset) {
     canvas.dataset.fxActive = '1';
   }
-  return canvas;
+  return { canvas, ctx };
 }
 
 function positionOverlayCanvas(canvas, w, h, ox, oy, fxKey, targetRect) {
@@ -183,9 +189,9 @@ export function playFx(fxKey, targetRect = null, options = {}) {
 
   const [w, h] = mod.meta?.size || [240, 200];
   const [ox, oy] = mod.meta?.origin || [Math.floor(w / 2), Math.floor(h / 2)];
-  const canvas = ensureOverlayCanvas(doc, fxRoot, w, h);
-  const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-  if (!ctx) return noop;
+  const overlay = ensureOverlayCanvas(doc, fxRoot, w, h);
+  if (!overlay) return noop;
+  const { canvas, ctx } = overlay;
 
   positionOverlayCanvas(canvas, w, h, ox, oy, fxKey, targetRect);
 

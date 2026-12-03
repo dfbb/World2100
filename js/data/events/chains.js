@@ -22,7 +22,7 @@ const CHAINS_SPEC = [
       setFlags: ['ai_pm'],
       inertia: [{ delayYears: 4, deltas: { happiness: -3 } }],
     },
-    act1Safe: { key: 'keep_human_pm', effects: { stability: 3, tradition: 0 }, factions: { tradition: 4 } },
+    act1Safe: { key: 'keep_human_pm', effects: { stability: 3 }, factions: { tradition: 4 } },
     act2: {
       key: 'patch_filibuster_bug',
       effects: { stability: -4, tech: 3, happiness: -2 },
