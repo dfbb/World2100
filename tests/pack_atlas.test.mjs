@@ -670,4 +670,26 @@ describe('scripts/pack_atlas.mjs', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('removeChromaKeyBfs keys enclosed #FF00FF holes inside dark rings while preserving enclosed blue-dominant violet glow', () => {
+    const W = 128;
+    const H = 128;
+    const raw = Buffer.alloc(W * H * 4);
+    fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+    // Left dark ring enclosing a pure #FF00FF pocket (e.g. arm-torso gap)
+    fillCircle(raw, W, H, 38, 64, 24, [24, 18, 16, 255]);
+    fillCircle(raw, W, H, 38, 64, 14, [255, 0, 255, 255]);
+
+    // Right dark ring enclosing a blue-dominant violet glow RGB(190, 75, 245)
+    fillCircle(raw, W, H, 90, 64, 24, [24, 18, 16, 255]);
+    fillCircle(raw, W, H, 90, 64, 14, [190, 75, 245, 255]);
+
+    const cleaned = removeChromaKeyBfs(raw, W, H, { bgTolerance: 55 });
+    assert.equal(cleaned[3], 0, 'Outer corner must be transparent');
+    assert.equal(cleaned[(64 * W + 38) * 4 + 3], 0, 'Enclosed #FF00FF pocket must be cleared');
+    assert.equal(cleaned[(64 * W + 90) * 4 + 3], 255, 'Enclosed violet glow must stay opaque');
+    assert.equal(cleaned[(64 * W + 90) * 4], 190, 'Violet glow R must stay intact');
+    assert.equal(cleaned[(64 * W + 90) * 4 + 2], 245, 'Violet glow B must stay intact');
+  });
 });

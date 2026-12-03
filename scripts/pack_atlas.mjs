@@ -260,30 +260,58 @@ export function removeChromaKeyBfs(rgbaBuffer, width, height, opts = {}) {
     }
   }
 
-  while (head < tail) {
-    const idx = queue[head];
-    head += 1;
-    const o = idx * 4;
-    out[o] = 0;
-    out[o + 1] = 0;
-    out[o + 2] = 0;
-    out[o + 3] = 0;
+  const drainQueue = () => {
+    while (head < tail) {
+      const idx = queue[head];
+      head += 1;
+      const o = idx * 4;
+      out[o] = 0;
+      out[o + 1] = 0;
+      out[o + 2] = 0;
+      out[o + 3] = 0;
 
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0) tryEnqueue(x - 1, y);
-    if (x + 1 < width) tryEnqueue(x + 1, y);
-    if (y > 0) tryEnqueue(x, y - 1);
-    if (y + 1 < height) tryEnqueue(x, y + 1);
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x > 0) tryEnqueue(x - 1, y);
+      if (x + 1 < width) tryEnqueue(x + 1, y);
+      if (y > 0) tryEnqueue(x, y - 1);
+      if (y + 1 < height) tryEnqueue(x, y + 1);
+    }
+  };
+
+  drainQueue();
+
+  const [bgR, bgG, bgB] = bgColor || [255, 0, 255];
+  const bgMagentaGap = bgColor ? Math.min(bgR, bgB) - bgG : 0;
+  const isMagentaBg = Boolean(bgColor && bgMagentaGap >= 90);
+
+  // Key enclosed neutral pure-magenta pockets (e.g. arm/collar gaps) unreachable from outer borders
+  if (isMagentaBg && opts.keyInteriorHoles !== false) {
+    const interiorTol = Math.min(bgTolerance, 48);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x;
+        if (visited[idx]) continue;
+        const o = idx * 4;
+        if (out[o + 3] < 16) continue;
+        const r = out[o];
+        const g = out[o + 1];
+        const b = out[o + 2];
+        if (
+          rgbDist(r, g, b, bgR, bgG, bgB) <= interiorTol &&
+          Math.abs(r - b) <= 34 &&
+          Math.min(r, b) - g >= 115
+        ) {
+          tryEnqueue(x, y);
+          drainQueue();
+        }
+      }
+    }
   }
 
   if (opts.defringe === false || !bgColor) {
     return out;
   }
-
-  const [bgR, bgG, bgB] = bgColor;
-  const bgMagentaGap = Math.min(bgR, bgB) - bgG;
-  const isMagentaBg = bgMagentaGap >= 90;
 
   const hasClearedNeighbor4 = (x, y) => {
     if (x > 0 && visited[y * width + x - 1]) return true;
@@ -796,13 +824,34 @@ async function fitCropIntoCanvas(cleaned, srcW, bbox, maxW, maxH) {
   const scaledH = Math.max(1, Math.min(maxH, Math.round(bbox.bh * scale)));
   const cropBuf = extractCropRgba(cleaned, srcW, bbox);
 
-  return sharp(cropBuf, {
+  const { data: resizedBuf, info } = await sharp(cropBuf, {
     raw: { width: bbox.bw, height: bbox.bh, channels: 4 },
   })
-    .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+    .resize(scaledW, scaledH, { kernel: 'mitchell' })
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
+
+  for (let i = 0; i < resizedBuf.length; i += 4) {
+    const a = resizedBuf[i + 3];
+    if (a < 18) {
+      resizedBuf[i] = 0;
+      resizedBuf[i + 1] = 0;
+      resizedBuf[i + 2] = 0;
+      resizedBuf[i + 3] = 0;
+    } else if (a < 220) {
+      const r = resizedBuf[i];
+      const g = resizedBuf[i + 1];
+      const b = resizedBuf[i + 2];
+      if (Math.min(r, b) - g >= 40 && Math.abs(r - b) <= 50) {
+        const cap = clampByte(g + 16);
+        resizedBuf[i] = Math.min(r, cap);
+        resizedBuf[i + 2] = Math.min(b, cap);
+      }
+    }
+  }
+
+  return { data: resizedBuf, info };
 }
 
 async function packCoverImage({ inputPath, outputPng, width, height, maxBytes }) {
@@ -971,7 +1020,7 @@ export async function cleanPortrait(opts) {
     () => sharp(canvas, { raw: { width: size, height: size, channels: 4 } }),
     outputPng,
     maxBytes,
-    { preferPalette: true },
+    { preferPalette: false },
   );
 
   return { width: size, height: size, bytes };
