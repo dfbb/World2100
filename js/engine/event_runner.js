@@ -1,0 +1,676 @@
+/**
+ * Event scheduler, Era 1 actors/targets contextual adapter, cooldown/once enforcement,
+ * classroomMode damping, boomerang story chains, and option resolver.
+ * Strictly logic-only: zero display prose or hardcoded Chinese strings.
+ */
+
+import { makeRng } from '../rng.js';
+import { ALL_EVENTS, EVENTS_BY_ID } from '../data/events/index.js';
+import { applyEffects, addInertia, spendSwissFund } from './sim.js';
+import { claimSingularityBonus } from './world_sim.js';
+
+const SEA_LEVEL_WARNING_YEARS = new Set([2035, 2050, 2062]);
+const SEA_LEVEL_SURVIVAL_FLAGS = new Set([
+  'cloud_nation',
+  'digital_ark',
+  'super_seawall',
+  'floating_city',
+]);
+
+function hasSetEntry(collection, item) {
+  if (!collection) return false;
+  if (collection instanceof Set) return collection.has(item);
+  if (Array.isArray(collection)) return collection.includes(item);
+  if (typeof collection === 'object') return Boolean(collection[item]);
+  return false;
+}
+
+function ensureEventState(st) {
+  if (!st || typeof st !== 'object') return;
+  if (!(st.flags instanceof Set)) st.flags = new Set(Array.isArray(st.flags) ? st.flags : []);
+  if (!(st.wonders instanceof Set)) st.wonders = new Set(Array.isArray(st.wonders) ? st.wonders : []);
+  if (!(st.onceFired instanceof Set)) st.onceFired = new Set(Array.isArray(st.onceFired) ? st.onceFired : []);
+  if (!st.eventCooldown || typeof st.eventCooldown !== 'object') st.eventCooldown = {};
+  if (!st.kindCooldown || typeof st.kindCooldown !== 'object') st.kindCooldown = {};
+  if (!Array.isArray(st.scheduledChains)) st.scheduledChains = [];
+  if (!Array.isArray(st.historyLog)) st.historyLog = [];
+  if (!Array.isArray(st.secretLedger)) st.secretLedger = [];
+  if (!Array.isArray(st.inertiaQueue)) st.inertiaQueue = [];
+}
+
+function getEra(year) {
+  if (year < 2026) return 1;
+  if (year < 2060) return 2;
+  return 3;
+}
+
+function resolveRng(st, year, rng) {
+  if (rng && typeof rng.weighted === 'function' && typeof rng.pick === 'function') {
+    return rng;
+  }
+  const seed = ((Number(st?.rngSeed ?? 1)) ^ Math.imul(year + 17, 2654435761)) >>> 0;
+  return makeRng(seed);
+}
+
+/**
+ * Identify nuclear war / extreme state-collapse events damped by classroomMode.
+ * @param {object} ev
+ * @returns {boolean}
+ */
+export function isNuclearOrCollapseEvent(ev) {
+  if (!ev || typeof ev !== 'object') return false;
+  if (ev.isNuclearOrCollapse === true) return true;
+  if (ev.subtype === 'nuke' || ev.subtype === 'worldwar' || ev.subtype === 'collapse') return true;
+  if (ev.fxKey === 'explosions/nuke') return true;
+  const tag = `${ev.id || ''} ${ev.kind || ''}`;
+  if (ev.category === 'war' && /(nuke|nuclear|worldwar|atomic|doomsday)/i.test(tag)) return true;
+  return /(collapse|civil_war|dissolve|nuclear_war|nuke_strike|doomsday)/i.test(tag);
+}
+
+/**
+ * Compute dynamic selection weight for an eligible event.
+ * - Same kind within < 8 years: 0.1x penalty
+ * - classroomMode nuclear/collapse events: <= 0.1 weight
+ * - Contextual boosts for Era 1 actors/targets, low liberty, ultimatums, country/culture flavor
+ * @param {object} ev
+ * @param {object} st
+ * @param {object} [world]
+ * @returns {number}
+ */
+export function computeEventWeight(ev, st, world = {}) {
+  if (!ev || typeof ev !== 'object') return 0;
+  const baseWeight = Number(ev.weight ?? 1);
+  if (!Number.isFinite(baseWeight) || baseWeight <= 0) return 0;
+
+  const year = Number(st?.year ?? world?.year ?? 2000);
+  let w = baseWeight;
+
+  if (ev.kind && st?.kindCooldown && Object.hasOwn(st.kindCooldown, ev.kind)) {
+    const lastYear = Number(st.kindCooldown[ev.kind]);
+    if (Number.isFinite(lastYear) && year - lastYear >= 0 && year - lastYear < 8) {
+      w *= 0.1;
+    }
+  }
+
+  const classroom = Boolean(st?.classroomMode || world?.classroomMode);
+  if (classroom && isNuclearOrCollapseEvent(ev)) {
+    return Math.min(0.1, Math.max(0.01, Number((w * 0.02).toFixed(4))));
+  }
+
+  const iso3 = st?.iso3;
+  if (ev.era === 1 && iso3) {
+    const isActor = Array.isArray(ev.actors) && ev.actors.includes(iso3);
+    const isTarget = Array.isArray(ev.targets) && ev.targets.includes(iso3);
+    const exactYear = ev.minYear === year && ev.maxYear === year;
+    if (isActor || isTarget) {
+      w *= exactYear ? 120 : 12;
+    } else if (exactYear) {
+      w *= 5;
+    }
+  }
+
+  if (Number(st?.liberty ?? 50) < 25 && (ev.requiresLowLiberty || ev.kind === 'underground_revolt')) {
+    w *= 4.5;
+  }
+
+  if (st?.activeUltimatums && Object.keys(st.activeUltimatums).length > 0 && ev.type === 'ultimatum') {
+    w *= 3.0;
+  }
+
+  if (ev.countryIso3 && ev.countryIso3 === iso3) {
+    w *= 2.8;
+  } else if (Array.isArray(ev.countries) && iso3 && ev.countries.includes(iso3)) {
+    w *= 2.4;
+  }
+
+  if (ev.cultureTag && ev.cultureTag === st?.culture) {
+    w *= 1.8;
+  }
+
+  return Number(w.toFixed(6));
+}
+
+/**
+ * Check whether an event can legally trigger for CountryState & WorldState.
+ * @param {object} ev
+ * @param {object} st
+ * @param {object} [world]
+ * @param {{ allowChainOnly?: boolean, allowForcedYear?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function isEventEligible(ev, st, world = {}, opts = {}) {
+  if (!ev || !st) return false;
+  const year = Number(st.year ?? world?.year ?? 2000);
+  const era = getEra(year);
+
+  if (ev.chainOnly && !opts.allowChainOnly) return false;
+  if (ev.forceOnYear != null && !opts.allowForcedYear && year !== ev.forceOnYear) return false;
+  if (ev.once && hasSetEntry(st.onceFired, ev.id)) return false;
+
+  const cooldownUntil = Number(st.eventCooldown?.[ev.id] ?? 0);
+  if (Number.isFinite(cooldownUntil) && year < cooldownUntil) return false;
+
+  if (Array.isArray(ev.eras)) {
+    if (!ev.eras.includes(era)) return false;
+  } else if (ev.era != null && ev.era !== era) {
+    return false;
+  }
+
+  if (ev.minYear != null && year < ev.minYear) return false;
+  if (ev.maxYear != null && year > ev.maxYear) return false;
+
+  if (typeof ev.cond === 'function') {
+    try {
+      if (!ev.cond(st, world)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Adapt an Era 1 historical event to the player's role (actor / target / external shock).
+ * Returns a shallow clone so static definitions are never mutated.
+ * @param {object} ev
+ * @param {object} st
+ * @returns {object}
+ */
+export function adaptHistoricalEvent(ev, st) {
+  if (!ev || ev.era !== 1) return ev;
+  const iso3 = st?.iso3;
+  const isActor = Array.isArray(ev.actors) && iso3 && ev.actors.includes(iso3);
+  const isTarget = Array.isArray(ev.targets) && iso3 && ev.targets.includes(iso3);
+
+  if (isActor) {
+    return {
+      ...ev,
+      type: 'choice',
+      presentation: 'newspaper',
+      roleMode: 'actor',
+      options: ev.actorOptions || ev.options || [],
+    };
+  }
+  if (isTarget) {
+    return {
+      ...ev,
+      type: ev.targetType || 'choice',
+      presentation: 'newspaper',
+      roleMode: 'target',
+      dynamicTargetBranch: true,
+      options: ev.targetOptions || ev.options || [],
+    };
+  }
+  return {
+    ...ev,
+    type: ev.externalType || ev.type || 'choice',
+    roleMode: 'external',
+    isExternalShock: true,
+    options: ev.externalOptions || ev.options || [],
+  };
+}
+
+/**
+ * Return annotated options for UI / auto_agent consumption.
+ * @param {object} st
+ * @param {object} world
+ * @param {object} ev
+ * @returns {Array<object>}
+ */
+export function getAvailableOptions(st, world, ev) {
+  const opts = Array.isArray(ev?.options) ? ev.options : [];
+  return opts.map((opt) => {
+    const condPassed = typeof opt.cond === 'function' ? Boolean(opt.cond(st, world)) : true;
+    const willFallback = !condPassed && Boolean(opt.fallbackOption);
+    const pcCost = Number(opt.cost?.pc ?? 0);
+    const swissCost = Number(opt.cost?.swissFund ?? 0);
+    const pcOk = pcCost <= 0 || Number(st?.pc ?? 0) >= pcCost;
+    const swissOk = swissCost <= 0 || Number(st?.swissFund ?? 0) >= swissCost;
+    const canAfford = pcOk && swissOk;
+    return {
+      ...opt,
+      condPassed,
+      willFallback,
+      canAfford,
+      enabled: (condPassed || willFallback) && canAfford,
+    };
+  });
+}
+
+/**
+ * Build i18n lookup keys for the 3 media perspectives of an event.
+ * @param {object} st
+ * @param {object} world
+ * @param {object|null} ev
+ * @param {object} [rng]
+ * @returns {{ state: string, market: string, tabloid: string }}
+ */
+export function pickMediaKeys(st, world, ev, rng) {
+  void st;
+  void world;
+  void rng;
+  const id = ev?.id;
+  if (!id) {
+    return {
+      state: 'media.ambient.state',
+      market: 'media.ambient.market',
+      tabloid: 'media.ambient.tabloid',
+    };
+  }
+  return {
+    state: `${id}.media.state`,
+    market: `${id}.media.market`,
+    tabloid: `${id}.media.tabloid`,
+  };
+}
+
+function recordEventFired(st, ev, year) {
+  if (!st || !ev) return;
+  if (ev.once) st.onceFired.add(ev.id);
+  const cd = Number(ev.cooldown ?? 6);
+  if (Number.isFinite(cd) && cd > 0) {
+    st.eventCooldown[ev.id] = year + cd;
+  }
+  if (ev.kind) {
+    st.kindCooldown[ev.kind] = year;
+  }
+}
+
+function pickWeightedEvent(pool, st, world, rng) {
+  if (!pool.length) return null;
+  const weights = pool.map((ev) => computeEventWeight(ev, st, world));
+  const idx = rng.weighted(weights);
+  return pool[idx] || pool[0];
+}
+
+/**
+ * Select this year's major event (or mandatory/chain/historical event) plus 1-2 ambient logs.
+ * @param {object} st
+ * @param {object} [world]
+ * @param {object} [rng]
+ * @param {Array<object>} [eventPool]
+ * @returns {{ majorEvent: object | null, logs: Array<object>, mediaKeys: { state: string, market: string, tabloid: string } }}
+ */
+export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVENTS) {
+  if (!st || st.dead) {
+    return { majorEvent: null, logs: [], mediaKeys: pickMediaKeys(st, world, null, rng) };
+  }
+  ensureEventState(st);
+  const year = Number(st.year ?? world?.year ?? 2000);
+  const safeRng = resolveRng(st, year, rng);
+
+  let majorEvent = null;
+
+  // 1. Mandatory seaLevelRisk island warnings at exact years 2035, 2050, 2062
+  if (st.seaLevelRisk && SEA_LEVEL_WARNING_YEARS.has(year)) {
+    const warnId = `sea_level_warning_${year}`;
+    const warnEv = EVENTS_BY_ID[warnId];
+    if (warnEv && !hasSetEntry(st.onceFired, warnId)) {
+      majorEvent = warnEv;
+    }
+  }
+
+  // 2. Due boomerang story chain nodes
+  if (!majorEvent && st.scheduledChains.length > 0) {
+    const remaining = [];
+    for (let i = 0; i < st.scheduledChains.length; i++) {
+      const item = st.scheduledChains[i];
+      if (!majorEvent && item && Number(item.dueYear) <= year) {
+        const chainEv = EVENTS_BY_ID[item.id];
+        if (chainEv && isEventEligible(chainEv, st, world, { allowChainOnly: true })) {
+          majorEvent = chainEv;
+          continue;
+        }
+      }
+      remaining.push(item);
+    }
+    st.scheduledChains = remaining;
+  }
+
+  // 3. Era 1 exact-year actor/target priority, then Era 1 global landmark, then general pool
+  if (!majorEvent) {
+    const majorCandidates = [];
+    const actorTargetExact = [];
+    const exactEra1Global = [];
+    for (let i = 0; i < eventPool.length; i++) {
+      const ev = eventPool[i];
+      if (ev.presentation !== 'newspaper' && ev.type === 'log') continue;
+      if (!isEventEligible(ev, st, world)) continue;
+      majorCandidates.push(ev);
+      if (ev.era === 1 && ev.minYear === year && ev.maxYear === year) {
+        exactEra1Global.push(ev);
+        if ((ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3))) {
+          actorTargetExact.push(ev);
+        }
+      }
+    }
+
+    if (actorTargetExact.length > 0) {
+      majorEvent = pickWeightedEvent(actorTargetExact, st, world, safeRng);
+    } else if (exactEra1Global.length > 0) {
+      majorEvent = pickWeightedEvent(exactEra1Global, st, world, safeRng);
+    } else if (majorCandidates.length > 0) {
+      majorEvent = pickWeightedEvent(majorCandidates, st, world, safeRng);
+    }
+  }
+
+  if (majorEvent) {
+    majorEvent = adaptHistoricalEvent(majorEvent, st);
+    recordEventFired(st, majorEvent, year);
+  }
+
+  // 4. Lightweight ambient ticker logs (1-2 per year, excluding majorEvent)
+  const logCandidates = [];
+  for (let i = 0; i < eventPool.length; i++) {
+    const ev = eventPool[i];
+    if (ev.type !== 'log' && ev.presentation !== 'ticker') continue;
+    if (majorEvent && ev.id === majorEvent.id) continue;
+    if (!isEventEligible(ev, st, world)) continue;
+    logCandidates.push(ev);
+  }
+
+  const logs = [];
+  const targetLogCount = logCandidates.length >= 2 ? (safeRng.chance(0.55) ? 2 : 1) : logCandidates.length;
+  const availableLogs = [...logCandidates];
+  while (logs.length < targetLogCount && availableLogs.length > 0) {
+    const pickedLog = pickWeightedEvent(availableLogs, st, world, safeRng);
+    if (!pickedLog) break;
+    const adaptedLog = adaptHistoricalEvent(pickedLog, st);
+    logs.push(adaptedLog);
+    recordEventFired(st, adaptedLog, year);
+    const idx = availableLogs.indexOf(pickedLog);
+    if (idx >= 0) availableLogs.splice(idx, 1);
+  }
+
+  const mediaKeys = pickMediaKeys(st, world, majorEvent || logs[0] || null, safeRng);
+  return { majorEvent, logs, mediaKeys };
+}
+
+function resolveFallbackDescriptor(ev, opt) {
+  if (!opt?.fallbackOption) return null;
+  if (typeof opt.fallbackOption === 'string') {
+    const ref = (ev?.options || []).find((o) => o.key === opt.fallbackOption);
+    if (ref) {
+      return {
+        ...ref,
+        outcomeKey: ref.outcomeKey || 'outcome',
+      };
+    }
+    return {
+      key: opt.key,
+      outcomeKey: 'fallbackOutcome',
+      effects: {},
+    };
+  }
+  return {
+    ...opt.fallbackOption,
+    key: opt.fallbackOption.key || opt.key,
+    outcomeKey: opt.fallbackOption.outcomeKey || 'fallbackOutcome',
+  };
+}
+
+/**
+ * Resolve a player or agent choice for an event, applying contextual fallback,
+ * swissFund -> secretLedger enforcement, effects, inertia, singularity claims, and story chains.
+ * @param {object} st
+ * @param {object} [world]
+ * @param {object} ev
+ * @param {string} [optionKey]
+ * @returns {object}
+ */
+export function resolveEventOption(st, world = {}, ev, optionKey) {
+  if (!st || !ev) {
+    return {
+      ok: false,
+      reason: 'invalid_args',
+      outcomeKey: null,
+      originTitleKey: null,
+      inertiaAdded: 0,
+      chainScheduled: null,
+      chainsScheduled: [],
+      scandalTriggered: false,
+      singularityClaimed: false,
+    };
+  }
+  ensureEventState(st);
+  const year = Number(st.year ?? world?.year ?? 2000);
+  const options = Array.isArray(ev.options) ? ev.options : [];
+  const requested = (optionKey ? options.find((o) => o.key === optionKey) : null) || options[0] || null;
+
+  if (!requested) {
+    recordEventFired(st, ev, year);
+    return {
+      ok: true,
+      eventId: ev.id,
+      optionKey: null,
+      requestedOptionKey: optionKey ?? null,
+      usedFallback: false,
+      outcomeKey: 'outcome',
+      originTitleKey: `${ev.id}.title`,
+      inertiaAdded: 0,
+      chainScheduled: null,
+      chainsScheduled: [],
+      scandalTriggered: false,
+      singularityClaimed: false,
+    };
+  }
+
+  let resolved = requested;
+  let usedFallback = false;
+  let outcomeKey = requested.outcomeKey || 'outcome';
+
+  const condOk = typeof requested.cond === 'function' ? Boolean(requested.cond(st, world)) : true;
+  if (!condOk && requested.fallbackOption) {
+    const fb = resolveFallbackDescriptor(ev, requested);
+    if (fb) {
+      resolved = fb;
+      usedFallback = true;
+      outcomeKey = fb.outcomeKey || 'fallbackOutcome';
+    }
+  }
+
+  // Enforce black-money swissFund isolation (must go via spendSwissFund -> secretLedger)
+  const swissCost = Number(resolved.cost?.swissFund ?? 0);
+  let scandalTriggered = Boolean(resolved.triggersScandal);
+  if (swissCost > 0) {
+    const spendRes = spendSwissFund(st, swissCost, resolved.reasonKey || `${ev.id}.${resolved.key}`);
+    if (!spendRes.ok) {
+      const fb = resolveFallbackDescriptor(ev, resolved);
+      if (fb && !usedFallback) {
+        resolved = fb;
+        usedFallback = true;
+        outcomeKey = fb.outcomeKey || 'fallbackOutcome';
+      } else {
+        return {
+          ok: false,
+          reason: spendRes.reason,
+          eventId: ev.id,
+          optionKey: resolved.key,
+          requestedOptionKey: optionKey ?? requested.key,
+          usedFallback,
+          outcomeKey: null,
+          originTitleKey: null,
+          inertiaAdded: 0,
+          chainScheduled: null,
+          chainsScheduled: [],
+          scandalTriggered: false,
+          singularityClaimed: false,
+        };
+      }
+    } else {
+      scandalTriggered = true;
+    }
+  }
+
+  const pcCost = Number(resolved.cost?.pc ?? 0);
+  if (pcCost > 0) {
+    st.pc = Math.max(0, Number(st.pc ?? 0) - pcCost);
+  }
+  const treasuryCost = Number(resolved.cost?.treasury ?? 0);
+  if (treasuryCost > 0) {
+    applyEffects(st, { treasury: -treasuryCost });
+  }
+
+  // Dynamic settlement hook (used by Era 1 targets and conditional branches)
+  let dynamicPatch = null;
+  if (typeof resolved.dynamicEffects === 'function') {
+    dynamicPatch = resolved.dynamicEffects(st, world) || null;
+    if (dynamicPatch?.outcomeKey) {
+      outcomeKey = dynamicPatch.outcomeKey;
+    }
+  }
+
+  const effects = {
+    ...(resolved.effects || {}),
+    ...(dynamicPatch?.effects || {}),
+  };
+  const factions = {
+    ...(resolved.factions || {}),
+    ...(dynamicPatch?.factions || {}),
+  };
+  const setFlags = [
+    ...(resolved.setFlags || []),
+    ...(dynamicPatch?.setFlags || []),
+  ];
+  const removeFlags = [
+    ...(resolved.removeFlags || []),
+    ...(dynamicPatch?.removeFlags || []),
+  ];
+  const techLevels = {
+    ...(resolved.techLevels || {}),
+    ...(dynamicPatch?.techLevels || {}),
+  };
+
+  applyEffects(
+    st,
+    {
+      ...effects,
+      ...(setFlags.length ? { addFlags: setFlags } : {}),
+      ...(removeFlags.length ? { removeFlags } : {}),
+      ...(Object.keys(techLevels).length ? { techTrack: techLevels } : {}),
+    },
+    factions,
+  );
+
+  // Sync sea-level survival status onto world nation if present
+  for (const f of setFlags) {
+    if (SEA_LEVEL_SURVIVAL_FLAGS.has(f) && world?.nations?.[st.iso3]) {
+      world.nations[st.iso3]._survivalSecured = true;
+    }
+  }
+
+  // Wonders & nuclear unlocks
+  const wonders = [
+    ...(resolved.addWonders || []),
+    ...(dynamicPatch?.addWonders || []),
+  ];
+  for (const w of wonders) {
+    st.wonders.add(w);
+    st.flags.add(`${w}_complete`);
+    if ((w === 'space_elevator' || w === 'star_ark') && world?.nations?.[st.iso3]) {
+      world.nations[st.iso3]._survivalSecured = true;
+    }
+  }
+
+  if (resolved.setHasNukes || dynamicPatch?.setHasNukes) {
+    st.hasNukes = true;
+    st.nukeStatus = 'declared';
+    st.flags.add('nuke_complete');
+  }
+
+  // Exclusive SingularityBonus claim
+  let singularityClaimed = false;
+  const singularity = resolved.claimSingularity || dynamicPatch?.claimSingularity;
+  if (singularity && world?.nations?.[st.iso3]) {
+    const mult = singularity.mult ?? 4;
+    singularityClaimed = claimSingularityBonus(world, st.iso3, singularity.track, mult);
+    if (singularityClaimed) {
+      const wn = world.nations[st.iso3];
+      st.singularityTrack = singularity.track;
+      st.singularityMult = wn.singularityMult;
+      const wonderId = singularity.track === 'agi' ? 'agi_dominance' : 'superhuman_legion';
+      st.wonders.add(wonderId);
+    }
+  }
+
+  // World-level deltas
+  const worldEffects = resolved.worldEffects || dynamicPatch?.worldEffects;
+  if (worldEffects && world && typeof world === 'object') {
+    if (Number.isFinite(worldEffects.nuclearWinterDelta)) {
+      world.nuclearWinter = Math.max(0, Math.min(100, Number(world.nuclearWinter ?? 0) + worldEffects.nuclearWinterDelta));
+    }
+    if (Number.isFinite(worldEffects.doomsdayDelta)) {
+      world.doomsdayClock = Math.max(5, Math.min(100, Number(world.doomsdayClock ?? 15) + worldEffects.doomsdayDelta));
+    }
+  }
+
+  // Optional ultimatum relief
+  if (resolved.clearUltimatums && st.activeUltimatums) {
+    for (const fid of Object.keys(st.activeUltimatums)) {
+      st.factions[fid] = Math.max(st.factions[fid] ?? 30, 32);
+      st.factionLowYears[fid] = 0;
+      delete st.activeUltimatums[fid];
+    }
+  }
+
+  // Enqueue causal inertia with origin attribution key
+  const originTitleKey = `${ev.id}.options.${resolved.key}.originTitle`;
+  const inertiaList = [
+    ...(resolved.inertia || []),
+    ...(dynamicPatch?.inertia || []),
+  ];
+  let inertiaAdded = 0;
+  for (const item of inertiaList) {
+    if (!item) continue;
+    addInertia(st, {
+      delayYears: item.delayYears ?? item.delay ?? 3,
+      originYear: year,
+      originKey: item.originKey || `${ev.id}.${resolved.key}`,
+      originTitle: item.originTitle || originTitleKey,
+      deltas: item.deltas || {},
+      factionDeltas: item.factionDeltas || {},
+    });
+    inertiaAdded += 1;
+  }
+
+  // Schedule multi-act boomerang chains
+  const rawChains = resolved.scheduleChain
+    ? (Array.isArray(resolved.scheduleChain) ? resolved.scheduleChain : [resolved.scheduleChain])
+    : [];
+  const chainsScheduled = [];
+  for (const c of rawChains) {
+    if (!c || !c.id) continue;
+    const delay = Math.max(1, Number(c.delay ?? c.delayYears ?? 3));
+    st.scheduledChains.push({
+      id: c.id,
+      dueYear: year + delay,
+      sourceEventId: ev.id,
+      sourceYear: year,
+    });
+    chainsScheduled.push(c.id);
+  }
+
+  recordEventFired(st, ev, year);
+  st.historyLog.push({
+    year,
+    kind: 'event',
+    eventId: ev.id,
+    optionKey: resolved.key,
+    usedFallback,
+  });
+
+  return {
+    ok: true,
+    eventId: ev.id,
+    optionKey: resolved.key,
+    requestedOptionKey: optionKey ?? requested.key,
+    usedFallback,
+    outcomeKey,
+    originTitleKey,
+    inertiaAdded,
+    chainScheduled: chainsScheduled[0] ?? null,
+    chainsScheduled,
+    scandalTriggered,
+    singularityClaimed,
+  };
+}
