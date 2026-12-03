@@ -9,7 +9,9 @@ import { getAvailableOptions, pickMediaKeys } from '../engine/event_runner.js';
 import {
   getEventArtUrl,
   getOfficialPortraitUrl,
-  renderSpriteHtml,
+  getUiSliceUrl,
+  isM2ArtLoaded,
+  renderMoodBadge,
   resolveOfficialVariant,
 } from './atlas.js';
 import { isReducedMotion } from './era_themes.js';
@@ -130,6 +132,8 @@ export function buildNewspaperModel(ev, st, officialMood = null, opts = {}) {
   const reducedMotion = opts.reducedMotion !== undefined
     ? Boolean(opts.reducedMotion)
     : isReducedMotion(opts.document?.documentElement || opts.container || null);
+  const moodReason = t(speakerMood.reasonKey || 'mood.reason.interior.paperwork_normal');
+  const moodLabel = t(`mood.label.${speakerMood.mood}`);
 
   return {
     eventId: ev?.id || 'unknown',
@@ -149,8 +153,11 @@ export function buildNewspaperModel(ev, st, officialMood = null, opts = {}) {
     roleLabel: t(`official.${role}`),
     portraitUrl: getOfficialPortraitUrl(role, variant),
     moodKey: speakerMood.mood,
-    moodHtml: renderSpriteHtml('icons_moods', speakerMood.mood, 28),
-    moodReason: t(speakerMood.reasonKey || 'mood.reason.interior.paperwork_normal'),
+    moodBadgeHtml: renderMoodBadge(speakerMood.mood, 24, { title: moodReason, ariaLabel: moodLabel }),
+    moodReason,
+    m2ArtLoaded: isM2ArtLoaded(),
+    hasRibbonSlice: Boolean(getUiSliceUrl('ribbon_gold')),
+    hasSealSlice: Boolean(getUiSliceUrl('seal_stamp')),
     options,
     media,
     reducedMotion,
@@ -161,10 +168,15 @@ function buildHeaderAndBodyHtml(m) {
   const roleTagHtml = m.roleTag
     ? `<span class="newspaper-fallback-pill">${escapeHtml(m.roleTag)}</span>`
     : '';
+  const ribbonCls = m.m2ArtLoaded && m.hasRibbonSlice ? ' is-m2-ribbon' : '';
+  const sealAccentHtml = m.m2ArtLoaded && m.hasSealSlice
+    ? '<span class="newspaper-seal-accent" aria-hidden="true"></span>'
+    : '';
   return (
-    '<header class="newspaper-masthead">'
+    sealAccentHtml
+    + '<header class="newspaper-masthead">'
     + '<div class="newspaper-masthead-top">'
-    + `<span class="newspaper-extra-tag">${escapeHtml(m.extraBadge)}</span>`
+    + `<span class="newspaper-extra-tag${ribbonCls}">${escapeHtml(m.extraBadge)}</span>`
     + `<div class="newspaper-issue-meta">${biDiNum(m.issueText)}${roleTagHtml}</div>`
     + '</div>'
     + '<div class="newspaper-title-row">'
@@ -182,7 +194,7 @@ function buildHeaderAndBodyHtml(m) {
     + '<div class="newspaper-official-head">'
     + '<div class="newspaper-official-portrait">'
     + `<img src="${escapeHtml(m.portraitUrl)}" alt="${escapeHtml(m.roleLabel)}" />`
-    + `<span class="official-mood-badge" title="${escapeHtml(m.moodReason)}">${m.moodHtml}</span>`
+    + m.moodBadgeHtml
     + '</div>'
     + `<div class="newspaper-official-role">${escapeHtml(t('newspaper.official_brief', { role: m.roleLabel }))}</div>`
     + '</div>'
@@ -302,7 +314,7 @@ function buildChoiceButtonElement(doc, opt, onSelect) {
   if (typeof btn.addEventListener === 'function') {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
-      onSelect(opt);
+      onSelect(opt, btn);
     });
   }
   return btn;
@@ -314,7 +326,7 @@ function buildChoiceButtonElement(doc, opt, onSelect) {
  * @param {object} ev
  * @param {object} st
  * @param {object} [officialMood]
- * @param {(optionKey: string, optionMeta?: object) => void} [onPick]
+ * @param {(optionKey: string, optionMeta?: object, btnEl?: object) => void} [onPick]
  * @param {object} [opts]
  * @returns {{ mounted: boolean, html: string, model: object, element?: object, choiceButtons?: Array<object>, close: () => void }}
  */
@@ -349,10 +361,11 @@ export function showNewspaperModal(ev, st, officialMood, onPick, opts = {}) {
   const actions = doc.createElement('div');
   actions.className = 'newspaper-actions';
   const choiceButtons = [];
-  const handleSelect = (opt) => {
+  const handleSelect = (opt, btnEl = null) => {
+    const rect = typeof btnEl?.getBoundingClientRect === 'function' ? btnEl.getBoundingClientRect() : null;
     closeNewspaperModal();
     if (typeof onPick === 'function') {
-      onPick(opt.key, opt.raw);
+      onPick(opt.key, opt.raw, rect);
     }
   };
   for (const opt of model.options) {
@@ -375,7 +388,7 @@ export function showNewspaperModal(ev, st, officialMood, onPick, opts = {}) {
     && Boolean(model.options[0]?.enabled);
   const onKeyDown = (evt) => {
     if (evt?.key === 'Escape' && isAckOnly) {
-      handleSelect(model.options[0]);
+      handleSelect(model.options[0], choiceButtons[0] || null);
     }
   };
   if (typeof doc.addEventListener === 'function') {

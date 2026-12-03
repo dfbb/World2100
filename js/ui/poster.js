@@ -1,11 +1,23 @@
 /**
  * 1080x1440 vertical share poster builder & PNG exporter.
- * Includes ornamental double border, SVG flag, title + satirical summary,
- * 4 keyword capsules, 100-year spectrum strip, era stamps, and reflection quotes.
+ * Includes ornamental double border, SVG flag, M2 DQ art vignettes (blurred map backdrop,
+ * representative event illustration, cabinet official portrait + sliced mood badge),
+ * title + satirical summary, 4 keyword capsules, 100-year spectrum strip, era stamps, and quotes.
  */
 
 import { t, countryName, getLang } from '../i18n/index.js';
 import { evaluateEnding } from '../data/endings.js';
+import { EVENTS_BY_ID } from '../data/events/index.js';
+import { computeOfficialMoods } from '../engine/mood.js';
+import {
+  getAtlasFrame,
+  getAtlasManifest,
+  getEventArtUrl,
+  getOfficialPortraitUrl,
+  getWorldMapUrl,
+  isM2ArtLoaded,
+  resolveOfficialVariant,
+} from './atlas.js';
 
 const PALETTE = Object.freeze({
   bg: '#F5EDD8',
@@ -88,8 +100,15 @@ function buildCenturySpectrum(st) {
   return cells;
 }
 
-function loadFlagImage(iso2) {
-  if (typeof Image === 'undefined' || !iso2) return Promise.resolve(null);
+function isDrawableImage(img) {
+  if (!img) return false;
+  if (img.complete === false) return false;
+  if (img.naturalWidth !== undefined && img.naturalWidth <= 0) return false;
+  return true;
+}
+
+function loadSafeImage(url, timeoutMs = 2000) {
+  if (typeof Image === 'undefined' || !url) return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();
     let settled = false;
@@ -99,13 +118,44 @@ function loadFlagImage(iso2) {
         resolve(val);
       }
     };
-    img.onload = () => finish(img);
+    img.onload = () => finish(isDrawableImage(img) ? img : null);
     img.onerror = () => finish(null);
-    img.src = `assets/flags/${String(iso2).toLowerCase()}.svg`;
+    img.src = url;
     if (typeof setTimeout === 'function') {
-      setTimeout(() => finish(null), 1500);
+      setTimeout(() => finish(null), timeoutMs);
     }
   });
+}
+
+function pickRepresentativeEventArt(st, ending) {
+  const logs = Array.isArray(st?.historyLog) ? st.historyLog : [];
+  for (let i = logs.length - 1; i >= 0; i -= 1) {
+    const item = logs[i];
+    if (item?.eventId && EVENTS_BY_ID[item.eventId]) {
+      const ev = EVENTS_BY_ID[item.eventId];
+      if (item.kind === 'event') {
+        return { category: ev.category, subtype: ev.subtype };
+      }
+    }
+  }
+  const eid = String(ending?.id || '').toLowerCase();
+  if (eid.includes('nuke') || st?.deathReason === 'nuked') return { category: 'war', subtype: 'nuke' };
+  if (eid.includes('star') || eid.includes('space')) return { category: 'weird', subtype: 'interstellar' };
+  if (eid.includes('ai') || eid.includes('cyber') || eid.includes('singularity')) return { category: 'tech', subtype: 'ai_robot' };
+  if (eid.includes('bankrupt') || eid.includes('debt')) return { category: 'economy', subtype: 'crash' };
+  if (eid.includes('submerged') || eid.includes('sea')) return { category: 'disaster', subtype: 'flood' };
+  if (eid.includes('annexed') || eid.includes('war')) return { category: 'war', subtype: 'worldwar' };
+  return { category: 'economy', subtype: 'boom' };
+}
+
+function pickRepresentativeRole(st, ending) {
+  const eid = String(ending?.id || '').toLowerCase();
+  if (eid.includes('nuke') || eid.includes('war') || eid.includes('annexed')) return 'military';
+  if (eid.includes('ai') || eid.includes('star') || eid.includes('tech') || eid.includes('super')) return 'tech';
+  if (eid.includes('bankrupt') || eid.includes('finance') || eid.includes('tax')) return 'finance';
+  if (eid.includes('swiss') || eid.includes('broker') || eid.includes('oligarch')) return 'broker';
+  if (Number(st?.tech ?? 0) >= 85) return 'tech';
+  return 'diplomacy';
 }
 
 function formatPop(pop) {
@@ -114,6 +164,16 @@ function formatPop(pop) {
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
   return String(Math.round(n));
+}
+
+function safeDrawImage(ctx, img, ...args) {
+  if (!isDrawableImage(img) || typeof ctx.drawImage !== 'function') return false;
+  try {
+    ctx.drawImage(img, ...args);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -153,11 +213,39 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   const powerRank = Number(worldCtx?.powerRank ?? safeSt.powerRank ?? 193);
   const prospRank = Number(worldCtx?.prosperityRank ?? safeSt.prosperityRank ?? 193);
 
-  // Outer backdrop + inner parchment paper + ornamental double border
+  const m2Ready = isM2ArtLoaded();
+  const repEv = pickRepresentativeEventArt(safeSt, ending);
+  const repRole = pickRepresentativeRole(safeSt, ending);
+  const repVariant = resolveOfficialVariant(safeSt);
+  const officialMoods = computeOfficialMoods(safeSt, worldCtx);
+  const repMood = officialMoods[repRole]?.mood || 'calm';
+  const moodsManifest = m2Ready ? getAtlasManifest('icons_moods') : null;
+  const moodFrame = m2Ready ? getAtlasFrame('icons_moods', repMood) : null;
+
+  const [flagImg, mapImg, eventImg, portraitImg, moodsImg] = await Promise.all([
+    loadSafeImage(safeSt.iso2 ? `assets/flags/${String(safeSt.iso2).toLowerCase()}.svg` : null),
+    m2Ready ? loadSafeImage(getWorldMapUrl()) : Promise.resolve(null),
+    m2Ready ? loadSafeImage(getEventArtUrl(repEv.category, repEv.subtype)) : Promise.resolve(null),
+    m2Ready ? loadSafeImage(getOfficialPortraitUrl(repRole, repVariant)) : Promise.resolve(null),
+    m2Ready && moodFrame ? loadSafeImage(moodsManifest?.image || 'assets/atlases/icons_moods.png') : Promise.resolve(null),
+  ]);
+
+  // Outer backdrop + inner parchment paper + subtle M2 map watermark + ornamental double border
   x.fillStyle = PALETTE.bg;
   x.fillRect(0, 0, W, H);
   x.fillStyle = PALETTE.paper;
   x.fillRect(28, 28, W - 56, H - 56);
+
+  if (isDrawableImage(mapImg)) {
+    x.save();
+    x.beginPath();
+    x.rect(46, 46, W - 92, H - 92);
+    x.clip();
+    x.globalAlpha = 0.11;
+    safeDrawImage(x, mapImg, 46, 46, W - 92, 540);
+    x.restore();
+  }
+
   x.strokeStyle = PALETTE.ink;
   x.lineWidth = 4;
   x.strokeRect(44, 44, W - 88, H - 88);
@@ -183,20 +271,38 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   x.font = '18px "Noto Sans",sans-serif';
   x.fillText(t('poster.subtitle'), W / 2, 150);
 
-  // Circular Flag Crest
+  // Left M2 Event Vignette flanking the central flag crest
+  if (isDrawableImage(eventImg)) {
+    const vx = 104;
+    const vy = 186;
+    const vw = 248;
+    const vh = 155;
+    x.save();
+    roundRect(x, vx, vy, vw, vh, 12);
+    x.clip();
+    safeDrawImage(x, eventImg, vx, vy, vw, vh);
+    x.restore();
+    x.strokeStyle = PALETTE.ink;
+    x.lineWidth = 3;
+    roundRect(x, vx, vy, vw, vh, 12);
+    x.stroke();
+    x.strokeStyle = PALETTE.gold;
+    x.lineWidth = 1.5;
+    roundRect(x, vx + 4, vy + 4, vw - 8, vh - 8, 9);
+    x.stroke();
+  }
+
+  // Circular Flag Crest (center)
   const crestX = W / 2;
   const crestY = 264;
   const crestR = 84;
-  const flagImg = await loadFlagImage(safeSt.iso2);
   x.save();
   x.beginPath();
   x.arc(crestX, crestY, crestR, 0, Math.PI * 2);
   x.clip();
   x.fillStyle = '#ffffff';
   x.fillRect(crestX - crestR, crestY - crestR, crestR * 2, crestR * 2);
-  if (flagImg) {
-    x.drawImage(flagImg, crestX - crestR, crestY - crestR, crestR * 2, crestR * 2);
-  } else {
+  if (!safeDrawImage(x, flagImg, crestX - crestR, crestY - crestR, crestR * 2, crestR * 2)) {
     x.fillStyle = PALETTE.ink;
     x.fillRect(crestX - crestR, crestY - crestR, crestR * 2, crestR);
     x.fillStyle = PALETTE.gold;
@@ -211,6 +317,56 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   x.strokeStyle = PALETTE.ink;
   x.lineWidth = 5;
   x.stroke();
+
+  // Right M2 Cabinet Official Portrait Medallion + Sliced Mood Sprite flanking the flag crest
+  if (isDrawableImage(portraitImg)) {
+    const px = 852;
+    const py = 264;
+    const pr = 74;
+    x.save();
+    x.beginPath();
+    x.arc(px, py, pr, 0, Math.PI * 2);
+    x.clip();
+    x.fillStyle = '#efe2c4';
+    x.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    safeDrawImage(x, portraitImg, px - pr, py - pr, pr * 2, pr * 2);
+    x.restore();
+    x.beginPath();
+    x.arc(px, py, pr, 0, Math.PI * 2);
+    x.strokeStyle = PALETTE.ink;
+    x.lineWidth = 4;
+    x.stroke();
+
+    if (isDrawableImage(moodsImg) && moodFrame) {
+      const br = 22;
+      const bx = px + pr - 20;
+      const by = py + pr - 20;
+      x.save();
+      x.beginPath();
+      x.arc(bx, by, br, 0, Math.PI * 2);
+      x.fillStyle = '#fffaf0';
+      x.fill();
+      x.strokeStyle = PALETTE.ink;
+      x.lineWidth = 2.5;
+      x.stroke();
+      x.beginPath();
+      x.arc(bx, by, br - 2, 0, Math.PI * 2);
+      x.clip();
+      safeDrawImage(
+        x,
+        moodsImg,
+        moodFrame.x,
+        moodFrame.y,
+        moodFrame.w,
+        moodFrame.h,
+        bx - (br - 3),
+        by - (br - 3),
+        (br - 3) * 2,
+        (br - 3) * 2,
+      );
+      x.restore();
+    }
+  }
 
   // Country Name + Ending Title + Rank Subhead
   x.fillStyle = PALETTE.ink;

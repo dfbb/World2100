@@ -8,7 +8,7 @@
 import { COUNTRIES_193 } from '../data/countries_193.js';
 import { t, countryName, getLang, getDir, biDiNum } from '../i18n/index.js';
 import { computePowerScore, computeProsperityScore } from '../engine/world_sim.js';
-import { getWorldMapUrl } from './atlas.js';
+import { getWorldMapUrl, renderSpriteHtml } from './atlas.js';
 
 let activeWorldMapState = null;
 
@@ -188,13 +188,36 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
   const year = Number(world?.year ?? 2000);
   const nuclearWinter = Number(world?.nuclearWinter ?? 0);
 
+  const hasBackdropImg = Boolean(
+    options.backdropImage
+    && (options.backdropImage.naturalWidth === undefined || options.backdropImage.naturalWidth > 0)
+    && options.backdropImage.complete !== false,
+  );
+
   // Soft parchment ocean backdrop (ash tone during nuclear winter)
   ctx.fillStyle = nuclearWinter >= 20 ? '#31373d' : '#cfe2e8';
   ctx.fillRect(0, 0, w, h);
 
+  if (hasBackdropImg) {
+    ctx.save();
+    ctx.globalAlpha = nuclearWinter >= 20 ? 0.65 : 0.96;
+    try {
+      ctx.drawImage(options.backdropImage, 0, 0, w, h);
+    } catch {
+      // Fallback safely if image cannot be drawn
+    }
+    ctx.restore();
+    if (nuclearWinter >= 20) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(28, 32, 38, 0.36)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+  }
+
   // Gentle grid graticules (non-political)
   ctx.save();
-  ctx.strokeStyle = nuclearWinter >= 20 ? 'rgba(200,210,220,0.12)' : 'rgba(29, 78, 95, 0.12)';
+  ctx.strokeStyle = nuclearWinter >= 20 ? 'rgba(200,210,220,0.1)' : 'rgba(29, 78, 95, 0.1)';
   ctx.lineWidth = 1;
   for (let gx = 1; gx < 6; gx += 1) {
     ctx.beginPath();
@@ -210,18 +233,13 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
   }
   ctx.restore();
 
-  if (options.backdropImage) {
-    ctx.save();
-    ctx.globalAlpha = 0.35;
-    ctx.drawImage(options.backdropImage, 0, 0, w, h);
-    ctx.restore();
-  }
-
-  // Fuzzy organic borderless continents (strictly no border lines)
-  for (const [cxn, cyn, rxn, ryn, rot, fill] of LAND_BLOBS) {
-    const blobFill = nuclearWinter >= 20 ? 'rgba(110, 114, 108, 0.65)' : fill;
-    drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w, ryn * h, rot, blobFill);
-    drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w * 1.12, ryn * h * 1.12, rot, 'rgba(180, 198, 165, 0.22)');
+  // M1 fallback fuzzy organic borderless continents (omitted when M2 cartoon map backdrop is loaded)
+  if (!hasBackdropImg) {
+    for (const [cxn, cyn, rxn, ryn, rot, fill] of LAND_BLOBS) {
+      const blobFill = nuclearWinter >= 20 ? 'rgba(110, 114, 108, 0.65)' : fill;
+      drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w, ryn * h, rot, blobFill);
+      drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w * 1.12, ryn * h * 1.12, rot, 'rgba(180, 198, 165, 0.22)');
+    }
   }
 
   const nations = world?.nations || {};
@@ -300,7 +318,9 @@ function buildTop15RowsHtml(model) {
       const name = countryName(row.iso2, lang);
       const statusBadge = row.status !== 'active'
         ? `<span class="world-row-status">${escapeHtml(t(`game.status_${row.status}`))}</span>`
-        : (row.singularityTrack ? '✨' : (row.atWarWith ? '⚔️' : ''));
+        : (row.singularityTrack
+          ? renderSpriteHtml('icons_tech_status', 'era_3', 14)
+          : (row.atWarWith ? renderSpriteHtml('icons_tech_status', 'war_flame', 14) : ''));
       const scoreDisp = model.rankMode === 'prosperity'
         ? row.score.toFixed(1)
         : Math.round(row.score).toLocaleString();
@@ -354,7 +374,7 @@ function buildWorldModalHtml(model) {
     + '</div>'
     + '<aside class="world-map-side">'
     + '<div class="world-doomsday panel-card">'
-    + `<div class="panel-title"><span>⏳ ${escapeHtml(t('world.doomsday_clock'))}</span><span>${biDiNum(t('world.active_nations', { active: model.activeCount }))}</span></div>`
+    + `<div class="panel-title"><span>${renderSpriteHtml('icons_metrics', 'doomsday', 18)} ${escapeHtml(t('world.doomsday_clock'))}</span><span>${biDiNum(t('world.active_nations', { active: model.activeCount }))}</span></div>`
     + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${model.doomsdayClock}%;background:${clockColor};"></div></div>`
     + `<div class="world-doomsday-meta">${escapeHtml(t('world.minutes_to_midnight', { mins: model.minutesToMidnight, clock: model.doomsdayClock }))}</div>`
     + '</div>'
@@ -419,8 +439,18 @@ export function openWorldMapModal(world, playerIso3 = null, handlers = {}) {
     drawWorldMapCanvas(canvas, world, playerIso3);
     if (typeof Image !== 'undefined') {
       const img = new Image();
-      img.onload = () => drawWorldMapCanvas(canvas, world, playerIso3, { backdropImage: img });
-      img.src = getWorldMapUrl();
+      const mapUrl = getWorldMapUrl();
+      img.onload = () => {
+        if (img.naturalWidth !== undefined && img.naturalWidth <= 0) return;
+        if (canvas.dataset) {
+          canvas.dataset.backdropLoaded = '1';
+          canvas.dataset.backdropWidth = String(img.naturalWidth || 1600);
+          canvas.dataset.backdropHeight = String(img.naturalHeight || 900);
+          canvas.dataset.backdropSrc = mapUrl;
+        }
+        drawWorldMapCanvas(canvas, world, playerIso3, { backdropImage: img });
+      };
+      img.src = mapUrl;
     }
   };
 

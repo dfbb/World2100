@@ -1,7 +1,7 @@
 /**
  * Atlas & art resource adapter (Ruling 7 contract).
  * M1 mode returns crisp inline SVG/Emoji placeholders with zero missing-image network errors.
- * M2 mode loads assets/atlases/*.json manifests and swaps seamlessly to packed PNG assets.
+ * M2 mode loads assets/atlases/*.json manifests, slices ui_dq_atlas 9-slice tokens, and swaps cleanly to packed PNG assets.
  */
 
 import { EVENT_ILLUSTRATION_KEYS } from '../data/events/index.js';
@@ -109,8 +109,46 @@ const VARIANT_SKIN = {
   africa_latam: '#8c5a3c',
 };
 
+const CULTURE_VARIANT = Object.freeze({
+  sinic: 'east_asia',
+  'sea-mainland': 'east_asia',
+  'sea-maritime': 'east_asia',
+  'sas-indic': 'mena_south_asia',
+  'sas-islam': 'mena_south_asia',
+  persia: 'mena_south_asia',
+  'arab-core': 'mena_south_asia',
+  'turkic-caucasus': 'mena_south_asia',
+  maghreb: 'mena_south_asia',
+  anglo: 'western',
+  'west-north-euro': 'western',
+  'east-euro': 'western',
+  balkan: 'western',
+  'hispanic-latam': 'africa_latam',
+  caribbean: 'africa_latam',
+  'central-africa': 'africa_latam',
+  'east-africa': 'africa_latam',
+  'west-africa': 'africa_latam',
+  'southern-africa': 'africa_latam',
+  horn: 'africa_latam',
+  oceania: 'africa_latam',
+});
+
+const UI_CSS_PROP_MAP = Object.freeze({
+  panel_blue_9slice: ['--dq-panel-blue-img', '--dq-panel-blue-slice'],
+  scroll_parchment_9slice: ['--dq-scroll-parchment-img', '--dq-scroll-parchment-slice'],
+  btn_normal: ['--dq-btn-normal-img', '--dq-btn-normal-slice'],
+  btn_hover: ['--dq-btn-hover-img', '--dq-btn-hover-slice'],
+  btn_pressed: ['--dq-btn-pressed-img', '--dq-btn-pressed-slice'],
+  progress_frame: ['--dq-progress-frame-img', '--dq-progress-frame-slice'],
+  progress_fill: ['--dq-progress-fill-img', '--dq-progress-fill-slice'],
+  ribbon_gold: ['--dq-ribbon-gold-img', '--dq-ribbon-gold-slice'],
+  seal_stamp: ['--dq-seal-stamp-img', null],
+  scrollbar_thumb: ['--dq-scrollbar-thumb-img', '--dq-scrollbar-thumb-slice'],
+});
+
 const ATLAS_NAMES = ['icons_metrics', 'icons_actions', 'icons_tech_status', 'icons_moods', 'ui_dq_atlas'];
 const atlasManifests = new Map();
+const uiSliceDataUrls = new Map();
 let m2ArtLoaded = false;
 
 function escapeXml(str) {
@@ -145,26 +183,109 @@ function shouldAttemptNetworkFetch(options) {
   return false;
 }
 
+function clearUiThemeVars() {
+  uiSliceDataUrls.clear();
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  document.documentElement.classList?.remove('m2-art-ready');
+  const style = document.documentElement.style;
+  if (style && typeof style.removeProperty === 'function') {
+    for (const [imgProp, sliceProp] of Object.values(UI_CSS_PROP_MAP)) {
+      if (imgProp) style.removeProperty(imgProp);
+      if (sliceProp) style.removeProperty(sliceProp);
+    }
+  }
+}
+
+function loadImageElement(src, timeoutMs = 2500) {
+  if (typeof Image === 'undefined' || !src) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+    const finish = (val) => {
+      if (!settled) {
+        settled = true;
+        resolve(val);
+      }
+    };
+    img.onload = () => {
+      if (img.naturalWidth === undefined || img.naturalWidth > 0) finish(img);
+      else finish(null);
+    };
+    img.onerror = () => finish(null);
+    img.src = src;
+    if (typeof setTimeout === 'function') {
+      setTimeout(() => finish(null), timeoutMs);
+    }
+  });
+}
+
+async function hydrateUiAtlasCssVars(uiManifest) {
+  if (!uiManifest?.frames || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return false;
+  }
+  const imgUrl = uiManifest.image || 'assets/atlases/ui_dq_atlas.png';
+  const img = await loadImageElement(imgUrl);
+  if (!img) return false;
+
+  const rootStyle = document.documentElement?.style;
+  let slicedAny = false;
+
+  for (const [key, rect] of Object.entries(uiManifest.frames)) {
+    if (!rect || rect.w <= 0 || rect.h <= 0) continue;
+    const cv = document.createElement('canvas');
+    cv.width = rect.w;
+    cv.height = rect.h;
+    const ctx = typeof cv.getContext === 'function' ? cv.getContext('2d') : null;
+    if (!ctx || typeof ctx.drawImage !== 'function' || typeof cv.toDataURL !== 'function') continue;
+
+    ctx.clearRect(0, 0, rect.w, rect.h);
+    ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+    const dataUrl = cv.toDataURL('image/png');
+    uiSliceDataUrls.set(key, dataUrl);
+    slicedAny = true;
+
+    const propPair = UI_CSS_PROP_MAP[key];
+    if (propPair && rootStyle && typeof rootStyle.setProperty === 'function') {
+      const [imgProp, sliceProp] = propPair;
+      if (imgProp) rootStyle.setProperty(imgProp, `url("${dataUrl}")`);
+      const ns = uiManifest.nineSlice?.[key];
+      if (sliceProp && ns) {
+        rootStyle.setProperty(sliceProp, `${ns.top} ${ns.right} ${ns.bottom} ${ns.left} fill`);
+      }
+    }
+  }
+
+  if (slicedAny && document.documentElement?.classList) {
+    document.documentElement.classList.add('m2-art-ready');
+  }
+  return slicedAny;
+}
+
 /**
  * Initialize sprite atlas manifests (M1 skips network probing unless M2 ready flag or manifests are supplied).
- * @param {{ manifests?: Record<string, object>, basePath?: string, fetchManifests?: boolean, reset?: boolean }} [options]
+ * @param {{ manifests?: Record<string, object>, basePath?: string, fetchManifests?: boolean, reset?: boolean, sliceUiAtlas?: boolean }} [options]
  * @returns {Promise<boolean>}
  */
 export async function initAtlasManifests(options = {}) {
   if (options?.reset) {
     atlasManifests.clear();
     m2ArtLoaded = false;
+    clearUiThemeVars();
     return false;
   }
 
   if (options?.manifests && typeof options.manifests === 'object') {
     atlasManifests.clear();
+    clearUiThemeVars();
     for (const [name, manifest] of Object.entries(options.manifests)) {
       if (manifest && typeof manifest === 'object') {
         atlasManifests.set(name, manifest);
       }
     }
     m2ArtLoaded = atlasManifests.size > 0;
+    if (m2ArtLoaded && options.sliceUiAtlas !== false && atlasManifests.has('ui_dq_atlas')) {
+      await hydrateUiAtlasCssVars(atlasManifests.get('ui_dq_atlas'));
+    }
     return m2ArtLoaded;
   }
 
@@ -183,15 +304,20 @@ export async function initAtlasManifests(options = {}) {
     }),
   );
 
+  atlasManifests.clear();
+  clearUiThemeVars();
   for (const r of results) {
     if (r.status === 'fulfilled' && r.value) {
       const [name, data] = r.value;
-      if (data && typeof data === 'object') {
+      if (data && typeof data === 'object' && data.frames && typeof data.frames === 'object') {
         atlasManifests.set(name, data);
       }
     }
   }
   m2ArtLoaded = atlasManifests.size > 0;
+  if (m2ArtLoaded && options.sliceUiAtlas !== false && atlasManifests.has('ui_dq_atlas')) {
+    await hydrateUiAtlasCssVars(atlasManifests.get('ui_dq_atlas'));
+  }
   return m2ArtLoaded;
 }
 
@@ -204,6 +330,35 @@ export function isM2ArtLoaded() {
 }
 
 /**
+ * Retrieve loaded manifest object for an atlas name, if available.
+ * @param {string} atlasName
+ * @returns {object|null}
+ */
+export function getAtlasManifest(atlasName) {
+  return atlasManifests.get(atlasName) || null;
+}
+
+/**
+ * Retrieve frame coordinates { x, y, w, h } from a loaded atlas manifest.
+ * @param {string} atlasName
+ * @param {string} key
+ * @returns {{ x: number, y: number, w: number, h: number }|null}
+ */
+export function getAtlasFrame(atlasName, key) {
+  const manifest = atlasManifests.get(atlasName);
+  return manifest?.frames?.[key] || manifest?.sprites?.[key] || null;
+}
+
+/**
+ * Retrieve sliced UI data URI from ui_dq_atlas when running in browser M2 mode.
+ * @param {string} key
+ * @returns {string|null}
+ */
+export function getUiSliceUrl(key) {
+  return uiSliceDataUrls.get(key) || null;
+}
+
+/**
  * Resolve deterministic regional variant key for an official portrait.
  * @param {object} [st]
  * @returns {'east_asia'|'western'|'mena_south_asia'|'africa_latam'}
@@ -211,19 +366,39 @@ export function isM2ArtLoaded() {
 export function resolveOfficialVariant(st) {
   const region = String(st?.region || st?.continent || '').toLowerCase();
   const culture = String(st?.culture || '').toLowerCase();
-  if (culture.includes('sinic') || culture.includes('confucian') || culture.includes('east-asia') || region === 'asia') {
-    if (culture.includes('south-asia') || culture.includes('indic') || culture.includes('persia')) {
-      return 'mena_south_asia';
-    }
-    return 'east_asia';
+
+  if (culture === 'brazil-luso') {
+    return region === 'europe' ? 'western' : 'africa_latam';
   }
-  if (region === 'mena' || culture.includes('arab') || culture.includes('persia') || culture.includes('turkic')) {
+  if (Object.prototype.hasOwnProperty.call(CULTURE_VARIANT, culture)) {
+    return CULTURE_VARIANT[culture];
+  }
+
+  if (
+    culture.includes('south-asia')
+    || culture.includes('indic')
+    || culture.includes('sas-')
+    || culture.includes('persia')
+    || culture.includes('arab')
+    || culture.includes('turkic')
+    || culture.includes('maghreb')
+    || culture.includes('islam')
+  ) {
     return 'mena_south_asia';
   }
-  if (region === 'africa' || region === 'americas') {
-    if (culture.includes('anglo') || culture.includes('north-america')) return 'western';
+  if (culture.includes('sinic') || culture.includes('confucian') || culture.includes('east-asia') || culture.includes('sea-')) {
+    return 'east_asia';
+  }
+  if (culture.includes('anglo') || culture.includes('north-america') || culture.includes('euro') || culture.includes('balkan')) {
+    return 'western';
+  }
+  if (culture.includes('africa') || culture.includes('latam') || culture.includes('caribbean') || culture.includes('horn')) {
     return 'africa_latam';
   }
+
+  if (region === 'mena') return 'mena_south_asia';
+  if (region === 'asia') return 'east_asia';
+  if (region === 'africa' || region === 'americas') return 'africa_latam';
   return 'western';
 }
 
@@ -245,8 +420,12 @@ export function renderSpriteHtml(atlasName, key, sizePx = 24) {
     const imgPath = escapeAttr(manifest.image || `assets/atlases/${atlasName}.png`);
     const sheetW = Number(manifest.width || 1024);
     const sheetH = Number(manifest.height || 1024);
-    const scaleX = safeSize / Math.max(1, Number(frame.w || 256));
-    const scaleY = safeSize / Math.max(1, Number(frame.h || 256));
+    const frameW = Math.max(1, Number(frame.w || 256));
+    const frameH = Math.max(1, Number(frame.h || 256));
+    const boxW = frameW === frameH ? safeSize : Math.max(12, Math.round((safeSize * frameW) / frameH));
+    const boxH = safeSize;
+    const scaleX = boxW / frameW;
+    const scaleY = boxH / frameH;
     const bgW = Math.round(sheetW * scaleX);
     const bgH = Math.round(sheetH * scaleY);
     const bgX = -Math.round(Number(frame.x || 0) * scaleX);
@@ -254,7 +433,7 @@ export function renderSpriteHtml(atlasName, key, sizePx = 24) {
     return (
       `<span class="dq-sprite dq-sprite--atlas" data-atlas="${safeAtlas}" data-key="${safeKey}" `
       + `role="img" aria-label="${safeKey}" `
-      + `style="width:${safeSize}px;height:${safeSize}px;background-image:url('${imgPath}');`
+      + `style="width:${boxW}px;height:${boxH}px;background-image:url('${imgPath}');`
       + `background-size:${bgW}px ${bgH}px;background-position:${bgX}px ${bgY}px;"></span>`
     );
   }
@@ -266,6 +445,20 @@ export function renderSpriteHtml(atlasName, key, sizePx = 24) {
     + `role="img" aria-label="${safeKey}" `
     + `style="width:${safeSize}px;height:${safeSize}px;font-size:${fontSize}px;">${glyph}</span>`
   );
+}
+
+/**
+ * Render an RTL-safe corner mood badge using icons_moods atlas slice or M1 placeholder.
+ * @param {string} moodKey
+ * @param {number} [sizePx=24]
+ * @param {{ title?: string, ariaLabel?: string }} [opts]
+ * @returns {string}
+ */
+export function renderMoodBadge(moodKey, sizePx = 24, opts = {}) {
+  const sprite = renderSpriteHtml('icons_moods', moodKey || 'calm', sizePx);
+  const titleAttr = opts.title ? ` title="${escapeAttr(opts.title)}"` : '';
+  const ariaAttr = opts.ariaLabel ? ` aria-label="${escapeAttr(opts.ariaLabel)}"` : '';
+  return `<span class="official-mood-badge" style="inset-inline-end:4px;inset-block-end:4px;"${titleAttr}${ariaAttr}>${sprite}</span>`;
 }
 
 /**

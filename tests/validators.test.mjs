@@ -124,9 +124,14 @@ describe('validate_events.mjs', () => {
   });
 
   it('rejects missing M2 art assets in --stage m2 and unknown stage flags', () => {
-    const m2Res = validateEvents({ stage: 'm2' });
-    assert.equal(m2Res.ok, false);
-    assert.ok(m2Res.errors.some((e) => e.includes('assets/')));
+    const emptyTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'world2100-m2-empty-'));
+    try {
+      const m2Res = validateEvents({ stage: 'm2', assetsDir: emptyTmpDir });
+      assert.equal(m2Res.ok, false);
+      assert.ok(m2Res.errors.some((e) => e.includes('assets/')));
+    } finally {
+      fs.rmSync(emptyTmpDir, { recursive: true, force: true });
+    }
 
     const badStage = validateEvents({ stage: 'invalid_stage' });
     assert.equal(badStage.ok, false);

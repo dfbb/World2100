@@ -7,6 +7,7 @@ import { t, biDiNum } from '../i18n/index.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../engine/mood.js';
 import {
   getOfficialPortraitUrl,
+  renderMoodBadge,
   renderSpriteHtml,
   resolveOfficialVariant,
 } from './atlas.js';
@@ -80,13 +81,16 @@ export function renderOfficialWithMood(role, culture = 'western', moodObj = null
   const roleLabel = t(`official.${safeRole}`);
   const moodLabel = t(`mood.label.${resolvedMood.mood}`);
   const reasonText = t(resolvedMood.reasonKey);
-  const badgeSprite = renderSpriteHtml('icons_moods', resolvedMood.mood, 28);
+  const badgeHtml = renderMoodBadge(resolvedMood.mood, 20, {
+    title: `${moodLabel}: ${reasonText}`,
+    ariaLabel: moodLabel,
+  });
 
   return (
     `<div class="official-card" data-role="${escapeHtml(safeRole)}" data-mood="${escapeHtml(resolvedMood.mood)}">`
     + '<div class="official-portrait-wrap">'
     + `<img class="official-portrait-img" src="${escapeHtml(portraitUrl)}" width="512" height="512" alt="${escapeHtml(roleLabel)}" />`
-    + `<span class="official-mood-badge" style="inset-inline-end:4px;inset-block-end:4px;" title="${escapeHtml(`${moodLabel}: ${reasonText}`)}" aria-label="${escapeHtml(moodLabel)}">${badgeSprite}</span>`
+    + badgeHtml
     + '</div>'
     + '<div class="official-meta">'
     + `<div class="official-role-name">${escapeHtml(roleLabel)}</div>`

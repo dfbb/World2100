@@ -433,6 +433,13 @@ describe('atlas.js M1 placeholder / M2 upgrade contract and era_themes.js', () =
     const m2Sprite = atlas.renderSpriteHtml('icons_moods', 'ecstatic', 32);
     assert.ok(m2Sprite.includes('assets/atlases/icons_moods.png'));
 
+    // Verify 'sas-islam' maps consistently to 'mena_south_asia' (both with and without region: 'asia')
+    assert.equal(atlas.resolveOfficialVariant({ culture: 'sas-islam' }), 'mena_south_asia');
+    assert.equal(atlas.resolveOfficialVariant({ region: 'asia', continent: 'asia', culture: 'sas-islam' }), 'mena_south_asia');
+    assert.equal(atlas.resolveOfficialVariant({ region: 'asia', culture: 'sinic' }), 'east_asia');
+    assert.equal(atlas.resolveOfficialVariant({ culture: 'anglo' }), 'western');
+    assert.equal(atlas.resolveOfficialVariant({ culture: 'west-africa' }), 'africa_latam');
+
     // Reset back to M1 clean state for subsequent tests
     await atlas.initAtlasManifests({ reset: true });
     assert.equal(atlas.isM2ArtLoaded(), false);

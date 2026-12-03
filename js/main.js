@@ -35,6 +35,7 @@ import { chooseAutoOption, autoMaintainPolicies } from './engine/auto_agent.js';
 import { initI18n, setLang } from './i18n/index.js';
 import { initAtlasManifests } from './ui/atlas.js';
 import { applyEraTheme, isReducedMotion, setReducedMotion } from './ui/era_themes.js';
+import { playFx, setFxEnabled, stopAllFx, FX_CATALOG } from './ui/fx_bridge.js';
 import { showNewspaperModal, closeNewspaperModal } from './ui/newspaper.js';
 import { openWorldMapModal, closeWorldMapModal } from './ui/world_map.js';
 import { downloadPoster } from './ui/poster.js';
@@ -165,6 +166,7 @@ export class GameController {
     this.onNewspaper = options.onNewspaper || null;
     this.onReflect = options.onReflect || null;
     this.onTransitionFx = options.onTransitionFx || null;
+    this.onMilestoneFx = options.onMilestoneFx || null;
 
     this.screen = 'home';
     this.selectedIso3 = null;
@@ -252,6 +254,7 @@ export class GameController {
 
   goHome() {
     this.stopLoop();
+    stopAllFx();
     closeNewspaperModal();
     closeSimpleModal();
     closeWorldMapModal();
@@ -299,6 +302,7 @@ export class GameController {
   toggleFx() {
     this.fxEnabled = !this.fxEnabled;
     this._writeStorage(STORAGE_FX_KEY, this.fxEnabled ? '1' : '0');
+    setFxEnabled(this.fxEnabled);
     this._emitRender();
   }
 
@@ -633,6 +637,9 @@ export class GameController {
       autoMaintainPolicies(this.st, this.world, 'balanced', stepRng);
     }
 
+    const prevSingularity = this.st.singularityTrack || null;
+    const prevLogLen = (this.st.historyLog || []).length;
+
     stepCountryYear(this.st, {
       ...this.world.getWorldCtx(this.st.iso3),
       year: targetYear,
@@ -651,6 +658,21 @@ export class GameController {
     }
     if (targetYear > 2026 && pn) {
       applyPendingPeerSync(this.st, pn, this.world.frontierPerCapita);
+    }
+
+    if (!this.autoMode && !this._suppressRender) {
+      for (const entry of (this.st.historyLog || []).slice(prevLogLen)) {
+        if (entry?.kind === 'secret_project_complete') {
+          const projFx = entry.projectId === 'nuke'
+            ? 'explosions/nuke'
+            : ((entry.projectId === 'star_ark' || entry.projectId === 'space_elevator') ? 'fire/meteor' : 'explosions/firework-burst');
+          this.onMilestoneFx?.(projFx);
+          break;
+        }
+      }
+      if (!prevSingularity && this.st.singularityTrack) {
+        this.onMilestoneFx?.('explosions/plasma-explosion');
+      }
     }
 
     this._captureWorldSnapshots(targetYear);
@@ -884,6 +906,34 @@ export class GameController {
   }
 }
 
+function resolveEventFxKey(ev) {
+  if (ev?.fxKey && Object.prototype.hasOwnProperty.call(FX_CATALOG, ev.fxKey)) {
+    return ev.fxKey;
+  }
+  if (ev?.subtype === 'nuke') return 'explosions/nuke';
+  if (ev?.subtype === 'worldwar' || ev?.category === 'war') return 'explosions/big-explosion';
+  if (ev?.subtype === 'fusion' || ev?.subtype === 'ai_robot') return 'explosions/plasma-explosion';
+  if ((ev?.category === 'disaster' && ev?.subtype === 'fire') || ev?.subtype === 'interstellar') return 'fire/meteor';
+  if (ev?.type === 'ultimatum') return 'explosions/cartoon-pow';
+  return null;
+}
+
+function resolveChoiceFxKey(ev, optMeta) {
+  if (optMeta?.setFlags?.includes?.('nuke_strike') || optMeta?.effects?.nukeStatus) {
+    return 'explosions/nuke';
+  }
+  if (
+    ev?.fxKey === 'explosions/cartoon-pow'
+    || ev?.type === 'ultimatum'
+    || ev?.category === 'politics'
+    || ev?.category === 'diplomacy'
+    || ev?.category === 'weird'
+  ) {
+    return 'explosions/cartoon-pow';
+  }
+  return null;
+}
+
 /**
  * Attach World 2100 UI to browser DOM roots (#app, #modal-root, #fx-root).
  */
@@ -893,9 +943,10 @@ export async function bootstrapWorld2100() {
   const fxRoot = document.getElementById('fx-root');
   if (!appEl) return null;
 
-  await Promise.all([initI18n(), initAtlasManifests()]);
+  await Promise.all([initI18n(), initAtlasManifests({ fetchManifests: true })]);
 
   const ctrl = new GameController();
+  setFxEnabled(ctrl.fxEnabled);
 
   const renderNow = () => {
     renderApp(appEl, modalRoot, fxRoot, ctrl.getViewModel(), {
@@ -915,7 +966,11 @@ export async function bootstrapWorld2100() {
       onStepToChoice: () => ctrl.stepToChoice(),
       onToggleAuto: () => ctrl.toggleAuto(),
       onSwitchPolicy: (slot, val) => ctrl.switchPolicy(slot, val),
-      onUpgradeTech: (trackId) => ctrl.upgradeTechTrack(trackId),
+      onUpgradeTech: (trackId, targetRect) => {
+        const res = ctrl.upgradeTechTrack(trackId);
+        if (res?.ok) playFx('explosions/plasma-explosion', targetRect);
+        return res;
+      },
       onSpendSwiss: () => ctrl.spendBlackMoney(8, 'secret.cabinet_soothe'),
       onAppeaseFaction: (fid) => ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid),
       onOpenWorldMap: () => {
@@ -936,7 +991,9 @@ export async function bootstrapWorld2100() {
       },
       onToggleFx: () => ctrl.toggleFx(),
       onToggleReducedMotion: () => {
-        setReducedMotion(!isReducedMotion());
+        const next = !isReducedMotion();
+        setReducedMotion(next);
+        if (next) stopAllFx();
         renderNow();
       },
       onExperiencePeer: (iso3, requestedYear) => {
@@ -957,17 +1014,36 @@ export async function bootstrapWorld2100() {
 
   ctrl._onRender = renderNow;
   ctrl.onNewspaper = (ev, st, officialMoods, resolveFn) => {
-    showNewspaperModal(ev, st, officialMoods, (optKey) => resolveFn(optKey), {
+    const modal = showNewspaperModal(ev, st, officialMoods, (optKey, optMeta, btnRect) => {
+      const choiceFx = resolveChoiceFxKey(ev, optMeta);
+      if (choiceFx) playFx(choiceFx, btnRect);
+      resolveFn(optKey);
+    }, {
       container: modalRoot,
       world: ctrl.world,
       reducedMotion: !ctrl.fxEnabled || isReducedMotion(),
     });
+    const openFx = resolveEventFxKey(ev);
+    if (openFx) {
+      const slotEl = modal.element?.querySelector?.('.newspaper-art-slot') || modal.element?.querySelector?.('.newspaper-sheet');
+      const rect = typeof slotEl?.getBoundingClientRect === 'function' ? slotEl.getBoundingClientRect() : null;
+      playFx(openFx, rect);
+    }
   };
   ctrl.onReflect = (year, st, resolveFn) => {
     showReflectModal(year, st, (txt) => resolveFn(txt), { container: modalRoot });
   };
+  ctrl.onMilestoneFx = (fxKey) => {
+    playFx(fxKey);
+  };
   ctrl.onTransitionFx = (kind) => {
     triggerEndTransitionFx(fxRoot, kind, !ctrl.fxEnabled || isReducedMotion());
+    const fxMap = {
+      'nuke-flash': 'explosions/nuke',
+      'victory-confetti': 'explosions/firework-burst',
+      'ink-veil': 'explosions/big-explosion',
+    };
+    if (fxMap[kind]) playFx(fxMap[kind]);
   };
 
   renderNow();

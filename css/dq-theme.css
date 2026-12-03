@@ -1,4 +1,4 @@
-/* Dragon Quest Retro RPG Frame, Buttons, Parchment, Progress Bars & Sprites */
+/* Dragon Quest Retro RPG Frame, Buttons, Parchment, Progress Bars & Sprites (Pure Logical CSS) */
 
 .dq-box {
   position: relative;
@@ -134,7 +134,7 @@
 
 .dq-sprite--atlas {
   background-repeat: no-repeat;
-  image-rendering: pixelated;
+  image-rendering: auto;
 }
 
 /* Stamp / wax seal decoration for dossier and modal choices */
@@ -158,4 +158,148 @@
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--era-border) transparent;
+}
+
+/* Overlay FX canvas mount (never blocks clicks) */
+#fx-root {
+  position: fixed;
+  inset: 0;
+  z-index: 990;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#fx-root .fx-bridge-canvas {
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+/* M2 Q-style Portrait & Newspaper Seal Accents */
+.official-portrait-wrap,
+.newspaper-official-portrait {
+  background: radial-gradient(circle at 50% 40%, rgba(255, 250, 236, 0.92), rgba(223, 206, 170, 0.65));
+}
+
+.official-portrait-wrap img,
+.newspaper-official-portrait img {
+  object-fit: contain;
+  object-position: center;
+}
+
+.official-card .official-portrait-wrap {
+  inline-size: 66px;
+  block-size: 66px;
+}
+
+.newspaper-seal-accent {
+  display: none;
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-end: 18px;
+  inline-size: 68px;
+  block-size: 68px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  opacity: 0.85;
+  transform: rotate(-8deg);
+  pointer-events: none;
+}
+
+/* M2 9-slice DQ Atlas Theme Integration (activated cleanly once ui_dq_atlas slices) */
+.m2-art-ready .dq-box {
+  border-block: 14px solid transparent;
+  border-inline: 14px solid transparent;
+  border-image-source: var(--dq-panel-blue-img);
+  border-image-slice: var(--dq-panel-blue-slice, 68 50 68 50 fill);
+  border-image-width: 14px;
+  border-image-repeat: stretch;
+  background: transparent;
+  outline: none;
+  box-shadow: 0 8px 20px rgba(8, 16, 40, 0.36);
+  color: #f8faff;
+}
+
+.m2-art-ready .dq-parchment {
+  border-block: 14px solid transparent;
+  border-inline: 14px solid transparent;
+  border-image-source: var(--dq-scroll-parchment-img);
+  border-image-slice: var(--dq-scroll-parchment-slice, 77 59 77 59 fill);
+  border-image-width: 14px;
+  border-image-repeat: stretch;
+  background: transparent;
+  color: #211a11;
+}
+
+.m2-art-ready .comeback-card.dq-parchment {
+  border-block: 10px solid transparent;
+  border-inline: 10px solid transparent;
+  border-image-width: 10px;
+}
+
+.m2-art-ready .dq-ribbon {
+  border-block: 8px solid transparent;
+  border-inline: 16px solid transparent;
+  border-image-source: var(--dq-ribbon-gold-img);
+  border-image-slice: var(--dq-ribbon-gold-slice, 24 53 24 53 fill);
+  border-image-width: 8px 16px;
+  border-image-repeat: stretch;
+  background: transparent;
+  color: #251703;
+  box-shadow: none;
+}
+
+.m2-art-ready .dq-btn:not(.dq-btn--ghost):not(.dq-btn--primary):not(.dq-btn--gold) {
+  border-block: 8px solid transparent;
+  border-inline: 12px solid transparent;
+  border-image-source: var(--dq-btn-normal-img);
+  border-image-slice: var(--dq-btn-normal-slice, 37 46 37 46 fill);
+  border-image-width: 8px 12px;
+  border-image-repeat: stretch;
+  background: transparent;
+  color: #21180d;
+  box-shadow: none;
+}
+
+.m2-art-ready .dq-btn:not(.dq-btn--ghost):not(.dq-btn--primary):not(.dq-btn--gold):hover:not(:disabled) {
+  border-image-source: var(--dq-btn-hover-img);
+  border-image-slice: var(--dq-btn-hover-slice, 37 46 37 46 fill);
+}
+
+.m2-art-ready .dq-btn:not(.dq-btn--ghost):not(.dq-btn--primary):not(.dq-btn--gold):active:not(:disabled) {
+  border-image-source: var(--dq-btn-pressed-img);
+  border-image-slice: var(--dq-btn-pressed-slice, 37 46 37 46 fill);
+  color: #fff9eb;
+}
+
+.m2-art-ready .panel-card {
+  border-color: rgba(201, 142, 39, 0.56);
+  box-shadow: 0 4px 14px rgba(10, 18, 42, 0.14), inset 0 0 0 1px rgba(232, 176, 75, 0.24);
+}
+
+.m2-art-ready .topbar {
+  border-block-end: 2px solid #c98e27;
+  box-shadow: 0 4px 16px rgba(11, 31, 84, 0.2);
+}
+
+.m2-art-ready .dq-bar {
+  block-size: 12px;
+  border-color: #7c5b2b;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.m2-art-ready .newspaper-extra-tag.is-m2-ribbon {
+  border-block: 4px solid transparent;
+  border-inline: 10px solid transparent;
+  border-image-source: var(--dq-ribbon-gold-img);
+  border-image-slice: var(--dq-ribbon-gold-slice, 24 53 24 53 fill);
+  border-image-width: 4px 10px;
+  border-image-repeat: stretch;
+  background: transparent;
+  color: #2a1804;
+}
+
+.m2-art-ready .newspaper-seal-accent {
+  display: block;
+  background-image: var(--dq-seal-stamp-img);
 }

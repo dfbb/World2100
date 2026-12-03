@@ -180,7 +180,7 @@ function renderCountryCard(c, ranks, lang, isComeback = false) {
     ? `<span class="pill-badge pill-badge--warn">${escapeHtml(t('ui.estimated_badge'))}</span>`
     : '';
   const seaBadge = c.seaLevelRisk
-    ? `<span class="pill-badge pill-badge--sea">🌊 ${escapeHtml(t('home.sea_level_risk'))}</span>`
+    ? `<span class="pill-badge pill-badge--sea">${renderSpriteHtml('icons_tech_status', 'sea_level_alert', 14)} ${escapeHtml(t('home.sea_level_risk'))}</span>`
     : '';
   const cardCls = isComeback ? 'comeback-card dq-parchment' : 'country-card panel-card';
   const archetype = lang === 'zh-CN' && c.dossier?.politicalArchetype
@@ -244,7 +244,7 @@ function renderHomeScreen(vm) {
     + `<div><div class="dq-ribbon">${escapeHtml(t('ui.app_title'))}</div><p class="home-subtitle">${escapeHtml(t('ui.app_subtitle'))}</p></div>`
     + '<div class="home-toolbar">'
     + buildLangSelectHtml(lang)
-    + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-fx">${escapeHtml(t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off'))}</button>`
+    + `<button id="btn-fx" type="button" class="dq-btn dq-btn--ghost" data-action="toggle-fx" aria-pressed="${fxEnabled ? 'true' : 'false'}">${escapeHtml(t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off'))}</button>`
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-motion">${escapeHtml(t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off'))}</button>`
     + '</div>'
     + '</div>'
@@ -372,6 +372,13 @@ function renderDossierScreen(vm) {
   );
 }
 
+function resolveActionIconKey(slotId, optionVal) {
+  if (slotId === 'secretProject') return 'secret_gear';
+  if (optionVal === 'balanced') return 'parliament';
+  if (optionVal === 'expansion') return 'military';
+  return optionVal || 'parliament';
+}
+
 function renderPolicySlotsBlock(st, world) {
   const year = Number(st.year ?? 2000);
   const isSmall = Number(st.initPop ?? st.pop ?? 0) < SMALL_NATION_POP_THRESHOLD;
@@ -379,6 +386,7 @@ function renderPolicySlotsBlock(st, world) {
 
   const slotsHtml = Object.values(POLICY_SLOTS).map((slot) => {
     const current = st.policies?.[slot.id];
+    const actionIcon = renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, current), 18);
     let pcCost = slot.pcCost;
     if (slot.smallNationPcDiscount > 0 && isSmall && powerRank > 10) {
       pcCost = Math.max(0, pcCost - slot.smallNationPcDiscount);
@@ -414,7 +422,7 @@ function renderPolicySlotsBlock(st, world) {
 
     return (
       `<div class="policy-slot-row" data-slot="${escapeHtml(slot.id)}">`
-      + `<div class="policy-slot-head"><strong>${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row">${tags}</div></div>`
+      + `<div class="policy-slot-head"><strong>${actionIcon} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row">${tags}</div></div>`
       + `<select class="dq-select policy-select" data-policy-slot="${escapeHtml(slot.id)}"${slotDisabled}>${optionsHtml}</select>`
       + extraSecretBar
       + '</div>'
@@ -449,7 +457,7 @@ function renderPolicySlotsBlock(st, world) {
 
   return (
     '<section class="panel-card resident-block">'
-    + `<div class="panel-title"><span>📜 ${escapeHtml(t('game.resources_group'))}</span><button type="button" class="dq-btn dq-btn--gold" data-action="open-world-map">🌍 ${escapeHtml(t('game.world_map_btn'))} (${biDiNum(clock)})</button></div>`
+    + `<div class="panel-title"><span>${renderSpriteHtml('icons_actions', 'secret_gear', 18)} ${escapeHtml(t('game.resources_group'))}</span><button type="button" class="dq-btn dq-btn--gold" data-action="open-world-map">${renderSpriteHtml('icons_metrics', clock >= 50 ? 'doomsday' : 'prestige', 16)} ${escapeHtml(t('game.world_map_btn'))} (${biDiNum(clock)})</button></div>`
     + `<div class="policy-slots-list">${slotsHtml}</div>`
     + `<details class="tech-tracks-collapse"><summary>${escapeHtml(t('game.tech_tracks'))}</summary><div class="tech-tracks-list">${techHtml}</div></details>`
     + '</section>'
@@ -522,7 +530,7 @@ function renderFactionsBlock(st) {
     const ult = ultimatums[f.id];
     const warn = val < 30 || Boolean(ult);
     const ultBadge = ult
-      ? `<span class="pill-badge pill-badge--danger">${escapeHtml(t('faction.ultimatum_warning', { faction: t(f.labelKey), year: ult.deadlineYear }))}</span>`
+      ? `<span class="pill-badge pill-badge--danger">${renderSpriteHtml('icons_tech_status', 'ultimatum_hourglass', 14)} ${escapeHtml(t('faction.ultimatum_warning', { faction: t(f.labelKey), year: ult.deadlineYear }))}</span>`
       : '';
     const appeaseBtn = warn && Number(st.swissFund ?? 0) >= 8
       ? `<button type="button" class="dq-btn dq-btn--ghost faction-appease-btn" data-appease-faction="${escapeHtml(f.id)}">${escapeHtml(t('game.appease_swiss'))}</button>`
@@ -705,7 +713,10 @@ function renderGameScreen(vm) {
   const country = countryName(st.iso2 || st.iso3, lang);
   const year = Number(st.year ?? 2000);
   const nuclearWinter = Number(world.nuclearWinter ?? 0);
-  const eraKey = nuclearWinter >= 20 ? 'era.nuclear' : `era.${year < 2026 ? 1 : (year < 2060 ? 2 : 3)}`;
+  const eraNum = year < 2026 ? 1 : (year < 2060 ? 2 : 3);
+  const eraKey = nuclearWinter >= 20 ? 'era.nuclear' : `era.${eraNum}`;
+  const eraSpriteKey = nuclearWinter >= 20 ? 'war_flame' : `era_${eraNum}`;
+  const regimeKey = st.policies?.regimeTrack || 'parliament';
   const powerRank = Number(world.powerRankMap?.[st.iso3] ?? st.powerRank ?? 193);
   const prospRank = Number(world.prosperityRankMap?.[st.iso3] ?? st.prosperityRank ?? 193);
   const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
@@ -736,9 +747,9 @@ function renderGameScreen(vm) {
     + '<div class="topbar-group">'
     + `<div class="flag-badge"><img class="flag-icon" src="assets/flags/${escapeHtml((st.iso2 || 'un').toLowerCase())}.svg" alt="${escapeHtml(country)}" /><span>${escapeHtml(country)}</span></div>`
     + `<span class="pill-badge">${biDiNum(t('ui.year_label', { year }))}</span>`
-    + `<span class="pill-badge">${escapeHtml(t(eraKey))}</span>`
-    + `<span class="pill-badge">${escapeHtml(t(`policy.regimeTrack.${st.policies?.regimeTrack || 'parliament'}`))}</span>`
-    + `<span class="pill-badge">${biDiNum(t('game.rank_badge', { power: powerRank, prosperity: prospRank }))}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_tech_status', eraSpriteKey, 16)} ${escapeHtml(t(eraKey))}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_actions', regimeKey, 16)} ${escapeHtml(t(`policy.regimeTrack.${regimeKey}`))}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'crown', 16)} ${biDiNum(t('game.rank_badge', { power: powerRank, prosperity: prospRank }))}</span>`
     + '</div>'
     + '<div class="topbar-group">'
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-pause">${escapeHtml(t(vm.paused ? 'ui.play' : 'ui.pause'))}</button>`
@@ -746,7 +757,7 @@ function renderGameScreen(vm) {
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="step-choice">⏩ ${escapeHtml(t('ui.skip_next'))}</button>`
     + `<button type="button" class="dq-btn ${vm.autoMode ? 'dq-btn--gold' : 'dq-btn--ghost'}" data-action="toggle-auto">🤖 ${escapeHtml(t('ui.auto_rule'))}</button>`
     + buildLangSelectHtml(lang)
-    + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-fx">${escapeHtml(t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off'))}</button>`
+    + `<button id="btn-fx" type="button" class="dq-btn dq-btn--ghost" data-action="toggle-fx" aria-pressed="${fxEnabled ? 'true' : 'false'}">${escapeHtml(t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off'))}</button>`
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-motion">${escapeHtml(t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off'))}</button>`
     + '</div>'
     + '</header>'
@@ -759,7 +770,7 @@ function renderGameScreen(vm) {
     + `<div class="resource-cell"><i>${escapeHtml(t('metric.pc'))}</i><b>${renderSpriteHtml('icons_metrics', 'pc', 18)} ${biDiNum(Math.round(st.pc ?? 0))}</b></div>`
     + `<div class="resource-cell"><i>${escapeHtml(t('metric.swissFund'))}</i><b>${renderSpriteHtml('icons_metrics', 'swissFund', 18)} ${biDiNum(Math.round(st.swissFund ?? 0))}</b></div>`
     + '</div>'
-    + `<div class="pill-row"><span class="pill-badge">${escapeHtml(t('metric.debtRatio'))} ${biDiNum(`${debtRatioPct}%`)}</span>${Number(st.bankruptCount ?? 0) > 0 ? `<span class="pill-badge pill-badge--danger">${biDiNum(t('game.bankrupt_badge', { count: st.bankruptCount }))}</span>` : ''}</div>`
+    + `<div class="pill-row"><span class="pill-badge">${renderSpriteHtml('icons_metrics', 'debt', 14)} ${escapeHtml(t('metric.debtRatio'))} ${biDiNum(`${debtRatioPct}%`)}</span>${Number(st.bankruptCount ?? 0) > 0 ? `<span class="pill-badge pill-badge--danger">${biDiNum(t('game.bankrupt_badge', { count: st.bankruptCount }))}</span>` : ''}</div>`
     + `<div class="swiss-action-row"><button type="button" class="dq-btn dq-btn--ghost" data-action="spend-swiss"${Number(st.swissFund ?? 0) >= 8 ? '' : ' disabled'}>🕶️ ${escapeHtml(t('game.swiss_action'))}</button><small class="muted-text">${escapeHtml(t('game.swiss_action_desc'))}</small></div>`
     + '</section>'
     + renderPolicySlotsBlock(st, world)
@@ -775,9 +786,9 @@ function renderGameScreen(vm) {
     + '<div class="panel-card scene-panel">'
     + renderSceneBannerSVG(st, worldCtx)
     + '<div class="pill-row macro-pills">'
-    + `<span class="pill-badge">${escapeHtml(t('metric.gdp'))}: ${biDiNum(`$${formatCompactNumber(st.gdp)}`)}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'economy', 14)} ${escapeHtml(t('metric.gdp'))}: ${biDiNum(`$${formatCompactNumber(st.gdp)}`)}</span>`
     + `<span class="pill-badge">${escapeHtml(t('metric.gdpPpp'))}: ${biDiNum(`$${formatCompactNumber(st.gdpPpp)}`)}</span>`
-    + `<span class="pill-badge">${escapeHtml(t('metric.pop'))}: ${biDiNum(formatCompactNumber(st.pop))}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'pop', 14)} ${escapeHtml(t('metric.pop'))}: ${biDiNum(formatCompactNumber(st.pop))}</span>`
     + `<span class="pill-badge">${escapeHtml(t('metric.le'))}: ${biDiNum(Math.round(st.le ?? 70))}</span>`
     + '</div>'
     + '</div>'
@@ -1040,7 +1051,9 @@ export function showPeerArchiveModal(peerOrIso3, opts = {}) {
  */
 export function triggerEndTransitionFx(fxRoot, kind, reducedMotion = false) {
   if (!fxRoot || typeof document === 'undefined' || reducedMotion) return;
-  fxRoot.innerHTML = '';
+  for (const oldVeil of fxRoot.querySelectorAll?.('.end-fx-veil') || []) {
+    oldVeil.remove();
+  }
   const veil = document.createElement('div');
   veil.className = `end-fx-veil end-fx-${kind}`;
   if (kind === 'victory-confetti') {
@@ -1160,7 +1173,10 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
       };
     }
     for (const techBtn of appEl.querySelectorAll('[data-upgrade-tech]')) {
-      techBtn.onclick = () => actions.onUpgradeTech?.(techBtn.dataset.upgradeTech);
+      techBtn.onclick = () => actions.onUpgradeTech?.(
+        techBtn.dataset.upgradeTech,
+        typeof techBtn.getBoundingClientRect === 'function' ? techBtn.getBoundingClientRect() : null,
+      );
     }
     for (const appBtn of appEl.querySelectorAll('[data-appease-faction]')) {
       appBtn.onclick = () => actions.onAppeaseFaction?.(appBtn.dataset.appeaseFaction);
