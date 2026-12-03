@@ -327,28 +327,56 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
     st.scheduledChains = remaining;
   }
 
-  // 3. Era 1 exact-year actor/target priority, then Era 1 global landmark, then general pool
+  // 3. Era 1 historical scheduling (exact year first, then [minYear, maxYear] interval; actors/targets before global)
   if (!majorEvent) {
+    const classroom = Boolean(st?.classroomMode || world?.classroomMode);
     const majorCandidates = [];
     const actorTargetExact = [];
+    const actorTargetInterval = [];
     const exactEra1Global = [];
+    const intervalEra1Global = [];
+
     for (let i = 0; i < eventPool.length; i++) {
       const ev = eventPool[i];
       if (ev.presentation !== 'newspaper' && ev.type === 'log') continue;
       if (!isEventEligible(ev, st, world)) continue;
       majorCandidates.push(ev);
-      if (ev.era === 1 && ev.minYear === year && ev.maxYear === year) {
-        exactEra1Global.push(ev);
-        if ((ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3))) {
-          actorTargetExact.push(ev);
+
+      if (
+        ev.era === 1
+        && Array.isArray(ev.actors)
+        && Array.isArray(ev.targets)
+        && !(classroom && isNuclearOrCollapseEvent(ev))
+      ) {
+        const minY = Number(ev.minYear ?? 2000);
+        const maxY = Number(ev.maxYear ?? 2025);
+        if (year >= minY && year <= maxY) {
+          const isExact = minY === year && maxY === year;
+          const isDirectParty = (ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3));
+          if (isExact) {
+            exactEra1Global.push(ev);
+            if (isDirectParty) actorTargetExact.push(ev);
+          } else {
+            intervalEra1Global.push(ev);
+            if (isDirectParty) actorTargetInterval.push(ev);
+          }
         }
       }
     }
 
+    const pickByStartYear = (bucket) => {
+      const startThisYear = bucket.filter((e) => Number(e.minYear) === year);
+      return pickWeightedEvent(startThisYear.length > 0 ? startThisYear : bucket, st, world, safeRng);
+    };
+
     if (actorTargetExact.length > 0) {
       majorEvent = pickWeightedEvent(actorTargetExact, st, world, safeRng);
+    } else if (actorTargetInterval.length > 0) {
+      majorEvent = pickByStartYear(actorTargetInterval);
     } else if (exactEra1Global.length > 0) {
       majorEvent = pickWeightedEvent(exactEra1Global, st, world, safeRng);
+    } else if (intervalEra1Global.length > 0) {
+      majorEvent = pickByStartYear(intervalEra1Global);
     } else if (majorCandidates.length > 0) {
       majorEvent = pickWeightedEvent(majorCandidates, st, world, safeRng);
     }

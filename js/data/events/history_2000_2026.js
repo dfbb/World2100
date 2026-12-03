@@ -72,6 +72,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ economy: -3 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'defend_nasdaq_spillover',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 60 || Number(st.tech ?? 0) >= 60
+          ? { outcomeKey: 'outcome_buffered', effects: { economy: -2, tech: 2, stability: 1 }, factions: { capitalists: 3 } }
+          : { outcomeKey: 'outcome_bruised', effects: { economy: -5, happiness: -3, stability: -2 }, factions: { capitalists: -5 } }),
+        fallbackOption: makeFallback({ economy: -3 }),
+      },
+    ],
   },
   {
     id: 'hist_2001_aviation_lockdown',
@@ -107,6 +117,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ stability: -1, economy: -1 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'lockdown_skies_and_audit',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.stability ?? 0) >= 60 || st.policies?.diploStance === 'ally_bloc'
+          ? { outcomeKey: 'outcome_held', effects: { stability: 4, liberty: -4, prestige: 3 }, factions: { hawks: 5, globalists: -2 } }
+          : { outcomeKey: 'outcome_rattled', effects: { stability: -4, economy: -4, liberty: -5 }, factions: { hawks: 3, globalists: -5 } }),
+        fallbackOption: makeFallback({ stability: -2, liberty: -3 }),
+      },
+    ],
   },
   {
     id: 'hist_2001_mountain_intervention',
@@ -140,6 +160,24 @@ export const HISTORY_EVENTS = [
         effects: { treasury: 4, prestige: 2, stability: 2 },
         factions: { scholars: 5, hawks: -4 },
         fallbackOption: makeFallback({ stability: 1 }),
+      },
+    ],
+    actorOptions: [
+      {
+        key: 'launch_mountain_surge',
+        cost: { treasury: 10 },
+        cond: hasTreasury(20),
+        effects: { military: 4, prestige: 1, treasury: -10, stability: -2 },
+        factions: { hawks: 8, scholars: -5 },
+        inertia: [{ delayYears: 6, deltas: { treasury: -6, prestige: -4 } }],
+        fallbackOption: makeFallback({ treasury: -5, prestige: -2 }),
+      },
+      {
+        key: 'refuse_distant_intervention',
+        cond: () => true,
+        effects: { treasury: 6, stability: 3, prestige: 2 },
+        factions: { scholars: 6, hawks: -7 },
+        fallbackOption: makeFallback({ stability: 2 }),
       },
     ],
     targetOptions: [
@@ -203,6 +241,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ stability: 1 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'retool_industrial_belt',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.tech ?? 0) >= 65 && Number(st.economy ?? 0) >= 60
+          ? { outcomeKey: 'outcome_upgraded', effects: { tech: 4, economy: 3, treasury: 2 }, factions: { accel: 5, workers: -2 } }
+          : { outcomeKey: 'outcome_hollowed', effects: { economy: -4, stability: -3, happiness: -3 }, factions: { workers: -6, nationalists: 5 } }),
+        fallbackOption: makeFallback({ economy: -2, stability: -1 }),
+      },
+    ],
   },
   {
     id: 'hist_2002_euro_wallet_chaos',
@@ -251,6 +299,16 @@ export const HISTORY_EVENTS = [
         effects: { stability: 3, prestige: -4, economy: -1 },
         factions: { nationalists: 8, globalists: -8 },
         fallbackOption: makeFallback({ stability: 2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'guard_non_euro_currency',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 65 || Number(st.treasury ?? 0) >= 70
+          ? { outcomeKey: 'outcome_insulated', effects: { economy: 2, prestige: 3, treasury: 4 }, factions: { nationalists: 4, capitalists: 3 } }
+          : { outcomeKey: 'outcome_pressured', effects: { economy: -2, treasury: -3, prestige: -1 }, factions: { globalists: 4 } }),
+        fallbackOption: makeFallback({ economy: -1, stability: 1 }),
       },
     ],
   },
@@ -361,6 +419,16 @@ export const HISTORY_EVENTS = [
         effects: { treasury: 2, happiness: -3, stability: -2 },
         factions: { tradition: 4, scholars: -5 },
         fallbackOption: makeFallback({ happiness: -2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'activate_quarantine_tracing',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.stability ?? 0) >= 60 && Number(st.treasury ?? 0) >= 45
+          ? { outcomeKey: 'outcome_contained', effects: { stability: 3, happiness: -2, economy: -3, le: 0.4 }, factions: { scholars: 6 } }
+          : { outcomeKey: 'outcome_strained', effects: { stability: -5, economy: -6, happiness: -6, le: -0.6 }, factions: { workers: -4 } }),
+        fallbackOption: makeFallback({ stability: -2, economy: -4 }),
       },
     ],
   },
@@ -510,6 +578,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ economy: 1, prestige: -2 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'lobby_voluntary_pledges',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 70 || st.policies?.diploStance === 'ally_bloc'
+          ? { outcomeKey: 'outcome_exempted', effects: { economy: 3, ecology: -3, prestige: -3 }, factions: { capitalists: 6, globalists: -4 } }
+          : { outcomeKey: 'outcome_pressured', effects: { ecology: 2, economy: -2, prestige: 2 }, factions: { scholars: 4, capitalists: -3 } }),
+        fallbackOption: makeFallback({ prestige: -1 }),
+      },
+    ],
   },
   {
     id: 'hist_2006_peninsula_seismic_test',
@@ -563,6 +641,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ prestige: 4 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'raise_missile_shield',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.military ?? 0) >= 65 || st.policies?.diploStance === 'ally_bloc' || st.hasNukes
+          ? { outcomeKey: 'outcome_deterred', effects: { military: 4, stability: 2, prestige: 3, treasury: -5 }, factions: { hawks: 6 } }
+          : { outcomeKey: 'outcome_rattled', effects: { stability: -5, happiness: -4, economy: -3 }, factions: { hawks: 4, capitalists: -4 } }),
+        fallbackOption: makeFallback({ stability: -2, military: 2 }),
+      },
+    ],
   },
   {
     id: 'hist_2007_glass_slab_phone',
@@ -611,6 +699,16 @@ export const HISTORY_EVENTS = [
         effects: { stability: 2, tech: -3 },
         factions: { tradition: 6, accel: -7 },
         fallbackOption: makeFallback({ stability: 1 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'defend_keypad_flagship',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.tech ?? 0) >= 70 && Number(st.economy ?? 0) >= 65
+          ? { outcomeKey: 'outcome_pivoted', effects: { tech: 4, economy: 1, stability: 2 }, factions: { accel: 5 } }
+          : { outcomeKey: 'outcome_disrupted', effects: { economy: -5, tech: -3, treasury: -4 }, factions: { capitalists: -5, tradition: -3 } }),
+        fallbackOption: makeFallback({ economy: -2 }),
       },
     ],
   },
@@ -760,6 +858,33 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ cumulativeDebt: 6 }),
       },
     ],
+    actorOptions: [
+      {
+        key: 'enact_emergency_austerity',
+        cond: () => true,
+        effects: { treasury: 10, economy: -6, happiness: -7, stability: -5 },
+        factions: { globalists: 5, workers: -10 },
+        inertia: [{ delayYears: 4, deltas: { economy: -3, happiness: -4 } }],
+        fallbackOption: makeFallback({ economy: -5, happiness: -5 }),
+      },
+      {
+        key: 'refuse_creditor_diktat',
+        cond: () => true,
+        effects: { happiness: 3, prestige: -6, cumulativeDebt: 14, economy: -4 },
+        factions: { workers: 8, nationalists: 6, capitalists: -9 },
+        fallbackOption: makeFallback({ cumulativeDebt: 10, stability: -3 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'underwrite_bailout_desk',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.treasury ?? 0) >= 65 && Number(st.economy ?? 0) >= 65
+          ? { outcomeKey: 'outcome_anchored', effects: { treasury: -8, prestige: 5, stability: 2 }, factions: { globalists: 6, nationalists: -4 } }
+          : { outcomeKey: 'outcome_drained', effects: { treasury: -12, economy: -4, happiness: -4 }, factions: { nationalists: -6 } }),
+        fallbackOption: makeFallback({ treasury: -6, stability: -2 }),
+      },
+    ],
   },
   {
     id: 'hist_2009_genesis_pizza_coin',
@@ -845,6 +970,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ stability: 1 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'coordinate_euro_rail_reroute',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 60 && Number(st.stability ?? 0) >= 60
+          ? { outcomeKey: 'outcome_rerouted', effects: { economy: -2, ecology: 3, prestige: 2 }, factions: { scholars: 4 } }
+          : { outcomeKey: 'outcome_grounded', effects: { economy: -5, happiness: -4, treasury: -3 }, factions: { capitalists: -4 } }),
+        fallbackOption: makeFallback({ economy: -3 }),
+      },
+    ],
   },
   {
     id: 'hist_2011_square_hashtag_wave',
@@ -878,6 +1013,32 @@ export const HISTORY_EVENTS = [
         effects: { stability: 4, happiness: 3, treasury: -8 },
         factions: { workers: 6 },
         fallbackOption: makeFallback({ stability: -3, cumulativeDebt: 6 }),
+      },
+    ],
+    actorOptions: [
+      {
+        key: 'open_constitutional_dialogue',
+        cond: () => true,
+        effects: { liberty: 10, happiness: 5, stability: -4, prestige: 4 },
+        factions: { scholars: 8, workers: 6, hawks: -6 },
+        fallbackOption: makeFallback({ liberty: 5, stability: -3 }),
+      },
+      {
+        key: 'refuse_dialogue_clampdown',
+        cond: () => true,
+        effects: { stability: 3, liberty: -9, happiness: -6, prestige: -6 },
+        factions: { hawks: 7, scholars: -8 },
+        fallbackOption: makeFallback({ liberty: -6, stability: -2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'manage_street_demands',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.treasury ?? 0) >= 60 && Number(st.stability ?? 0) >= 55
+          ? { outcomeKey: 'outcome_stabilized', effects: { treasury: -10, stability: 3, liberty: 3, happiness: 2 }, factions: { workers: 5 } }
+          : { outcomeKey: 'outcome_fractured', effects: { stability: -10, economy: -7, happiness: -6 }, factions: { hawks: -5, workers: -5 } }),
+        fallbackOption: makeFallback({ stability: -6, economy: -4 }),
       },
     ],
   },
@@ -1028,6 +1189,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ treasury: 4 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'audit_port_concession',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 50 && Number(st.treasury ?? 0) >= 55
+          ? { outcomeKey: 'outcome_leveraged', effects: { economy: 5, treasury: 4, tech: 2 }, factions: { capitalists: 6, globalists: 4 } }
+          : { outcomeKey: 'outcome_indebted', effects: { economy: 3, cumulativeDebt: 14, stability: -3 }, factions: { nationalists: -5 } }),
+        fallbackOption: makeFallback({ economy: 2, cumulativeDebt: 8 }),
+      },
+    ],
   },
   {
     id: 'hist_2014_crude_oil_cliff',
@@ -1138,6 +1309,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ prestige: -5 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'demand_adaptation_fund',
+        cond: () => true,
+        dynamicEffects: (st) => (st.policies?.diploStance === 'ally_bloc' || Number(st.prestige ?? 0) >= 45
+          ? { outcomeKey: 'outcome_funded', effects: { treasury: 8, ecology: 5, prestige: 5 }, factions: { globalists: 6, scholars: 5 } }
+          : { outcomeKey: 'outcome_exposed', effects: { ecology: -4, happiness: -3, prestige: 3 }, factions: { nationalists: 4 } }),
+        fallbackOption: makeFallback({ ecology: 2, prestige: 2 }),
+      },
+    ],
   },
   {
     id: 'hist_2016_island_exit_vote',
@@ -1187,6 +1368,16 @@ export const HISTORY_EVENTS = [
         effects: { economy: 3, stability: 4, prestige: 3 },
         factions: { globalists: 8, nationalists: -9 },
         fallbackOption: makeFallback({ stability: 2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'absorb_customs_redirection',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 60 && Number(st.stability ?? 0) >= 55
+          ? { outcomeKey: 'outcome_attracted', effects: { economy: 5, treasury: 6, prestige: 3 }, factions: { capitalists: 6, globalists: 5 } }
+          : { outcomeKey: 'outcome_tangled', effects: { economy: -3, stability: -2, treasury: -3 }, factions: { workers: -3 } }),
+        fallbackOption: makeFallback({ economy: -1 }),
       },
     ],
   },
@@ -1291,6 +1482,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ economy: 2 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'diversify_export_routes',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 60 || st.policies?.diploStance === 'ally_bloc'
+          ? { outcomeKey: 'outcome_rerouted', effects: { economy: -1, tech: 3, prestige: 2 }, factions: { globalists: 5, accel: 4 } }
+          : { outcomeKey: 'outcome_squeezed', effects: { economy: -5, treasury: -4, stability: -3 }, factions: { capitalists: -5 } }),
+        fallbackOption: makeFallback({ economy: -3 }),
+      },
+    ],
   },
   {
     id: 'hist_2018_gpu_crypto_winter',
@@ -1323,6 +1524,16 @@ export const HISTORY_EVENTS = [
         effects: { treasury: 5, liberty: -2 },
         factions: { accel: -4 },
         fallbackOption: makeFallback({ treasury: 2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'reclaim_cheap_hydro_grid',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.tech ?? 0) >= 55 && Number(st.stability ?? 0) >= 55
+          ? { outcomeKey: 'outcome_reclaimed', effects: { ecology: 5, tech: 3, treasury: 4 }, factions: { scholars: 4 } }
+          : { outcomeKey: 'outcome_stranded', effects: { economy: -3, treasury: -3, ecology: 1 }, factions: { capitalists: -4 } }),
+        fallbackOption: makeFallback({ ecology: 2 }),
       },
     ],
   },
@@ -1463,6 +1674,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ treasury: 4, prestige: -3 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'buffer_supply_inventories',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 65 && Number(st.treasury ?? 0) >= 55
+          ? { outcomeKey: 'outcome_buffered', effects: { economy: -1, stability: 2, prestige: 2 }, factions: { capitalists: 3 } }
+          : { outcomeKey: 'outcome_delayed', effects: { economy: -5, happiness: -3, treasury: -4 }, factions: { workers: -4 } }),
+        fallbackOption: makeFallback({ economy: -3 }),
+      },
+    ],
   },
   {
     id: 'hist_2022_grain_gas_bottleneck',
@@ -1575,6 +1796,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ economy: 1 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'defend_fx_reserves',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.treasury ?? 0) >= 65 && Number(st.cumulativeDebt ?? 0) < 60
+          ? { outcomeKey: 'outcome_defended', effects: { stability: 3, prestige: 3, treasury: -5 }, factions: { capitalists: 4 } }
+          : { outcomeKey: 'outcome_devalued', effects: { economy: -6, happiness: -6, cumulativeDebt: 12 }, factions: { workers: -6 } }),
+        fallbackOption: makeFallback({ economy: -4, cumulativeDebt: 6 }),
+      },
+    ],
   },
   {
     id: 'hist_2023_chatbot_homework_crisis',
@@ -1623,6 +1854,16 @@ export const HISTORY_EVENTS = [
         effects: { stability: 4, liberty: 2, tech: -3 },
         factions: { scholars: 5, accel: -8 },
         fallbackOption: makeFallback({ stability: 2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'pivot_outsourcing_workforce',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.tech ?? 0) >= 65 && Number(st.economy ?? 0) >= 55
+          ? { outcomeKey: 'outcome_augmented', effects: { tech: 6, economy: 4, prestige: 3 }, factions: { accel: 7, scholars: 5 } }
+          : { outcomeKey: 'outcome_displaced', effects: { economy: -4, happiness: -4, stability: -3 }, factions: { workers: -6 } }),
+        fallbackOption: makeFallback({ tech: 2, stability: -2 }),
       },
     ],
   },
@@ -1676,6 +1917,16 @@ export const HISTORY_EVENTS = [
         fallbackOption: makeFallback({ treasury: 4 }),
       },
     ],
+    targetOptions: [
+      {
+        key: 'leverage_foundry_chokepoint',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.tech ?? 0) >= 70 && (Number(st.economy ?? 0) >= 65 || st.policies?.diploStance === 'ally_bloc')
+          ? { outcomeKey: 'outcome_essential', effects: { tech: 6, treasury: 8, prestige: 5 }, factions: { accel: 6, capitalists: 6 } }
+          : { outcomeKey: 'outcome_sidelined', effects: { tech: -3, economy: -3, prestige: -2 }, factions: { nationalists: -4 } }),
+        fallbackOption: makeFallback({ tech: 1, economy: -2 }),
+      },
+    ],
   },
   {
     id: 'hist_2025_sovereign_ai_grid_crunch',
@@ -1725,6 +1976,16 @@ export const HISTORY_EVENTS = [
         effects: { happiness: 3, ecology: 3, tech: -2 },
         factions: { workers: 5, accel: -6 },
         fallbackOption: makeFallback({ happiness: 2 }),
+      },
+    ],
+    targetOptions: [
+      {
+        key: 'auction_clean_rack_power',
+        cond: () => true,
+        dynamicEffects: (st) => (Number(st.economy ?? 0) >= 65 && Number(st.ecology ?? 0) >= 55
+          ? { outcomeKey: 'outcome_monetized', effects: { treasury: 8, tech: 4, ecology: 2 }, factions: { capitalists: 5, accel: 5 } }
+          : { outcomeKey: 'outcome_browned_out', effects: { happiness: -5, ecology: -4, economy: -2 }, factions: { workers: -5 } }),
+        fallbackOption: makeFallback({ economy: -2, happiness: -2 }),
       },
     ],
   },

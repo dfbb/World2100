@@ -129,12 +129,16 @@ describe('events library inventory & i18n decoupling', () => {
       assert.ok(typeof en.title === 'string' && en.title.trim().length > 0, `en ${ev.id} missing title`);
       assert.ok(typeof zh.text === 'string' && zh.text.trim().length > 0, `zh ${ev.id} missing text`);
       assert.ok(typeof en.text === 'string' && en.text.trim().length > 0, `en ${ev.id} missing text`);
+      if (ev.presentation === 'newspaper') {
+        const txtLen = zh.text.trim().length;
+        assert.ok(txtLen >= 80 && txtLen <= 160, `zh ${ev.id} newspaper text length ${txtLen} outside [80, 160]`);
+      }
       assert.deepEqual(extractPlaceholders(zh.text), extractPlaceholders(en.text), `${ev.id} text placeholders mismatch`);
 
       for (const perspective of ['state', 'market', 'tabloid']) {
         assert.ok(typeof zh.media?.[perspective] === 'string' && zh.media[perspective].trim().length > 0, `zh ${ev.id} missing media.${perspective}`);
         assert.ok(typeof en.media?.[perspective] === 'string' && en.media[perspective].trim().length > 0, `en ${ev.id} missing media.${perspective}`);
-        assert.ok(zh.media[perspective].length <= 22, `zh ${ev.id} media.${perspective} too long (${zh.media[perspective].length})`);
+        assert.ok(zh.media[perspective].length <= 20, `zh ${ev.id} media.${perspective} too long (${zh.media[perspective].length})`);
       }
 
       const optionBuckets = [
@@ -153,6 +157,38 @@ describe('events library inventory & i18n decoupling', () => {
         assert.ok(typeof zhOpt.outcome === 'string' && zhOpt.outcome.trim().length > 0);
         assert.ok(typeof enOpt.outcome === 'string' && enOpt.outcome.trim().length > 0);
         assert.deepEqual(extractPlaceholders(zhOpt.outcome), extractPlaceholders(enOpt.outcome), `${ev.id}.${opt.key} placeholders mismatch`);
+
+        if (opt.fallbackOption) {
+          const fbKey = typeof opt.fallbackOption === 'string'
+            ? opt.fallbackOption
+            : (opt.fallbackOption.outcomeKey || 'fallbackOutcome');
+          const zhFb = typeof opt.fallbackOption === 'string'
+            ? zh.options?.[fbKey]?.outcome
+            : (zhOpt[fbKey] || zh[fbKey]);
+          const enFb = typeof opt.fallbackOption === 'string'
+            ? en.options?.[fbKey]?.outcome
+            : (enOpt[fbKey] || en[fbKey]);
+          assert.ok(typeof zhFb === 'string' && zhFb.trim().length > 0, `zh ${ev.id}.${opt.key} missing ${fbKey}`);
+          assert.ok(typeof enFb === 'string' && enFb.trim().length > 0, `en ${ev.id}.${opt.key} missing ${fbKey}`);
+          assert.deepEqual(extractPlaceholders(zhFb), extractPlaceholders(enFb), `${ev.id}.${opt.key}.${fbKey} placeholders mismatch`);
+        }
+
+        if (typeof opt.dynamicEffects === 'function') {
+          const declaredOutcomes = new Set(opt.dynamicEffects.toString().match(/outcome_[a-z0-9_]+/g) || []);
+          const probeLow = opt.dynamicEffects({ economy: 10, military: 10, tech: 10, treasury: 5, stability: 10, ecology: 10, prestige: 10, cumulativeDebt: 150, hasNukes: false, policies: { diploStance: 'neutral' } }, {});
+          const probeHigh = opt.dynamicEffects({ economy: 90, military: 90, tech: 90, treasury: 200, stability: 90, ecology: 90, prestige: 90, cumulativeDebt: 0, hasNukes: true, policies: { diploStance: 'ally_bloc' } }, {});
+          for (const p of [probeLow, probeHigh]) {
+            if (p?.outcomeKey) declaredOutcomes.add(p.outcomeKey);
+          }
+          assert.ok(declaredOutcomes.size >= 2, `${ev.id}.${opt.key} dynamicEffects should produce >= 2 distinct outcome keys`);
+          for (const outKey of declaredOutcomes) {
+            const zhOut = zhOpt[outKey] || zh[outKey];
+            const enOut = enOpt[outKey] || en[outKey];
+            assert.ok(typeof zhOut === 'string' && zhOut.trim().length > 0, `zh ${ev.id}.${opt.key} missing ${outKey}`);
+            assert.ok(typeof enOut === 'string' && enOut.trim().length > 0, `en ${ev.id}.${opt.key} missing ${outKey}`);
+            assert.deepEqual(extractPlaceholders(zhOut), extractPlaceholders(enOut), `${ev.id}.${opt.key}.${outKey} placeholders mismatch`);
+          }
+        }
       }
 
       for (const item of [...collectStrings(zh, `zh.${ev.id}`), ...collectStrings(en, `en.${ev.id}`)]) {
@@ -202,6 +238,14 @@ describe('events library inventory & i18n decoupling', () => {
       for (const opt of ev.options) {
         assert.equal(typeof opt.cond, 'function', `${ev.id}.${opt.key} missing cond function`);
         assert.ok(opt.fallbackOption, `${ev.id}.${opt.key} missing fallbackOption`);
+      }
+      if (ev.actors.length > 0) {
+        assert.ok(Array.isArray(ev.actorOptions) && ev.actorOptions.length >= 2, `${ev.id} missing actorOptions`);
+        assert.ok(ev.actorOptions.some((o) => /refuse|decline|abstain|stay_out/i.test(o.key)), `${ev.id} actorOptions missing refuse option`);
+      }
+      if (ev.targets.length > 0) {
+        assert.ok(Array.isArray(ev.targetOptions) && ev.targetOptions.length >= 1, `${ev.id} missing targetOptions`);
+        assert.ok(ev.targetOptions.some((o) => typeof o.dynamicEffects === 'function'), `${ev.id} targetOptions missing dynamicEffects`);
       }
     }
   });
@@ -284,6 +328,8 @@ describe('event_runner scheduler and resolution rules', () => {
     const pickedStrong = pickYearlyEvents(irqStrong, worldIrq, makeRng(4));
     const resStrong = resolveEventOption(irqStrong, worldIrq, pickedStrong.majorEvent, pickedStrong.majorEvent.options[0].key);
     assert.notEqual(resWeak.outcomeKey, resStrong.outcomeKey);
+    assert.ok(EVENT_COPY_ZH[gulfEv.id].options[resWeak.optionKey][resWeak.outcomeKey]);
+    assert.ok(EVENT_COPY_EN[gulfEv.id].options[resStrong.optionKey][resStrong.outcomeKey]);
 
     // 3. Bystander (BRA in 2003) -> external shock & fallbackOption when cond fails
     const bra = createCountryState('BRA', makeRng(5));
@@ -299,6 +345,26 @@ describe('event_runner scheduler and resolution rules', () => {
     assert.ok(gatedOpt, 'Expected at least one option whose cond fails under adverse bystander state');
     const fbRes = resolveEventOption(bra, worldBra, pickedBra.majorEvent, gatedOpt.key);
     assert.equal(fbRes.usedFallback, true);
+    assert.equal(fbRes.outcomeKey, 'fallbackOutcome');
+    assert.ok(EVENT_COPY_ZH[gulfEv.id].options[fbRes.optionKey].fallbackOutcome);
+    assert.ok(EVENT_COPY_EN[gulfEv.id].options[fbRes.optionKey].fallbackOutcome);
+
+    // 4. Era 1 interval scheduling (2000-2025) includes multi-year events (2000 dotcom, 2009 debt crisis, 2020 pandemic)
+    const grc = createCountryState('GRC', makeRng(7));
+    grc.year = 2009;
+    const pickedGrc = pickYearlyEvents(grc, createWorldState('GRC', makeRng(7)), makeRng(7));
+    assert.equal(pickedGrc.majorEvent?.id, 'hist_2009_sovereign_spread_panic');
+    assert.equal(pickedGrc.majorEvent?.roleMode, 'actor');
+    assert.ok(pickedGrc.majorEvent.options.some((o) => /refuse/i.test(o.key)));
+
+    const braSweep = createCountryState('BRA', makeRng(8));
+    const worldSweep = createWorldState('BRA', makeRng(8));
+    for (let y = 2000; y <= 2025; y++) {
+      braSweep.year = y;
+      worldSweep.year = y;
+      const py = pickYearlyEvents(braSweep, worldSweep, makeRng(y));
+      assert.ok(py.majorEvent?.id?.startsWith('hist_'), `Expected Era 1 historical shock in ${y}, got ${py.majorEvent?.id}`);
+    }
   });
 
   it('forces 3 escalating warnings on seaLevelRisk nations (TUV) in 2035, 2050, 2062 with 3 survival paths', () => {

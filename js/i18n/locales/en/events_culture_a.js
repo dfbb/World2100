@@ -6,7 +6,7 @@ export const EVENTS_CULTURE_A_EN = {
     options: {
       cloud_nation: { label: 'Lease mainland land & launch a Cloud Nation', outcome: 'State registries and citizen IDs migrated safely to distributed servers.', originTitle: 'Cloud Nation Launch' },
       super_seawall: { label: 'Fund a ring of concrete Super Seawalls', outcome: 'Reinforced coral-shield dikes rose cleanly, drying out parliament parking.', originTitle: 'Super Seawall Build' },
-      floating_city: { label: 'Blueprint a futuristic Floating Sky-Island City', outcome: 'Modular buoyant megastructures entered engineering pads amid cheers.', originTitle: 'Floating City Blueprint' },
+      floating_city: { label: 'Blueprint a futuristic Floating Sky-Island City', outcome: 'Modular buoyant megastructures entered engineering pads amid cheers.', originTitle: 'Floating City Blueprint', fallbackOutcome: 'Short on immediate cash, you issued emergency sovereign IOUs to float basic seawall pontoons.' },
       wait_and_see: { label: 'Buy ten thousand rain boots and monitor tides', outcome: 'Cash stayed in drawers as high-tide lines crept half a meter closer.', originTitle: 'Sea-Level Delay' },
     },
   },
@@ -17,7 +17,7 @@ export const EVENTS_CULTURE_A_EN = {
     options: {
       cloud_nation: { label: 'Complete full Cloud Nation sovereign migration', outcome: 'Statehood achieved wave-proof immortality in global server vaults.', originTitle: 'Cloud Nation Complete' },
       super_seawall: { label: 'Raise mega-dikes and pump reclaimed land dry', outcome: 'Towering breakwaters turned back swells, keeping island neighborhoods dry.', originTitle: 'Mega-Seawall Fortress' },
-      floating_city: { label: 'Lift modular Floating City decks above surf', outcome: 'Buoyant steel districts rose effortlessly on rising tides, stunning tourists.', originTitle: 'Floating City Rising' },
+      floating_city: { label: 'Lift modular Floating City decks above surf', outcome: 'Buoyant steel districts rose effortlessly on rising tides, stunning tourists.', originTitle: 'Floating City Rising', fallbackOutcome: 'Leaning on emergency bond debt, crews welded modular floating decks just clear of high surf.' },
       wait_and_see: { label: 'Turn daily kayak commutes into a national sport', outcome: 'Rowing form reached Olympic perfection while waves lapped doorframes.', originTitle: 'Second Tide Delay' },
     },
   },
@@ -28,7 +28,7 @@ export const EVENTS_CULTURE_A_EN = {
     options: {
       cloud_nation: { label: 'Activate full Cloud Nation & treaty host leases', outcome: 'Even if palms go under, {country} endures forever as Earth’s first Cloud Republic.', originTitle: 'Cloud Republic Ark' },
       super_seawall: { label: 'Close the final Super Seawall floodgates now', outcome: 'Crews sealed the perimeter against roaring ocean walls, saving dry homes.', originTitle: 'Final Seawall Lock' },
-      floating_city: { label: 'Engage Floating City thrusters and lift off waves', outcome: 'Entire districts floated proudly clear of surging swells, rewriting fate.', originTitle: 'Final Floating City' },
+      floating_city: { label: 'Engage Floating City thrusters and lift off waves', outcome: 'Entire districts floated proudly clear of surging swells, rewriting fate.', originTitle: 'Final Floating City', fallbackOutcome: 'At maximum debt strain, final buoyant steel pontoons lifted core neighborhoods clear of the waves.' },
       wait_and_see: { label: 'Hand out snorkels and await the 2070 tide', outcome: 'Facing the approaching cutoff, silence chilled deeper than seawater.', originTitle: 'Skipped Final Rescue' },
     },
   },

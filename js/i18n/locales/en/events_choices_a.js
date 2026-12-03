@@ -305,6 +305,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Buy out the server rights discreetly (S$ 12)',
         outcome: 'The flash drive vanishes into a vault, though auditors quietly note a Swiss wire.',
+        fallbackOutcome: 'Geneva balances came up short, leaving the ink still wet as the Sunday paper printed every audio transcript.',
       },
       confess_and_reform: {
         label: 'Publish the ledger and fire two deputies',
@@ -325,6 +326,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Reimburse the marina via offshore shell (S$ 10)',
         outcome: 'Revised invoices claim it was a coastal survey barge; only wharfhands smirk.',
+        fallbackOutcome: 'With Swiss funds locked tight, the cabinet had to weather Monday’s parliamentary grillings empty-handed.',
       },
       confess_and_reform: {
         label: 'Auction the yacht and apologize on live TV',
@@ -345,6 +347,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Pay off the audit firm to reclassify (S$ 14)',
         outcome: 'Rebranded as "precision ballistic fasteners," the file seals shut—for now.',
+        fallbackOutcome: 'Unable to cover the consulting hush fee, the $4,000 stapler meme trended coast to coast by noon.',
       },
       confess_and_reform: {
         label: 'Cancel contract and install open e-bidding',
@@ -365,6 +368,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Buy back every watch privately (S$ 9)',
         outcome: 'Records vanish from customs logs, leaving only an awkward bump in secret accounts.',
+        fallbackOutcome: 'Short on offshore cash, customs inspectors calmly entered all fourteen luxury watches into public evidence.',
       },
       confess_and_reform: {
         label: 'Strip diplomatic immunity from the envoy',
@@ -385,6 +389,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Settle with hotel staff & witnesses (S$ 12)',
         outcome: 'Non-disclosure checks clear overnight, though rumors rattle coalition hallways.',
+        fallbackOutcome: 'Offshore payment bounced cleanly, prompting honest hotel waiters to hand the cash box directly to patrol police.',
       },
       confess_and_reform: {
         label: 'Hand briefcase to anti-graft prosecutors',
@@ -405,6 +410,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Doctor customs manifests discreetly (S$ 15)',
         outcome: 'Invoices turn into cheese-aging vaults on paper, though Geneva inspectors raise an eyebrow.',
+        fallbackOutcome: 'Geneva balances fell short, allowing shipping manifests to land intact on international inspector desks.',
       },
       confess_and_reform: {
         label: 'Invite international monitors for a tour',
@@ -425,6 +431,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Outbid every newspaper quietly (S$ 11)',
         outcome: 'The negatives burn in an incinerator; your Geneva balance shrinks fast.',
+        fallbackOutcome: 'Outbid at the eleventh hour by tabloids, front pages printed crisp ski-chalet portraits across town.',
       },
       confess_and_reform: {
         label: 'Refuse to pay and accept cabinet resignations',
@@ -445,6 +452,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Hire fast crews secretly before audits (S$ 16)',
         outcome: 'Gravel appears within forty-eight hours, masking the embezzlement behind mud.',
+        fallbackOutcome: 'Too broke to pave an overnight cover-up, drone photos of lonely pasture cones went gloriously viral.',
       },
       confess_and_reform: {
         label: 'Seize contractor assets and prosecute',
@@ -465,6 +473,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Reimburse back taxes via trusts (S$ 10)',
         outcome: 'Treasury gets paid without names appearing on public bills, though gossip boils.',
+        fallbackOutcome: 'With offshore trusts too shallow to settle back taxes, tax clerks posted the public mansion lists online.',
       },
       confess_and_reform: {
         label: 'Publish full asset declarations nationwide',
@@ -485,6 +494,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Cover his margin via Cayman conduit (S$ 14)',
         outcome: 'He boards a one-way flight, while central bank chiefs feel cold sweat.',
+        fallbackOutcome: 'Swiss funds ran short of his extortion demand, releasing insider recordings straight to evening anchors.',
       },
       confess_and_reform: {
         label: 'Release the tapes first and arrest him',
@@ -505,6 +515,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Clear the catering lien off-book (S$ 8)',
         outcome: 'Wholesalers cash the wire and suddenly remember zero coordinates.',
+        fallbackOutcome: 'Unable to clear the off-book lien, dock invoices hit courthouse bulletin boards by breakfast.',
       },
       confess_and_reform: {
         label: 'Declassify the retreat and end perks',
@@ -525,6 +536,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Pay off security and erase CCTV (S$ 11)',
         outcome: 'Cameras go conveniently blank, yet phone videos circle every living room.',
+        fallbackOutcome: 'Firefighters politely refused hush checks, delivering soaked shredder confetti directly to treasury auditors.',
       },
       confess_and_reform: {
         label: 'Impound the vans and digitize every box',
@@ -545,6 +557,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Return cash silently & transfer cleaner (S$ 12)',
         outcome: 'The committee calls it "mislaid committee stipends," fooling precisely nobody.',
+        fallbackOutcome: 'Short on discreet cash, ethics clerks unsealed all fourteen numbered envelopes live before parliament.',
       },
       confess_and_reform: {
         label: 'Freeze vote and display every envelope',
@@ -565,6 +578,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Pay handlers bonuses for silence (S$ 15)',
         outcome: 'Baggage crews go on lavish holidays, though foreign press sniffs the trail.',
+        fallbackOutcome: 'Too short on Swiss cash for handler bonuses, airport customs logged every shiny bullion bar publicly.',
       },
       confess_and_reform: {
         label: 'Impound gold into public treasury',
@@ -585,6 +599,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Hire cyber-PR to muddy the wallet trail (S$ 13)',
         outcome: 'Half the internet falls for bots, leaving you poorer and deeper in secret debt.',
+        fallbackOutcome: 'Bot budgets ran dry before scrub scripts finished, leaving crystal-clear wallet maps pinned on forums.',
       },
       confess_and_reform: {
         label: 'Seize the supercars and auction them live',
@@ -605,6 +620,7 @@ export const EVENTS_CHOICES_A_EN = {
       hush_with_swiss_fund: {
         label: 'Wire the double retainer right away (S$ 18)',
         outcome: 'The cloud link goes dark until next year, draining Geneva dry.',
+        fallbackOutcome: 'Failing to meet his doubled retainer, the spin fixer snapped his briefcase shut and scheduled a tell-all interview.',
       },
       confess_and_reform: {
         label: 'Call his bluff and publish old memos first',
