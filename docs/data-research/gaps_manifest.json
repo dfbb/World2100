@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-03T15:57:57.791Z",
+  "generatedAt": "2026-12-03T16:05:38.286Z",
   "totalCountries": 193,
   "totalInManifest": 193,
   "totalMissingDossier": 193,
-  "totalEstimated": 33,
+  "totalEstimated": 42,
   "regionCounts": {
     "asia": 32,
     "europe": 45,
@@ -139,7 +139,7 @@
           "landlocked"
         ],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 3113,
         "pop2000": 596863,
         "missingDossier": [
@@ -393,7 +393,7 @@
           "microstate"
         ],
         "seaLevelRisk": true,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 8526,
         "pop2000": 282019,
         "missingDossier": [
@@ -1838,7 +1838,7 @@
           "microstate"
         ],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 1741,
         "pop2000": 536080,
         "missingDossier": [
@@ -2390,7 +2390,7 @@
         "initRegime": "strongman",
         "resourceTag": [],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 467,
         "pop2000": 8838713,
         "missingDossier": [
@@ -2434,7 +2434,7 @@
           "microstate"
         ],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 1830,
         "pop2000": 144018,
         "missingDossier": [
@@ -2775,7 +2775,7 @@
           "microstate"
         ],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 16591,
         "pop2000": 262063,
         "missingDossier": [
@@ -3248,7 +3248,7 @@
         "initRegime": "parliament",
         "resourceTag": [],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 7535,
         "pop2000": 476643,
         "missingDossier": [
@@ -3944,7 +3944,7 @@
           "microstate"
         ],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 1503,
         "pop2000": 440469,
         "missingDossier": [
@@ -4010,7 +4010,7 @@
           "microstate"
         ],
         "seaLevelRisk": false,
-        "isEstimated": false,
+        "isEstimated": true,
         "gdpPpp2000": 2512,
         "pop2000": 186281,
         "missingDossier": [

@@ -835,7 +835,14 @@ async function main() {
 
     // Military % GDP (use nearest in [1995..2005], fallback tier3)
     const milNear = nearestYearValue(wbData.milPct.get(iso3), 2000, 8);
-    const milPct2000 = milNear ? milNear.value : (medianFn.milPct(m) ?? 1.6);
+    let milPct2000;
+    if (milNear) {
+      milPct2000 = milNear.value;
+    } else {
+      milPct2000 = medianFn.milPct(m) ?? 1.6;
+      estReasons.push('milPct:tier3_median');
+      tierStats.tier3Median++;
+    }
 
     // R&D % GDP (nearest in [1995..2008], else Spec 8.1 GDP+education conversion)
     const rdNear = nearestYearValue(wbData.rdPct.get(iso3), 2000, 8);

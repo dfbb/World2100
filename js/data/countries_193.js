@@ -975,7 +975,7 @@ export const COUNTRIES_193 = [
       "microstate"
     ],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 262063,
       "gdp": 4347887233,
@@ -1057,7 +1057,7 @@ export const COUNTRIES_193 = [
       "landlocked"
     ],
     "initRegime": "monarchy",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 596863,
       "gdp": 1858034519,
@@ -1536,7 +1536,7 @@ export const COUNTRIES_193 = [
       "microstate"
     ],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 536080,
       "gdp": 933315280,
@@ -4390,7 +4390,7 @@ export const COUNTRIES_193 = [
       "microstate"
     ],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 282019,
       "gdp": 2404493994,
@@ -6063,7 +6063,7 @@ export const COUNTRIES_193 = [
       "microstate"
     ],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 440469,
       "gdp": 662024907,
@@ -6218,7 +6218,7 @@ export const COUNTRIES_193 = [
     "seaLevelRisk": false,
     "resourceTag": [],
     "initRegime": "strongman",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 8838713,
       "gdp": 4127678971,
@@ -6340,7 +6340,7 @@ export const COUNTRIES_193 = [
       "microstate"
     ],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 144018,
       "gdp": 263552940,
@@ -6378,7 +6378,7 @@ export const COUNTRIES_193 = [
     "seaLevelRisk": false,
     "resourceTag": [],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 476643,
       "gdp": 3591505005,
@@ -7454,7 +7454,7 @@ export const COUNTRIES_193 = [
       "microstate"
     ],
     "initRegime": "parliament",
-    "isEstimated": false,
+    "isEstimated": true,
     "init2000": {
       "pop": 186281,
       "gdp": 467937872,

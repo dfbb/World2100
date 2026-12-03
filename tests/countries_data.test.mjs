@@ -153,15 +153,31 @@ describe('countries_data', () => {
     assert.equal(fs.existsSync(GAPS_MANIFEST_PATH), true, 'gaps_manifest.json missing');
     const manifest = JSON.parse(fs.readFileSync(GAPS_MANIFEST_PATH, 'utf8'));
     assert.ok(manifest.regions && typeof manifest.regions === 'object');
+    const regionKeys = ['asia', 'europe', 'africa', 'americas', 'mena', 'oceania'];
+    assert.deepEqual(Object.keys(manifest.regions).sort(), [...regionKeys].sort());
+
     const seen = new Set();
-    for (const region of ['asia', 'europe', 'africa', 'americas', 'mena', 'oceania']) {
+    for (const region of regionKeys) {
       const list = manifest.regions[region];
-      assert.ok(Array.isArray(list) && list.length > 0, `region ${region} empty`);
+      assert.ok(Array.isArray(list), `region ${region} must be array`);
       for (const item of list) {
+        const country = COUNTRIES_BY_ISO3[item.iso3];
+        assert.ok(country, `non-UN entity in manifest: ${item.iso3}`);
+        assert.equal(country.region, region, `${item.iso3} region mismatch in manifest: ${region} !== ${country.region}`);
         assert.equal(seen.has(item.iso3), false, `duplicate in manifest: ${item.iso3}`);
         seen.add(item.iso3);
       }
     }
-    assert.equal(seen.size, 193);
+
+    assert.equal(manifest.totalInManifest, seen.size);
+    for (const c of COUNTRIES_193) {
+      const missingDossier = !Array.isArray(c.dossier?.quirkTags) || c.dossier.quirkTags.length < 2
+        || !Array.isArray(c.dossier?.customs) || c.dossier.customs.length < 1
+        || !Array.isArray(c.dossier?.historicalHooks2000_2026) || c.dossier.historicalHooks2000_2026.length === 0
+        || !c.dossier?.politicalArchetype;
+      if (c.isEstimated || missingDossier) {
+        assert.equal(seen.has(c.iso3), true, `${c.iso3} (estimated or missing dossier) missing from gaps_manifest.json`);
+      }
+    }
   });
 });
