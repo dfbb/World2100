@@ -251,20 +251,22 @@ export function chooseAutoOption(st, world = {}, ev, strategy = 'balanced', rng 
 
 function tryUpgradeTechTracks(st, year, strategy, rng) {
   if (year < 2026 || Number(st?.treasury ?? 0) < 42) return;
-  if (strategy === 'random' && !rng.chance(0.25)) return;
+  if (strategy === 'random' && !rng.chance(0.04)) return;
 
   const order = strategy === 'random'
     ? [...TECH_TRACK_IDS].sort(() => rng.float(-1, 1))
     : (TECH_PRIORITY_BY_STRATEGY[strategy] || TECH_PRIORITY_BY_STRATEGY.balanced);
 
-  const reserve = strategy === 'tech' || strategy === 'targeted' ? 18 : 28;
+  const reserve = strategy === 'tech' || strategy === 'targeted' ? 18 : (strategy === 'military' ? 12 : 28);
+  const maxUpgrades = strategy === 'random' ? 1 : 2;
   let upgrades = 0;
-  for (let i = 0; i < order.length && upgrades < 2; i++) {
+  for (let i = 0; i < order.length && upgrades < maxUpgrades; i++) {
     const trackId = order[i];
     if (!isTechTrackUnlocked(trackId, year)) continue;
     const lvl = Number(st.techLevels?.[trackId] ?? 0);
     const track = TECH_TRACKS[trackId];
     if (!track || lvl >= track.maxLevel) continue;
+    if (strategy === 'random' && lvl >= 2 && !rng.chance(0.2)) continue;
     const reqTech = track.minTechByLevel[lvl];
     const cost = track.treasuryCostByLevel[lvl];
     if (Number(st.tech ?? 0) >= reqTech && Number(st.treasury ?? 0) >= cost + reserve) {
@@ -276,7 +278,7 @@ function tryUpgradeTechTracks(st, year, strategy, rng) {
 
 function pickDesiredBudgetFocus(st, strategy, rng) {
   if (strategy === 'random') {
-    if (!rng.chance(0.18)) return null;
+    if (!rng.chance(0.14)) return null;
     return rng.pick(Object.keys(POLICY_SLOTS.budgetFocus.options));
   }
   if (Number(st.cumulativeDebt ?? 0) > 130) {
@@ -287,6 +289,8 @@ function pickDesiredBudgetFocus(st, strategy, rng) {
     case 'tech':
       return Number(st.treasury ?? 0) >= 24 ? 'tech_gamble' : 'balanced';
     case 'military':
+      if (Number(st.economy ?? 50) < 55) return 'industry';
+      return Number(st.treasury ?? 0) >= 48 ? 'military' : 'balanced';
     case 'expansion':
       return Number(st.economy ?? 50) >= 42 && Number(st.treasury ?? 0) >= 24 ? 'military' : 'industry';
     case 'tax_haven':
@@ -306,7 +310,7 @@ function pickDesiredBudgetFocus(st, strategy, rng) {
 
 function pickDesiredDiploStance(st, strategy, rng) {
   if (strategy === 'random') {
-    if (!rng.chance(0.12)) return null;
+    if (!rng.chance(0.07)) return null;
     return rng.pick(Object.keys(POLICY_SLOTS.diploStance.options));
   }
   switch (strategy) {
@@ -315,7 +319,7 @@ function pickDesiredDiploStance(st, strategy, rng) {
     case 'expansion':
       return 'expansion';
     case 'military':
-      return 'wolf_diplomacy';
+      return Number(st.military ?? 50) >= 75 && Number(st.treasury ?? 0) >= 55 ? 'expansion' : 'wolf_diplomacy';
     case 'tech':
     case 'targeted':
       return st.hasNukes ? 'neutral' : 'ally_bloc';
@@ -325,18 +329,29 @@ function pickDesiredDiploStance(st, strategy, rng) {
   }
 }
 
-function pickDesiredSecretProject(st, year, strategy) {
+function pickDesiredSecretProject(st, year, strategy, rng) {
   if (year < 2020 || st.policies?.secretProject !== 'none') return null;
   const levels = st.techLevels || {};
   const wonders = st.wonders instanceof Set ? st.wonders : new Set(st.wonders || []);
   const regime = st.policies?.regimeTrack;
   const diplo = st.policies?.diploStance;
 
+  if (strategy === 'random') {
+    if (!rng || !rng.chance(0.05)) return null;
+    const candidates = [];
+    if (!st.hasNukes && Number(st.treasury ?? 0) >= 35) candidates.push('nuke');
+    if (year >= 2026 && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) candidates.push('space_elevator');
+    if (year >= 2026 && (levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) candidates.push('ai_overlord');
+    if (year >= 2026 && (levels.biotech ?? 0) >= 2 && !wonders.has('immortality') && regime !== 'oligarchy') candidates.push('immortality');
+    if (year >= 2060 && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) candidates.push('star_ark');
+    return candidates.length > 0 ? rng.pick(candidates) : null;
+  }
+
   if (year >= 2060 && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) {
     return 'star_ark';
   }
   if (year >= 2026 && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) {
-    if (strategy === 'tech' || strategy === 'balanced' || strategy === 'targeted') {
+    if (strategy === 'tech' || strategy === 'balanced' || strategy === 'targeted' || strategy === 'military') {
       return 'space_elevator';
     }
   }
@@ -378,29 +393,42 @@ export function autoMaintainPolicies(st, world = {}, strategy = 'balanced', rng 
     switchPolicy(st, 'diploStance', desiredDiplo);
   }
 
-  // Optional regime transition only when stable & high PC
-  if (strategy === 'tech' && year >= 2020 && st.policies?.regimeTrack !== 'technocracy' && Number(st.pc ?? 0) >= 7 && Number(st.stability ?? 0) >= 62) {
+  // Optional regime transition only when stable & high PC (or exploratory in random mode)
+  if (strategy === 'random' && year >= 2010 && Number(st.pc ?? 0) >= 6 && safeRng.chance(0.025)) {
+    const regimes = Object.keys(POLICY_SLOTS.regimeTrack.options);
+    const pickRegime = safeRng.pick(regimes);
+    if (pickRegime && st.policies?.regimeTrack !== pickRegime) {
+      switchPolicy(st, 'regimeTrack', pickRegime);
+    }
+  } else if (strategy === 'tech' && year >= 2020 && st.policies?.regimeTrack !== 'technocracy' && Number(st.pc ?? 0) >= 7 && Number(st.stability ?? 0) >= 62) {
     switchPolicy(st, 'regimeTrack', 'technocracy');
   } else if (strategy === 'tax_haven' && year >= 2015 && st.policies?.regimeTrack === 'commune' && Number(st.pc ?? 0) >= 6) {
     switchPolicy(st, 'regimeTrack', 'parliament');
   }
 
-  const desiredProject = pickDesiredSecretProject(st, year, strategy);
+  const desiredProject = pickDesiredSecretProject(st, year, strategy, safeRng);
   if (desiredProject) {
     switchPolicy(st, 'secretProject', desiredProject);
   }
 
   // 3. Covert ultimatum relief using swissFund when crisis threatens collapse
-  if (strategy !== 'random' && st.activeUltimatums && Object.keys(st.activeUltimatums).length > 0) {
+  if (st.activeUltimatums && Object.keys(st.activeUltimatums).length > 0) {
+    const shouldSpend = strategy !== 'random' || safeRng.chance(0.28);
     const ledgerLen = Array.isArray(st.secretLedger) ? st.secretLedger.length : 0;
-    if (Number(st.swissFund ?? 0) >= 8 && ledgerLen < 4) {
+    const maxLedger = strategy === 'random' ? 8 : 4;
+    if (shouldSpend && Number(st.swissFund ?? 0) >= 6 && ledgerLen < maxLedger) {
       const threatened = Object.keys(st.activeUltimatums).find((fid) => Number(st.factions?.[fid] ?? 50) < 28);
       if (threatened) {
-        const spent = spendSwissFund(st, 6, `agent.appease_${threatened}`);
+        const spent = spendSwissFund(st, 5, `agent.appease_${threatened}`);
         if (spent.ok) {
           applyEffects(st, {}, { [threatened]: 12 });
         }
       }
+    }
+  } else if (strategy === 'random' && Number(st.swissFund ?? 0) >= 12 && safeRng.chance(0.05)) {
+    const spent = spendSwissFund(st, 4, 'agent.covert_lobby');
+    if (spent.ok) {
+      applyEffects(st, { stability: 1 });
     }
   }
 }

@@ -896,10 +896,10 @@ export function stepCountryYear(st, worldCtx = {}) {
   // 3. Orthogonal liberty < 25 redline (cannot be offset by high happiness)
   if (st.liberty < LIBERTY_REDLINE) {
     st.lowLibertyStreak = (st.lowLibertyStreak ?? 0) + 1;
-    applyEffects(st, { stability: -1.2, prestige: -0.5 });
+    applyEffects(st, { stability: -0.5, prestige: -0.4 });
     if (st.lowLibertyStreak >= 2) {
       st.flags.add('underground_revolt_active');
-      applyEffects(st, { stability: -0.8 });
+      applyEffects(st, { stability: -0.4 });
     }
   } else {
     st.lowLibertyStreak = 0;

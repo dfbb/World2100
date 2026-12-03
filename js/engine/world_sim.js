@@ -464,7 +464,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
   return world;
 }
 
-export function applyPendingPeerSync(st, n) {
+export function applyPendingPeerSync(st, n, frontierPerCapita = 0) {
   if (!st || !n) return false;
   if (!(st.flags instanceof Set)) {
     st.flags = new Set(Array.isArray(st.flags) ? st.flags : []);
@@ -492,6 +492,10 @@ export function applyPendingPeerSync(st, n) {
     if (Number.isFinite(entry.gdpDelta) && entry.gdpDelta !== 0) {
       st.gdp = Math.max(1, Math.round(Number(st.gdp ?? 1) + entry.gdpDelta));
     }
+    if (Number.isFinite(frontierPerCapita) && frontierPerCapita > 0) {
+      const maxGdp = Math.floor(Math.max(100, Number(st.pop ?? 100)) * frontierPerCapita * 1.6);
+      st.gdp = Math.min(st.gdp, maxGdp);
+    }
     st.gdpPpp = Math.round(Number(st.gdp ?? 1) / Math.max(1, Number(st.pop ?? 1)));
     if (Number.isFinite(entry.stabilityDelta) && entry.stabilityDelta !== 0) {
       st.stability = clamp(Number(st.stability ?? 50) + entry.stabilityDelta, 0, 100);
@@ -514,7 +518,7 @@ export function applyPendingPeerSync(st, n) {
 }
 
 function recordPeerWarOutcome(n, evalYear, deltas) {
-  if (!n || !n.isPeer) return;
+  if (!n || (!n.isPeer && !n.isPlayer)) return;
   if (!Array.isArray(n.pendingPeerSync)) n.pendingPeerSync = [];
   n.pendingPeerSync.push({
     year: evalYear,
@@ -685,7 +689,7 @@ function stepAiNationMetricsAndMacro(n, evalYear, era, frontierPerCapita, nuclea
 
   const techGain = Math.max(
     0,
-    (era >= 2 ? 0.85 : 0.45) + (n.econ / 100) * 0.65 + (isTechnocracy ? 0.55 : 0) + rng.float(-0.1, 0.4),
+    (era >= 2 ? 0.68 : 0.42) + (n.econ / 100) * 0.55 + (isTechnocracy ? 0.5 : 0) + rng.float(-0.1, 0.35),
   );
   n.tech = clamp(n.tech + techGain, 5, techCap);
 
@@ -806,8 +810,11 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
     const defAllyBonus = def.diplo === 'ally_bloc' ? 8 : 0;
     const defPower = def.mil * 0.6 + Math.log10(Math.max(1, def.gdp)) * 4 + def.stab * 0.2 + defAllyBonus + rng.float(-10, 10);
 
-    // Rare nuclear strike in desperate great-power war
-    if ((att.hasNukes || def.hasNukes) && duration >= 2 && rng.chance(0.015)) {
+    // Rare nuclear strike in desperate or escalatory war
+    const hasBothNukes = att.hasNukes && def.hasNukes;
+    const isAggressiveWar = att.diplo === 'expansion' || att.diplo === 'wolf_diplomacy' || def.diplo === 'expansion' || def.diplo === 'wolf_diplomacy';
+    const nukeEscProb = (hasBothNukes || world.doomsdayClock >= 30) ? 0.04 : (isAggressiveWar ? 0.025 : 0.008);
+    if ((att.hasNukes || def.hasNukes) && duration >= 2 && rng.chance(nukeEscProb)) {
       war.nuclear = true;
       world.nuclearWinter = clamp(world.nuclearWinter + rng.float(14, 26), 0, 100);
       const nukedSide = attPower >= defPower ? def : att;
@@ -823,7 +830,7 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       if (peerByIso3.has(nukedSide.iso3)) {
         markPeerDeadFromWorld(peerByIso3.get(nukedSide.iso3), evalYear, 'nuked', null);
       }
-      if (victorSide.isPeer) {
+      if (victorSide.isPeer || victorSide.isPlayer) {
         victorSide.stab = clamp(victorSide.stab - 5, 0, 100);
         victorSide.stability = victorSide.stab;
         recordPeerWarOutcome(victorSide, evalYear, {
@@ -835,32 +842,40 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       continue;
     }
 
-    const shouldConclude = duration >= 3 || Math.abs(attPower - defPower) > 14 || rng.chance(0.45);
+    const shouldConclude = duration >= 3 || (!att.hasNukes && !def.hasNukes && Math.abs(attPower - defPower) > 14) || (duration >= 2 && Math.abs(attPower - defPower) > 14) || rng.chance(0.4);
     if (!shouldConclude) continue;
 
     const victor = attPower >= defPower ? att : def;
     const loser = victor === att ? def : att;
     const decisiveGap = Math.abs(attPower - defPower);
 
+    const annexChance = loser.isPlayer
+      ? 0.34
+      : (victor.isPlayer ? 0.34 : (victor.diplo === 'expansion' ? 0.55 : 0.25));
     const canAnnex =
-      !loser.isPlayer
-      && !loser.hasNukes
-      && (victor.diplo === 'expansion' || decisiveGap > 18)
-      && rng.chance(victor.diplo === 'expansion' ? 0.55 : 0.25);
+      !loser.hasNukes
+      && (victor.diplo === 'expansion' || decisiveGap > (loser.isPlayer ? 12 : 18))
+      && rng.chance(annexChance);
 
     if (canAnnex) {
       // Absorb a portion of loser's BaseMass (pop and gdp) into victor
-      const popGain = Math.round(loser.pop * 0.35);
-      const gdpGain = Math.round(loser.gdp * 0.45);
-      victor.pop = Math.max(100, victor.pop + popGain);
-      victor.gdp = Math.max(1, victor.gdp + gdpGain);
+      const popShare = victor.isPlayer ? 0.25 : 0.35;
+      const gdpShare = victor.isPlayer ? 0.32 : 0.45;
+      const popGain = Math.round(loser.pop * popShare);
+      const rawGdpGain = Math.round(loser.gdp * gdpShare);
+      const nextPop = Math.max(100, victor.pop + popGain);
+      const maxVictorGdp = Math.floor(nextPop * (world.frontierPerCapita || 80_000) * 1.6);
+      const cappedGdp = Math.max(1, Math.min(maxVictorGdp, victor.gdp + rawGdpGain));
+      const actualGdpGain = cappedGdp - victor.gdp;
+      victor.pop = nextPop;
+      victor.gdp = cappedGdp;
       victor.gdpPpp = Math.round(victor.gdp / Math.max(1, victor.pop));
       victor.prestige = clamp(victor.prestige - 4, 0, 100);
       victor.stab = clamp(victor.stab - 5, 0, 100);
       victor.stability = victor.stab;
       recordPeerWarOutcome(victor, evalYear, {
         popDelta: popGain,
-        gdpDelta: gdpGain,
+        gdpDelta: actualGdpGain,
         prestigeDelta: -4,
         stabilityDelta: -5,
         warsFoughtDelta: 1,
@@ -878,16 +893,19 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
     } else {
       // Reparations / stalemate settlement
       const transfer = Math.round(loser.gdp * 0.03);
-      const repGain = Math.round(transfer * 0.7);
+      const rawRepGain = Math.round(transfer * 0.7);
+      const maxVictorGdp = Math.floor(Math.max(100, victor.pop) * (world.frontierPerCapita || 80_000) * 1.6);
+      const cappedVictorGdp = Math.max(1, Math.min(maxVictorGdp, victor.gdp + rawRepGain));
+      const actualRepGain = cappedVictorGdp - victor.gdp;
       loser.gdp = Math.max(1, loser.gdp - transfer);
-      victor.gdp = Math.max(1, victor.gdp + repGain);
+      victor.gdp = cappedVictorGdp;
       loser.gdpPpp = Math.round(loser.gdp / Math.max(1, loser.pop));
       victor.gdpPpp = Math.round(victor.gdp / Math.max(1, victor.pop));
       loser.stab = clamp(loser.stab - 6, 0, 100);
       loser.stability = loser.stab;
       victor.prestige = clamp(victor.prestige + 4, 0, 100);
       recordPeerWarOutcome(victor, evalYear, {
-        gdpDelta: repGain,
+        gdpDelta: actualRepGain,
         prestigeDelta: 4,
         warsFoughtDelta: 1,
       });
@@ -915,14 +933,20 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
     if (world.globalWars[i].status === 'ongoing') ongoingCount += 1;
   }
 
-  if (ongoingCount < 5) {
-    for (let i = 0; i < nationList.length && ongoingCount < 5; i++) {
-      const att = nationList[i];
-      if (!isActiveNation(att) || att.isPlayer || att.isPeer) continue;
+  if (ongoingCount < 8) {
+    const startIdx = rng.int(0, nationList.length);
+    for (let k = 0; k < nationList.length && ongoingCount < 8; k++) {
+      const att = nationList[(startIdx + k) % nationList.length];
+      if (!isActiveNation(att) || att.isPeer) continue;
       if (att.atWarWith || evalYear < att.warCooldownUntil || att.mil < 35) continue;
 
-      const aggrProb = att.diplo === 'expansion' ? 0.06 : (att.diplo === 'wolf_diplomacy' ? 0.025 : 0.005);
-      if (!rng.chance(aggrProb)) continue;
+      let aggrProb = att.diplo === 'expansion' ? 0.06 : (att.diplo === 'wolf_diplomacy' ? 0.025 : 0.006);
+      if (att.isPlayer) {
+        if (att.diplo === 'expansion') aggrProb = 0.042;
+        else if (att.diplo === 'wolf_diplomacy') aggrProb = 0.014;
+        else aggrProb = 0;
+      }
+      if (aggrProb <= 0 || !rng.chance(aggrProb)) continue;
 
       const projectionRange = 0.14 + (att.mil / 100) * 0.25 + (att.hasNukes ? 0.15 : 0);
       let bestTarget = null;
@@ -930,14 +954,17 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
 
       for (let j = 0; j < nationList.length; j++) {
         const def = nationList[j];
-        if (!isActiveNation(def) || def.iso3 === att.iso3 || def.isPlayer || def.atWarWith) continue;
+        if (!isActiveNation(def) || def.iso3 === att.iso3 || def.atWarWith) continue;
+        if (def.isPlayer && def.diplo === 'isolation') continue;
         if (def.bloc === att.bloc && def.bloc !== 'non_aligned') continue;
         const dist = Math.hypot(att.mapXY[0] - def.mapXY[0], att.mapXY[1] - def.mapXY[1]);
         if (dist > projectionRange && def.continent !== att.continent) continue;
 
-        let targetScore = (1 - dist) * 30 + (att.mil - def.mil) * 0.4;
+        let targetScore = (1 - dist) * 28 + (att.mil - def.mil) * 0.35 + rng.float(0, 18);
         if (def.continent === att.continent) targetScore += 10;
         if (def.hasNukes && !att.hasNukes) targetScore -= 45;
+        if (def.isPlayer && def.diplo === 'ally_bloc') targetScore -= 18;
+        if (def.isPlayer && def.hasNukes && def.diplo !== 'expansion' && def.diplo !== 'wolf_diplomacy') targetScore -= 14;
         if (targetScore > bestScore) {
           bestScore = targetScore;
           bestTarget = def;
@@ -1086,7 +1113,7 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     for (const [iso3, peer] of peerByIso3.entries()) {
       const wn = world.nations[iso3];
       if (!wn || !peer?.state || peer.dead || peer.state.dead) continue;
-      const synced = applyPendingPeerSync(peer.state, wn);
+      const synced = applyPendingPeerSync(peer.state, wn, world.frontierPerCapita);
       if (synced && Number(peer.state.year) === evalYear) {
         const updatedSnap = serializeCountryState(peer.state);
         peer._lastAliveYear = evalYear;
