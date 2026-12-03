@@ -692,4 +692,35 @@ describe('scripts/pack_atlas.mjs', () => {
     assert.equal(cleaned[(64 * W + 90) * 4], 190, 'Violet glow R must stay intact');
     assert.equal(cleaned[(64 * W + 90) * 4 + 2], 245, 'Violet glow B must stay intact');
   });
+
+  it('removeChromaKeyBfs despills 50% dark-ink + 50% #FF00FF transition outline pixels with zero neutral-magenta survivors', () => {
+    const W = 64;
+    const H = 64;
+    const raw = Buffer.alloc(W * H * 4);
+    fillRect(raw, W, H, 0, 0, W, H, [255, 0, 255, 255]);
+
+    // Outer 2px transition halo [145, 12, 148] (50% black + 50% #FF00FF), dark ink outline, and gold fill
+    fillRect(raw, W, H, 16, 16, 32, 32, [145, 12, 148, 255]);
+    fillRect(raw, W, H, 18, 18, 28, 28, [22, 16, 14, 255]);
+    fillRect(raw, W, H, 21, 21, 22, 22, [235, 190, 50, 255]);
+
+    const cleaned = removeChromaKeyBfs(raw, W, H, { bgTolerance: 55 });
+
+    let neutralMagentaCount = 0;
+    for (let i = 0; i < W * H; i += 1) {
+      const o = i * 4;
+      const r = cleaned[o];
+      const g = cleaned[o + 1];
+      const b = cleaned[o + 2];
+      const a = cleaned[o + 3];
+      if (a > 20 && Math.min(r, b) - g >= 115 && Math.abs(r - b) <= 35) {
+        neutralMagentaCount += 1;
+      }
+    }
+
+    assert.equal(neutralMagentaCount, 0, 'No neutral-magenta contour halo pixels may survive');
+    assert.equal(cleaned[3], 0, 'Background corner must be transparent');
+    assert.equal(cleaned[(32 * W + 32) * 4 + 3], 255, 'Icon interior must stay opaque');
+    assert.equal(cleaned[(18 * W + 18) * 4 + 3], 255, 'Dark ink outline must stay solid');
+  });
 });

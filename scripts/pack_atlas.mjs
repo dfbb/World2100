@@ -403,9 +403,41 @@ export function removeChromaKeyBfs(rgbaBuffer, width, height, opts = {}) {
             out[o + 2] = clampByte((b - (1 - t) * bgB) / t);
             out[o + 3] = clampByte(out[o + 3] * t);
           }
-        } else if (mGap >= 60 && rgbDist(r, g, b, bgR, bgG, bgB) <= bgTolerance * 2.4) {
-          // Mild residual magenta despill on isolated outer halo
-          const cap = Math.max(g + 12, Math.min(r, b) - Math.round(mGap * 0.75));
+        } else if (mGap >= 45 && Math.abs(r - b) <= 45) {
+          const cap = clampByte(g + Math.min(14, Math.round(mGap * 0.12)));
+          out[o] = Math.min(r, cap);
+          out[o + 2] = Math.min(b, cap);
+          if (mGap >= 65) {
+            const t = Math.max(0.15, Math.min(1, 1 - mGap / Math.max(1, bgMagentaGap)));
+            out[o + 3] = clampByte(out[o + 3] * t);
+          }
+        }
+      }
+    }
+
+    // Ring-2 despill: neutralize 2nd-pixel neutral-magenta contour bleeding while preserving alpha
+    const isRing1Contour = (nx, ny) => {
+      const nIdx = ny * width + nx;
+      return !visited[nIdx] && out[nIdx * 4 + 3] > 0 && hasClearedNeighbor4(nx, ny);
+    };
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x;
+        if (visited[idx] || hasClearedNeighbor4(x, y)) continue;
+        const o = idx * 4;
+        if (out[o + 3] === 0) continue;
+        const nearRing1 =
+          (x > 0 && isRing1Contour(x - 1, y)) ||
+          (x + 1 < width && isRing1Contour(x + 1, y)) ||
+          (y > 0 && isRing1Contour(x, y - 1)) ||
+          (y + 1 < height && isRing1Contour(x, y + 1));
+        if (!nearRing1) continue;
+        const r = out[o];
+        const g = out[o + 1];
+        const b = out[o + 2];
+        const mGap = Math.min(r, b) - g;
+        if (mGap >= 50 && Math.abs(r - b) <= 45) {
+          const cap = clampByte(g + Math.min(14, Math.round(mGap * 0.12)));
           out[o] = Math.min(r, cap);
           out[o + 2] = Math.min(b, cap);
         }
@@ -952,7 +984,7 @@ export async function packGridAtlas(opts) {
     () => sharp(canvas, { raw: { width: outW, height: outH, channels: 4 } }),
     outputPng,
     maxBytes,
-    { preferPalette: true },
+    { preferPalette: false },
   );
 
   const manifest = {
@@ -1255,7 +1287,7 @@ export async function packUiAtlas(opts) {
     () => sharp(canvas, { raw: { width, height, channels: 4 } }),
     outputPng,
     maxBytes,
-    { preferPalette: true },
+    { preferPalette: false },
   );
 
   const manifest = {
