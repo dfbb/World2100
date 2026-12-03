@@ -220,7 +220,7 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
       : Number(peer.state.year ?? 2000) + 1;
 
     if (evalYear > 2026 && wn) {
-      applyPendingPeerSync(peer.state, wn);
+      applyPendingPeerSync(peer.state, wn, world?.frontierPerCapita ?? 0);
     }
 
     const preStepYear = Number(peer.state.year ?? 2000);

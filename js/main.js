@@ -650,7 +650,7 @@ export class GameController {
       this.st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;
     }
     if (targetYear > 2026 && pn) {
-      applyPendingPeerSync(this.st, pn);
+      applyPendingPeerSync(this.st, pn, this.world.frontierPerCapita);
     }
 
     this._captureWorldSnapshots(targetYear);

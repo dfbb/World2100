@@ -157,7 +157,7 @@ export const REGIME_DEFS = {
     pcRecovery: 2,
     treasuryEfficiency: 1.04,
     transitionPainDeltas: { stability: -5, happiness: -4, treasury: -2 },
-    deltas: { economy: 0.7, happiness: -0.6, liberty: -0.4, treasury: 1 },
+    deltas: { economy: 0.8, happiness: -0.75, liberty: -0.4, treasury: 1 },
     factionAffinity: { capitalists: 1.6, workers: -1.3, globalists: 0.5 },
   },
   commune: {

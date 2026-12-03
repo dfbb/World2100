@@ -4,6 +4,7 @@
  */
 
 import { TECH_TRACKS } from './techs.js';
+import { REGIME_DEFS } from './factions.js';
 
 const DELTA_KEYS = [
   'economy',
@@ -99,7 +100,7 @@ export const METRIC_CAUSAL_EDGES = [
   { id: 'ecol_high_to_happy', from: 'ecology', kind: 'above', threshold: 60, slope: 0.03, to: 'happiness' },
   { id: 'lib_low_to_stab', from: 'liberty', kind: 'below', threshold: 25, slope: -0.12, to: 'stability' },
   { id: 'happy_low_to_stab', from: 'happiness', kind: 'below', threshold: 30, slope: -0.10, to: 'stability' },
-  { id: 'mil_upkeep', from: 'military', kind: 'above', threshold: 40, slope: -0.08, to: 'treasury' },
+  { id: 'mil_upkeep', from: 'military', kind: 'above', threshold: 40, slope: -0.05, to: 'treasury' },
 ];
 
 /**
@@ -111,24 +112,19 @@ export const POLICY_CAUSAL_EFFECTS = {
     industry: { economy: 1.4, ecology: -1.1, treasury: 2 },
     tech_gamble: { tech: 1.8, economy: 0.4, treasury: -3 },
     welfare: { happiness: 1.5, stability: 0.5, treasury: -4 },
-    military: { military: 1.6, prestige: 0.4, economy: 0.25, happiness: -0.3, treasury: -2.5 },
+    military: { military: 1.8, prestige: 0.5, economy: 0.55, tech: 1.0, happiness: -0.25, treasury: -1.2 },
     tax_haven: { economy: 0.8, prestige: -0.5, stability: -0.2, treasury: 3 },
   },
   diploStance: {
     neutral: { stability: 0.5, prestige: 0.4, treasury: 1 },
     ally_bloc: { prestige: 0.7, military: 0.4, liberty: 0.2, treasury: -0.5 },
     wolf_diplomacy: { prestige: -0.6, military: 0.7, stability: 0.2 },
-    expansion: { military: 1.0, prestige: -0.8, stability: -0.3, treasury: -1.5 },
+    expansion: { military: 1.0, prestige: -0.7, stability: -0.2, treasury: -1.0 },
     isolation: { stability: 0.4, prestige: -1.0, economy: -0.9, tech: -0.5 },
   },
-  regimeTrack: {
-    parliament: { liberty: 0.8, stability: 0.2, economy: 0.2 },
-    strongman: { stability: 0.7, liberty: -1.0, military: 0.5 },
-    technocracy: { tech: 1.0, economy: 0.5, liberty: -0.3 },
-    oligarchy: { economy: 0.8, happiness: -0.9, liberty: -0.4, treasury: 1 },
-    commune: { happiness: 0.9, ecology: 0.5, economy: -0.5, treasury: -2 },
-    monarchy: { stability: 0.8, prestige: 0.5, liberty: -0.1 },
-  },
+  regimeTrack: Object.fromEntries(
+    Object.entries(REGIME_DEFS).map(([id, def]) => [id, { ...def.deltas }]),
+  ),
   secretProject: {
     none: {},
     nuke: { military: 0.6, prestige: -0.4, treasury: -3 },

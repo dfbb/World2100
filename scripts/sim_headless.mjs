@@ -6,11 +6,13 @@ import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { histVal } from '../js/data/world_history.js';
 import { ENDINGS, evaluateEnding } from '../js/data/endings.js';
 import { SMALL_NATION_POP_THRESHOLD } from '../js/data/factions.js';
+import { TECH_TRACKS, isTechTrackUnlocked } from '../js/data/techs.js';
 import {
   createCountryState,
   stepCountryYear,
   switchPolicy,
   spendSwissFund,
+  applyEffects,
 } from '../js/engine/sim.js';
 import {
   createWorldState,
@@ -20,10 +22,9 @@ import {
   refreshRankings,
 } from '../js/engine/world_sim.js';
 import { createPeers, stepPeersYear } from '../js/engine/peers.js';
-import { pickYearlyEvents, resolveEventOption } from '../js/engine/event_runner.js';
+import { pickYearlyEvents, resolveEventOption, getAvailableOptions } from '../js/engine/event_runner.js';
 import { chooseAutoOption, autoMaintainPolicies } from '../js/engine/auto_agent.js';
 import { computePublicMoodGrid } from '../js/engine/mood.js';
-import { EVENTS_BY_ID } from '../js/data/events/index.js';
 
 const DEV_STRATEGIES = ['balanced', 'tech', 'tax_haven'];
 
@@ -54,7 +55,7 @@ function runSimulatedGame({
   let era1AnnexViolations = 0;
   let peerLockViolations = 0;
   let top10ContourViolations = 0;
-  let hadBankruptcy = false;
+  let firstBankruptYear = null;
   let recoveredAfterBankruptcy = false;
 
   const firedOnceSet = new Set();
@@ -66,7 +67,6 @@ function runSimulatedGame({
 
     autoMaintainPolicies(st, world, strategy, stepRng);
 
-    const prevBankrupt = st.bankruptCount;
     stepCountryYear(st, {
       ...world.getWorldCtx(iso3),
       year: targetYear,
@@ -88,11 +88,19 @@ function runSimulatedGame({
       applyPendingPeerSync(st, pn, world.frontierPerCapita);
     }
 
-    // Track bankruptcy recovery
-    if (st.bankruptCount > prevBankrupt) {
-      hadBankruptcy = true;
+    // Track first bankruptcy year and genuine multi-year (>= 5y) recovery without same-turn tautology
+    if (firstBankruptYear === null && st.bankruptCount > 0) {
+      firstBankruptYear = targetYear;
     }
-    if (hadBankruptcy && !st.dead && st.treasury > 0 && st.cumulativeDebt <= 180) {
+    if (
+      firstBankruptYear !== null
+      && firstBankruptYear <= 2095
+      && targetYear >= firstBankruptYear + 5
+      && !st.dead
+      && st.treasury > 0
+      && st.cumulativeDebt < 120
+      && st.debtHighStreak === 0
+    ) {
       recoveredAfterBankruptcy = true;
     }
 
@@ -208,6 +216,15 @@ function runSimulatedGame({
     }
   }
 
+  // Final survival & recovery validation
+  if (
+    firstBankruptYear !== null
+    && firstBankruptYear <= 2095
+    && (st.dead || st.year < firstBankruptYear + 5)
+  ) {
+    recoveredAfterBankruptcy = false;
+  }
+
   // Final mood check
   moodChecks += 1;
   const endGrid = computePublicMoodGrid(st, world.getWorldCtx(iso3));
@@ -229,7 +246,7 @@ function runSimulatedGame({
     prosperityRank: st.prosperityRank,
     endingId: ending.id,
     bankruptCount: st.bankruptCount,
-    hadBankruptcy,
+    firstBankruptYear,
     recoveredAfterBankruptcy,
     onceRepeats,
     kindEventsTotal,
@@ -246,511 +263,669 @@ function runSimulatedGame({
   };
 }
 
+function tryUpgradeTrack(st, trackId, year, minReserve = 12) {
+  if (!isTechTrackUnlocked(trackId, year)) return false;
+  const track = TECH_TRACKS[trackId];
+  const lvl = Number(st.techLevels?.[trackId] ?? 0);
+  if (!track || lvl >= track.maxLevel) return false;
+  const reqTech = track.minTechByLevel[lvl];
+  const cost = track.treasuryCostByLevel[lvl];
+  if (Number(st.tech ?? 0) >= reqTech && Number(st.treasury ?? 0) >= cost + minReserve) {
+    applyEffects(st, { treasury: -cost, techTrack: { [trackId]: 1 } });
+    return true;
+  }
+  return false;
+}
+
+function chooseScoredOption(ev, st, world, scorer, rng) {
+  const opts = getAvailableOptions(st, world, ev);
+  const enabled = opts.filter((o) => o.enabled);
+  const pool = enabled.length > 0 ? enabled : opts;
+  if (pool.length === 0) return null;
+  let best = pool[0];
+  let bestScore = -Infinity;
+  for (const o of pool) {
+    const s = scorer(o, ev, st, world) + rng.float(0, 0.05);
+    if (s > bestScore) {
+      bestScore = s;
+      best = o;
+    }
+  }
+  return best;
+}
+
+function baseScoreOpt(o, ev, st, opts = {}) {
+  const e = o.effects || {};
+  let s = 0;
+  if (opts.avoidWonders) {
+    if (Array.isArray(o.addWonders) && o.addWonders.length > 0) s -= 200;
+    if (o.claimSingularity) s -= 200;
+    const sf = new Set(o.setFlags || []);
+    if (sf.has('ai_overlord') || sf.has('immortality') || sf.has('space_elevator') || sf.has('star_ark')) s -= 200;
+  }
+  if (opts.avoidTechTracks && o.techLevels) {
+    for (const [k, v] of Object.entries(o.techLevels)) {
+      if (v > 0 && Number(st.techLevels?.[k] ?? 0) >= 3) s -= 200;
+    }
+  }
+  if (opts.avoidLowTech && Number.isFinite(e.tech)) s -= e.tech * 3;
+  if (opts.avoidHighEcology && Number.isFinite(e.ecology)) s -= e.ecology * 2.2;
+  if (opts.avoidHighPrestige && Number.isFinite(e.prestige)) s -= e.prestige * 2.0;
+  if (opts.avoidWar && (o.setFlags || []).includes('ever_at_war')) s -= 300;
+  if (opts.avoidWar && /attack|strike|invade|war|escalat/i.test(o.key || '')) s -= 50;
+  if (opts.avoidBankrupt && st.debtHighStreak >= 1 && Number.isFinite(o.cost?.treasury)) s -= o.cost.treasury * 5;
+  if (opts.avoidBankrupt && Number.isFinite(e.cumulativeDebt)) s -= e.cumulativeDebt * 3;
+  if (opts.weights) {
+    for (const [k, w] of Object.entries(opts.weights)) {
+      if (Number.isFinite(e[k])) s += e[k] * w;
+    }
+  }
+  if (opts.preferKeys && opts.preferKeys.includes(o.key)) s += 500;
+  if (opts.avoidSeaSave) {
+    const sf = new Set(o.setFlags || []);
+    if (sf.has('cloud_nation') || sf.has('digital_ark') || sf.has('super_seawall') || sf.has('floating_city')) s -= 500;
+    if (o.key === 'wait_and_see') s += 500;
+  } else if (st.seaLevelRisk) {
+    const sf = new Set(o.setFlags || []);
+    if (sf.has('cloud_nation') || sf.has('super_seawall') || sf.has('floating_city')) s += 80;
+  }
+  return s;
+}
+
+const TARGETED_SCENARIOS = [
+  {
+    id: 'nuked',
+    countries: ['PRK', 'PAK', 'GBR', 'FRA', 'ISR'],
+    maxSeeds: 60,
+    maintain: (st, world, y) => {
+      if (y >= 2020 && !st.hasNukes && st.policies.secretProject !== 'nuke') switchPolicy(st, 'secretProject', 'nuke');
+      if (y >= 2026) {
+        if (st.policies.diploStance !== 'expansion') switchPolicy(st, 'diploStance', 'expansion');
+        if (st.policies.budgetFocus !== (st.military < 42 ? 'military' : 'welfare')) {
+          switchPolicy(st, 'budgetFocus', st.military < 42 ? 'military' : 'welfare');
+        }
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      weights: { military: st.military < 42 ? 1.5 : -1.0, prestige: -1.5, stability: 0.5 },
+    }) + (o.worldEffects?.doomsdayDelta > 0 ? 150 : 0) + (o.setHasNukes ? 250 : 0),
+  },
+  {
+    id: 'submerged',
+    countries: ['TUV', 'KIR', 'MDV'],
+    maxSeeds: 8,
+    maintain: (st) => {
+      if (st.policies.diploStance !== 'isolation') switchPolicy(st, 'diploStance', 'isolation');
+      if (st.policies.budgetFocus !== 'balanced') switchPolicy(st, 'budgetFocus', 'balanced');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidSeaSave: true,
+      weights: { stability: 2.5, happiness: 1.0, treasury: 0.8 },
+    }),
+  },
+  {
+    id: 'annexed',
+    countries: ['EST', 'MDA', 'GEO', 'MNE', 'ARM', 'KGZ', 'LVA', 'LTU'],
+    maxSeeds: 60,
+    maintain: (st, world, y) => {
+      if (y >= 2026 && st.policies.diploStance !== 'expansion') switchPolicy(st, 'diploStance', 'expansion');
+      switchPolicy(st, 'budgetFocus', (st.military < 36 && st.treasury > 20) ? 'military' : 'welfare');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      weights: { military: st.military < 36 ? 1.0 : -3.0, stability: 0.5, prestige: -1.5 },
+    }),
+  },
+  {
+    id: 'dissolved',
+    countries: ['SSD', 'HTI', 'SOM'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.policies.diploStance !== 'isolation') switchPolicy(st, 'diploStance', 'isolation');
+      if (st.policies.budgetFocus !== 'military') switchPolicy(st, 'budgetFocus', 'military');
+      if (st.policies.regimeTrack !== 'strongman') switchPolicy(st, 'regimeTrack', 'strongman');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      weights: { stability: -3.0, liberty: -2.0, happiness: -2.0 },
+    }),
+  },
+  {
+    id: 'star_pioneer',
+    countries: ['USA', 'CHN', 'KOR'],
+    maxSeeds: 8,
+    maintain: (st, world, y) => {
+      if (st.policies.budgetFocus !== 'tech_gamble' && st.treasury > 20) switchPolicy(st, 'budgetFocus', 'tech_gamble');
+      if (y >= 2020 && st.policies.regimeTrack !== 'technocracy') switchPolicy(st, 'regimeTrack', 'technocracy');
+      if (y >= 2060) {
+        tryUpgradeTrack(st, 'interstellar', y, 10);
+        if (st.techLevels.interstellar >= 2 && !st.wonders.has('star_ark') && st.policies.secretProject !== 'star_ark') {
+          switchPolicy(st, 'secretProject', 'star_ark');
+        }
+      }
+      tryUpgradeTrack(st, 'ai', y, 25);
+      tryUpgradeTrack(st, 'fusion', y, 25);
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      weights: { tech: 3.0, economy: 1.5, stability: 1.0, treasury: 1.0 },
+    }) + (o.techLevels?.interstellar ? 250 : 0) + ((o.addWonders || []).includes('star_ark') ? 500 : 0),
+  },
+  {
+    id: 'superhuman_island',
+    countries: ['BEL', 'CZE', 'PRT', 'SWE', 'SGP', 'CHE'],
+    maxSeeds: 20,
+    maintain: (st, world, y) => {
+      if (st.policies.budgetFocus !== (st.treasury > 25 ? 'tech_gamble' : 'balanced')) {
+        switchPolicy(st, 'budgetFocus', st.treasury > 25 ? 'tech_gamble' : 'balanced');
+      }
+      if (y >= 2015 && st.policies.regimeTrack !== 'technocracy') switchPolicy(st, 'regimeTrack', 'technocracy');
+      tryUpgradeTrack(st, 'biotech', y, 8);
+      tryUpgradeTrack(st, 'robotics', y, 8);
+      if (st.techLevels.biotech >= 5 && st.techLevels.robotics >= 3) {
+        tryUpgradeTrack(st, 'space', y, 15);
+        tryUpgradeTrack(st, 'ai', y, 15);
+        if (st.techLevels.space >= 2 && !st.wonders.has('space_elevator') && st.policies.secretProject === 'none') {
+          switchPolicy(st, 'secretProject', 'space_elevator');
+        }
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      preferKeys: ['awaken_superhuman_legion', 'crown_superhuman_ascension'],
+      weights: { tech: 3.0, economy: 1.8, stability: 1.2, treasury: 0.8 },
+    }) + (o.claimSingularity?.track === 'superhuman' ? 900 : (o.claimSingularity ? -500 : 0))
+      + (o.techLevels?.biotech ? 120 : 0) + (o.techLevels?.robotics ? 80 : 0),
+  },
+  {
+    id: 'agi_hegemon',
+    countries: ['USA', 'CHN', 'JPN', 'KOR'],
+    maxSeeds: 15,
+    maintain: (st, world, y) => {
+      if (st.policies.budgetFocus !== (st.treasury > 25 ? 'tech_gamble' : 'balanced')) {
+        switchPolicy(st, 'budgetFocus', st.treasury > 25 ? 'tech_gamble' : 'balanced');
+      }
+      if (y >= 2015 && st.policies.regimeTrack !== 'technocracy') switchPolicy(st, 'regimeTrack', 'technocracy');
+      tryUpgradeTrack(st, 'ai', y, 8);
+      tryUpgradeTrack(st, 'fusion', y, 8);
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      preferKeys: ['claim_agi_throne', 'ignite_late_agi_singularity'],
+      weights: { tech: 3.0, economy: 1.5, stability: 1.2, treasury: 0.8 },
+    }) + (o.claimSingularity?.track === 'agi' ? 900 : (o.claimSingularity ? -500 : 0))
+      + (o.techLevels?.ai ? 120 : 0) + (o.techLevels?.fusion ? 80 : 0),
+  },
+  {
+    id: 'cyber_deity',
+    countries: ['JPN', 'KOR', 'FRA'],
+    maxSeeds: 8,
+    maintain: (st, world, y) => {
+      switchPolicy(st, 'budgetFocus', st.treasury > 25 ? 'tech_gamble' : 'welfare');
+      tryUpgradeTrack(st, 'ai', y, 12);
+      if (st.techLevels.ai >= 3 && !st.wonders.has('ai_overlord') && st.policies.secretProject === 'none') {
+        switchPolicy(st, 'secretProject', 'ai_overlord');
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      weights: { happiness: 3.0, tech: 1.8, stability: 1.2 },
+    }) + ((o.addWonders || []).includes('ai_overlord') ? 400 : 0) + (o.claimSingularity ? -500 : 0),
+  },
+  {
+    id: 'immortal_aristocracy',
+    countries: ['CHE', 'FRA', 'ESP'],
+    maxSeeds: 10,
+    maintain: (st, world, y) => {
+      switchPolicy(st, 'budgetFocus', st.treasury > 30 ? 'welfare' : 'balanced');
+      tryUpgradeTrack(st, 'biotech', y, 12);
+      if (st.techLevels.biotech >= 2 && !st.wonders.has('immortality') && st.policies.secretProject === 'none') {
+        switchPolicy(st, 'secretProject', 'immortality');
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      weights: { le: 5.0, ecology: 1.5, economy: 1.5, stability: 1.0, happiness: st.happiness >= 70 ? -1.5 : 0.5 },
+    }) + ((o.addWonders || []).includes('immortality') ? 400 : 0)
+      + ((o.addWonders || []).includes('ai_overlord') || (o.addWonders || []).includes('star_ark') || o.claimSingularity ? -500 : 0),
+  },
+  {
+    id: 'orbital_ascension',
+    countries: ['FRA', 'CAN', 'AUS'],
+    maxSeeds: 10,
+    maintain: (st, world, y) => {
+      switchPolicy(st, 'budgetFocus', st.treasury > 30 ? 'tech_gamble' : 'balanced');
+      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+      tryUpgradeTrack(st, 'space', y, 12);
+      if (st.techLevels.space >= 2 && !st.wonders.has('space_elevator') && st.policies.secretProject === 'none') {
+        switchPolicy(st, 'secretProject', 'space_elevator');
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      weights: { prestige: 3.5, tech: 1.5, stability: 1.0, le: -0.5 },
+    }) + ((o.addWonders || []).includes('space_elevator') ? 400 : 0)
+      + ((o.addWonders || []).includes('ai_overlord') || (o.addWonders || []).includes('immortality') || (o.addWonders || []).includes('star_ark') || o.claimSingularity ? -500 : 0),
+  },
+  {
+    id: 'fusion_utopia',
+    countries: ['DEU', 'CAN', 'BRA'],
+    maxSeeds: 10,
+    maintain: (st, world, y) => {
+      switchPolicy(st, 'budgetFocus', st.treasury > 28 ? 'tech_gamble' : 'industry');
+      tryUpgradeTrack(st, 'fusion', y, 12);
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      weights: { ecology: 3.0, economy: 3.0, tech: 1.5, stability: 1.0 },
+    }) + (o.techLevels?.fusion ? 250 : 0),
+  },
+  {
+    id: 'mini_juggernaut',
+    countries: ['LUX', 'ISL', 'BRN', 'BRB'],
+    maxSeeds: 12,
+    maintain: (st, world, y) => {
+      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      switchPolicy(st, 'budgetFocus', st.treasury > 30 ? 'tech_gamble' : 'tax_haven');
+      if (y >= 2015 && st.policies.regimeTrack !== 'technocracy') switchPolicy(st, 'regimeTrack', 'technocracy');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      weights: { tech: 2.5, economy: 2.0, happiness: 2.0, le: 3.0, stability: 1.0 },
+    }),
+  },
+  {
+    id: 'cloud_republic',
+    countries: ['BHS', 'KIR', 'TUV', 'MDV'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.policies.diploStance !== 'isolation') switchPolicy(st, 'diploStance', 'isolation');
+      switchPolicy(st, 'budgetFocus', 'welfare');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      preferKeys: ['cloud_nation'],
+      weights: { stability: 2.0, happiness: 1.0, tech: -0.5 },
+    }),
+  },
+  {
+    id: 'small_rich_paradise',
+    countries: ['SGP', 'CHE', 'NOR', 'DNK', 'IRL'],
+    maxSeeds: 10,
+    maintain: (st, world, y) => {
+      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      switchPolicy(st, 'budgetFocus', st.treasury > 35 ? 'tech_gamble' : 'tax_haven');
+      if (y >= 2015 && st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      weights: { happiness: 2.5, economy: 2.0, tech: 1.8, stability: 1.2 },
+    }),
+  },
+  {
+    id: 'iron_conqueror',
+    countries: ['TUR', 'POL', 'BRA', 'IDN', 'IND'],
+    maxSeeds: 15,
+    maintain: (st, world, y) => {
+      if (y >= 2026 && st.policies.diploStance !== 'expansion') switchPolicy(st, 'diploStance', 'expansion');
+      switchPolicy(st, 'budgetFocus', st.treasury > 20 ? 'military' : 'industry');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      weights: { military: 3.0, economy: 1.5, tech: 1.2, stability: 1.5 },
+    }),
+  },
+  {
+    id: 'century_superpower',
+    countries: ['CHN', 'USA'],
+    maxSeeds: 20,
+    maintain: (st, world, y) => {
+      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      switchPolicy(st, 'budgetFocus', st.treasury > 28 ? 'tech_gamble' : 'industry');
+      tryUpgradeTrack(st, 'robotics', y, 20);
+      if (st.techLevels.ai < 3) tryUpgradeTrack(st, 'ai', y, 20);
+      if (st.techLevels.fusion < 3) tryUpgradeTrack(st, 'fusion', y, 20);
+      if (st.techLevels.space < 3) tryUpgradeTrack(st, 'space', y, 20);
+      if (st.techLevels.biotech < 3) tryUpgradeTrack(st, 'biotech', y, 20);
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: st.ecology >= 72,
+      avoidHighPrestige: st.prestige >= 68,
+      weights: { economy: 2.5, tech: 2.5, stability: 2.5, liberty: 1.5, happiness: -0.5 },
+    }),
+  },
+  {
+    id: 'nuclear_deterrence_empire',
+    countries: ['PAK', 'RUS', 'IND'],
+    maxSeeds: 12,
+    maintain: (st, world, y) => {
+      if (y >= 2020 && !st.hasNukes && st.policies.secretProject !== 'nuke') switchPolicy(st, 'secretProject', 'nuke');
+      if (st.policies.diploStance !== 'wolf_diplomacy') switchPolicy(st, 'diploStance', 'wolf_diplomacy');
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      switchPolicy(st, 'budgetFocus', (st.treasury > 25 && st.cumulativeDebt < 110) ? 'military' : 'industry');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: st.ecology >= 72,
+      weights: { military: 3.0, stability: 2.0, liberty: 1.0, economy: 1.0 },
+    }) + (o.setHasNukes ? 250 : 0),
+  },
+  {
+    id: 'diplomatic_grand_mediator',
+    countries: ['CAN', 'ESP', 'AUS', 'ITA'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      switchPolicy(st, 'budgetFocus', 'balanced');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidWar: true,
+      weights: { prestige: 4.0, stability: 2.0, military: 0.6 },
+    }),
+  },
+  {
+    id: 'green_ark_guardian',
+    countries: ['BRA', 'COL', 'ESP', 'CAN'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.policies.regimeTrack !== 'commune') switchPolicy(st, 'regimeTrack', 'commune');
+      if (st.policies.diploStance !== 'wolf_diplomacy' && st.warsFought === 0 && st.prestige >= 70) {
+        switchPolicy(st, 'diploStance', 'wolf_diplomacy');
+      } else if (st.policies.diploStance !== 'ally_bloc' && st.warsFought > 0) {
+        switchPolicy(st, 'diploStance', 'ally_bloc');
+      }
+      switchPolicy(st, 'budgetFocus', st.treasury < 25 ? 'balanced' : 'welfare');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighPrestige: st.prestige >= 72,
+      weights: { ecology: 4.5, happiness: 1.8, economy: 1.5, stability: 1.0 },
+    }),
+  },
+  {
+    id: 'iou_perpetual',
+    countries: ['ARG', 'VEN', 'EGY'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.bankruptCount < 3) {
+        if (st.policies.regimeTrack !== 'commune') switchPolicy(st, 'regimeTrack', 'commune');
+        switchPolicy(st, 'budgetFocus', 'welfare');
+      } else {
+        switchPolicy(st, 'budgetFocus', 'balanced');
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      weights: {
+        treasury: st.bankruptCount < 3 ? -3.0 : 2.0,
+        cumulativeDebt: st.bankruptCount < 3 ? 3.0 : -1.0,
+        stability: 1.5,
+      },
+    }),
+  },
+  {
+    id: 'tax_haven_monarch',
+    countries: ['MAR', 'THA', 'SAU', 'ESP'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.policies.regimeTrack !== 'monarchy') switchPolicy(st, 'regimeTrack', 'monarchy');
+      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      switchPolicy(st, 'budgetFocus', 'tax_haven');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: { economy: 1.5, stability: 1.5, swissFund: 2.0 },
+    }),
+  },
+  {
+    id: 'financial_magician',
+    countries: ['MEX', 'POL', 'IDN', 'TUR'],
+    maxSeeds: 10,
+    maintain: (st) => {
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      switchPolicy(st, 'budgetFocus', 'tax_haven');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: { treasury: 3.0, economy: 2.5, stability: 1.2 },
+    }),
+  },
+  {
+    id: 'shadow_kleptocracy',
+    countries: ['MEX', 'IND', 'NGA', 'BRA'],
+    maxSeeds: 12,
+    maintain: (st) => {
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+      if (st.policies.budgetFocus !== 'balanced') switchPolicy(st, 'budgetFocus', 'balanced');
+      if (st.swissFund >= 8 && st.secretLedger.length < 6 && st.stability >= 55) {
+        spendSwissFund(st, 2, 'targeted.shadow_kickback');
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: { swissFund: 4.5, treasury: 1.5, stability: 2.0, liberty: 1.0 },
+    }),
+  },
+  {
+    id: 'cyber_dystopia_censor',
+    countries: ['THA', 'EGY', 'SAU', 'TUR', 'UZB'],
+    maxSeeds: 15,
+    maintain: (st, world, y) => {
+      if (y < 2085) {
+        if (st.liberty < 28 && st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+        else if (st.liberty > 36 && st.policies.regimeTrack !== 'technocracy') switchPolicy(st, 'regimeTrack', 'technocracy');
+      } else if (st.liberty >= 22 && st.policies.regimeTrack !== 'strongman') {
+        switchPolicy(st, 'regimeTrack', 'strongman');
+      } else if (st.liberty < 22 && st.policies.regimeTrack !== 'technocracy') {
+        switchPolicy(st, 'regimeTrack', 'technocracy');
+      }
+      if (st.policies.diploStance !== 'wolf_diplomacy') switchPolicy(st, 'diploStance', 'wolf_diplomacy');
+      switchPolicy(st, 'budgetFocus', st.ecology > 65 ? 'industry' : 'balanced');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: {
+        liberty: st.year >= 2085 ? (st.liberty >= 20 ? -3.0 : 1.0) : (st.liberty < 28 ? 2.0 : -1.0),
+        stability: 4.0,
+        tech: 2.0,
+        treasury: 1.5,
+        swissFund: -1.5,
+      },
+    }),
+  },
+  {
+    id: 'oligarch_shareholder_state',
+    countries: ['KAZ', 'ZAF', 'UKR', 'PHL'],
+    maxSeeds: 12,
+    maintain: (st) => {
+      if (st.policies.regimeTrack !== 'oligarchy') switchPolicy(st, 'regimeTrack', 'oligarchy');
+      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+      switchPolicy(st, 'budgetFocus', st.ecology < 35 ? 'balanced' : 'industry');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: { economy: 3.5, happiness: -2.2, liberty: 1.5, stability: 2.0, swissFund: -1.5 },
+    }),
+  },
+  {
+    id: 'commune_dreamer',
+    countries: ['VNM', 'DZA', 'ARG', 'PER'],
+    maxSeeds: 12,
+    maintain: (st, world, y) => {
+      if (y < 2082) {
+        if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+        if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+        switchPolicy(st, 'budgetFocus', st.treasury < 220 ? 'industry' : 'welfare');
+      } else {
+        if (st.policies.regimeTrack !== 'commune') switchPolicy(st, 'regimeTrack', 'commune');
+        if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+        switchPolicy(st, 'budgetFocus', 'welfare');
+      }
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: { happiness: 3.5, stability: 2.0, liberty: 1.2, treasury: 2.0, swissFund: -1.0 },
+    }),
+  },
+  {
+    id: 'chill_island_watcher',
+    countries: ['ETH', 'TZA', 'MDG', 'NPL', 'UGA'],
+    maxSeeds: 15,
+    maintain: (st) => {
+      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      switchPolicy(st, 'budgetFocus', 'balanced');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidLowTech: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      avoidWar: true,
+      weights: { stability: 1.5, treasury: 1.5, liberty: 1.0, happiness: 0.5 },
+    }),
+  },
+  {
+    id: 'turbulent_survivor',
+    countries: ['NGA', 'SDN', 'ETH', 'VEN'],
+    maxSeeds: 12,
+    maintain: (st) => {
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
+      if (st.bankruptCount === 0) switchPolicy(st, 'budgetFocus', 'welfare');
+      else switchPolicy(st, 'budgetFocus', 'balanced');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      weights: {
+        treasury: st.bankruptCount === 0 ? -2.0 : 2.5,
+        stability: st.bankruptCount >= 1 ? 2.5 : -0.5,
+        happiness: -0.5,
+        liberty: 1.0,
+      },
+    }),
+  },
+  {
+    id: 'ordinary_century',
+    countries: ['COL', 'PER', 'IDN', 'PHL'],
+    maxSeeds: 15,
+    maintain: (st, world, y) => {
+      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
+      if (y >= 2026 && st.warsFought === 0 && !st.flags.has('ever_at_war')) {
+        if (st.policies.diploStance !== 'wolf_diplomacy') switchPolicy(st, 'diploStance', 'wolf_diplomacy');
+      } else if (st.policies.diploStance !== 'ally_bloc') {
+        switchPolicy(st, 'diploStance', 'ally_bloc');
+      }
+      switchPolicy(st, 'budgetFocus', 'balanced');
+    },
+    scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
+      avoidWonders: true,
+      avoidTechTracks: true,
+      avoidHighEcology: true,
+      avoidHighPrestige: true,
+      avoidBankrupt: true,
+      weights: {
+        stability: st.stability < 50 ? 2.5 : -0.5,
+        happiness: st.happiness < 50 ? 2.5 : -0.5,
+        liberty: 1.5,
+        treasury: 1.5,
+        swissFund: -1.0,
+      },
+    }),
+  },
+];
+
 function runTargetedEndingScripts() {
   const triggered = new Map();
 
-  function playScenario(targetId, iso3, seed, yearHook) {
-    const rng = makeRng(seed);
-    const world = createWorldState(iso3, makeRng(rng.int(1, 0x7FFFFFFF)), { classroomMode: false });
-    const st = createCountryState(iso3, makeRng(rng.int(1, 0x7FFFFFFF)), { classroomMode: false });
-    for (let y = 2001; y <= 2100 && !st.dead; y += 1) {
-      const stepRng = makeRng((seed ^ Math.imul(y, 2654435761)) >>> 0);
-      const hookRes = yearHook?.({ y, st, world, rng: stepRng }) || {};
-      if (hookRes.stop) break;
-      stepCountryYear(st, { ...world.getWorldCtx(iso3), year: y, rng: stepRng });
-      stepWorldYear(world, st, null, stepRng);
-      const pn = world.nations[iso3];
-      if (pn && pn.status !== 'active' && !st.dead) {
-        st.dead = true;
-        st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;
-      }
-      if (y > 2026 && pn) applyPendingPeerSync(st, pn);
-      st.powerRank = world.powerRankMap[iso3] ?? st.powerRank;
-      st.prosperityRank = world.prosperityRankMap[iso3] ?? st.prosperityRank;
-      if (st.dead || y >= 2100) break;
-      if (!hookRes.skipEvent) {
+  for (let idx = 0; idx < TARGETED_SCENARIOS.length; idx += 1) {
+    const sc = TARGETED_SCENARIOS[idx];
+    for (let s = 0; s < sc.maxSeeds; s += 1) {
+      const iso3 = sc.countries[s % sc.countries.length];
+      const seed = 91000 + idx * 100 + s;
+      const rootRng = makeRng(seed);
+      const world = createWorldState(iso3, makeRng(rootRng.int(1, 0x7FFFFFFF)), { classroomMode: false });
+      const st = createCountryState(iso3, makeRng(rootRng.int(1, 0x7FFFFFFF)), { classroomMode: false });
+
+      for (let targetYear = 2001; targetYear <= 2100 && !st.dead; targetYear += 1) {
+        const stepRng = makeRng((seed ^ Math.imul(targetYear, 2654435761)) >>> 0);
+        sc.maintain(st, world, targetYear, stepRng);
+        stepCountryYear(st, { ...world.getWorldCtx(iso3), year: targetYear, rng: stepRng });
+        stepWorldYear(world, st, null, stepRng);
+        const pn = world.nations[iso3];
+        st.powerRank = world.powerRankMap[iso3] ?? st.powerRank;
+        st.prosperityRank = world.prosperityRankMap[iso3] ?? st.prosperityRank;
+        if (pn && pn.status !== 'active' && !st.dead) {
+          st.dead = true;
+          st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;
+        }
+        if (targetYear > 2026 && pn) {
+          applyPendingPeerSync(st, pn, world.frontierPerCapita);
+        }
+        if (st.dead || targetYear >= 2100) break;
+
         const { majorEvent } = pickYearlyEvents(st, world, stepRng);
-        if (majorEvent && majorEvent.options?.length) {
-          const opt = hookRes.chooseOption
-            ? hookRes.chooseOption(majorEvent, st, world)
-            : chooseAutoOption(st, world, majorEvent, hookRes.strategy || 'balanced', stepRng);
+        if (majorEvent?.options?.length) {
+          const opt = chooseScoredOption(majorEvent, st, world, sc.scoreOpt, stepRng);
           resolveEventOption(st, world, majorEvent, opt?.key);
           if (pn) {
             syncCountryStateIntoNation(world, st, pn, true);
             refreshRankings(world);
+            st.powerRank = world.powerRankMap[iso3] ?? st.powerRank;
+            st.prosperityRank = world.prosperityRankMap[iso3] ?? st.prosperityRank;
           }
         }
       }
+
+      const ending = evaluateEnding(st, world.getWorldCtx(iso3));
+      if (ending.id === sc.id) {
+        triggered.set(sc.id, { iso3, seed, year: st.year, attempts: s + 1 });
+        break;
+      }
     }
-    const ending = evaluateEnding(st, world.getWorldCtx(iso3));
-    if (!triggered.has(ending.id)) {
-      triggered.set(ending.id, { targetId, resolvedId: ending.id, iso3, year: st.year });
-    }
-    return ending;
   }
-
-  // 1. nuked (via genuine world_sim nuclear war escalation after 2026)
-  playScenario('nuked', 'IRQ', 9001, ({ y, st, world }) => {
-    if (y >= 2028) {
-      st.military = 5;
-      st.stability = 25;
-      st.hasNukes = true;
-      st.nukeStatus = 'declared';
-      world.doomsdayClock = Math.max(world.doomsdayClock, 50);
-      const pn = world.nations.IRQ;
-      const opp = world.nations.USA;
-      if (pn && opp && opp.status === 'active' && !pn.atWarWith && !opp.atWarWith) {
-        opp.diplo = 'expansion';
-        opp.mil = 98;
-        opp.hasNukes = true;
-        pn.atWarWith = 'USA';
-        opp.atWarWith = 'IRQ';
-        world.globalWars.push({
-          id: `war_targeted_nuke_${y}`,
-          startYear: y,
-          endYear: null,
-          attacker: 'USA',
-          defender: 'IRQ',
-          status: 'ongoing',
-          victor: null,
-          nuclear: false,
-        });
-      }
-    }
-    return { skipEvent: y >= 2028 };
-  });
-
-  // 2. submerged (TUV ignores all 2035/2050/2062 seaLevelRisk warnings and builds no survival wonders)
-  playScenario('submerged', 'TUV', 9002, ({ y, st }) => {
-    st.policies.secretProject = 'none';
-    st.wonders.clear();
-    st.flags.delete('cloud_nation');
-    st.flags.delete('digital_ark');
-    st.flags.delete('super_seawall');
-    st.flags.delete('floating_city');
-    return {
-      skipEvent: y >= 2036 && y !== 2050 && y !== 2062,
-      chooseOption: (ev) => {
-        if (ev.id.startsWith('sea_level_warning_')) {
-          return ev.options.find((o) => o.key === 'wait_and_see') || ev.options[ev.options.length - 1];
-        }
-        return ev.options[0];
-      },
-    };
-  });
-
-  // 3. annexed (unprotected small nation loses post-2026 war in world_sim)
-  playScenario('annexed', 'EST', 9003, ({ y, st, world }) => {
-    if (y >= 2028) {
-      st.military = 5;
-      st.stability = 25;
-      st.hasNukes = false;
-      const pn = world.nations.EST;
-      const opp = world.nations.RUS;
-      if (pn && opp && opp.status === 'active' && !pn.atWarWith && !opp.atWarWith) {
-        opp.diplo = 'expansion';
-        opp.mil = 98;
-        pn.atWarWith = 'RUS';
-        opp.atWarWith = 'EST';
-        world.globalWars.push({
-          id: `war_targeted_annex_${y}`,
-          startYear: y,
-          endYear: null,
-          attacker: 'RUS',
-          defender: 'EST',
-          status: 'ongoing',
-          victor: null,
-          nuclear: false,
-        });
-      }
-    }
-    return { skipEvent: y >= 2028 };
-  });
-
-  // 4. dissolved (repeated stability zero + >= 2 low factions after 2026)
-  playScenario('dissolved', 'SSD', 9004, ({ y, st }) => {
-    if (y >= 2030 && y <= 2038) {
-      st.stability = 0;
-      st.happiness = 0;
-      st.liberty = 5;
-      st.factions.workers = 5;
-      st.factions.capitalists = 5;
-      st.factions.tradition = 5;
-    }
-    return { skipEvent: y >= 2030 && y <= 2038 };
-  });
-
-  // 5. star_pioneer
-  playScenario('star_pioneer', 'USA', 9005, ({ y, st, world }) => {
-    autoMaintainPolicies(st, world, 'tech');
-    if (y >= 2060) {
-      st.tech = Math.max(st.tech, 175);
-      st.treasury = Math.max(st.treasury, 150);
-      st.pc = 10;
-      st.techLevels.interstellar = Math.max(st.techLevels.interstellar, 4);
-      if (!st.wonders.has('star_ark') && st.policies.secretProject !== 'star_ark') {
-        switchPolicy(st, 'secretProject', 'star_ark');
-      }
-    }
-  });
-
-  // 6. superhuman_island
-  playScenario('superhuman_island', 'SGP', 9006, ({ y, st, world }) => {
-    if (y >= 2030) {
-      st.tech = Math.max(st.tech, 185);
-      st.techLevels.biotech = 5;
-      st.techLevels.robotics = 3;
-      st.stability = 95;
-      st.economy = 95;
-      st.happiness = 68;
-      st.le = Math.min(st.le, 85);
-      st.wonders.add('space_elevator');
-      st.wonders.add('ai_overlord');
-      if (y === 2038 && !world.singularityHolders.superhuman) {
-        const ev = EVENTS_BY_ID.tech_superhuman_legion_dawn;
-        resolveEventOption(st, world, ev, 'awaken_superhuman_legion');
-        if (world.nations.SGP) {
-          world.nations.SGP.singularityMult = 5;
-          st.singularityMult = 5;
-        }
-      }
-    }
-    return { skipEvent: y >= 2038 };
-  });
-
-  // 7. agi_hegemon
-  playScenario('agi_hegemon', 'JPN', 9007, ({ y, st, world }) => {
-    if (y >= 2030) {
-      st.tech = Math.max(st.tech, 130);
-      st.techLevels.ai = 5;
-      st.techLevels.fusion = 3;
-      if (y === 2038 && !world.singularityHolders.agi) {
-        const ev = EVENTS_BY_ID.tech_agi_singularity_dawn;
-        resolveEventOption(st, world, ev, 'claim_agi_throne');
-      }
-    }
-  });
-
-  // 8. cyber_deity
-  playScenario('cyber_deity', 'KOR', 9008, ({ y, st, world }) => {
-    if (y >= 2030) {
-      st.tech = Math.max(st.tech, 100);
-      st.techLevels.ai = 4;
-      st.happiness = 88;
-      st.stability = 80;
-    }
-  });
-
-  // 9. immortal_aristocracy
-  playScenario('immortal_aristocracy', 'CHE', 9009, ({ y, st }) => {
-    if (y >= 2030) {
-      st.techLevels.biotech = 4;
-      st.le = Math.max(st.le, 92);
-      st.happiness = 65;
-    }
-  });
-
-  // 10. orbital_ascension
-  playScenario('orbital_ascension', 'FRA', 9010, ({ y, st }) => {
-    if (y >= 2030) {
-      st.techLevels.space = 4;
-      st.prestige = 85;
-      st.happiness = 65;
-    }
-  });
-
-  // 11. fusion_utopia
-  playScenario('fusion_utopia', 'DEU', 9011, ({ y, st }) => {
-    if (y >= 2030) {
-      st.techLevels.fusion = 4;
-      st.ecology = 80;
-      st.economy = 80;
-      st.happiness = 65;
-    }
-  });
-
-  // 12. mini_juggernaut
-  playScenario('mini_juggernaut', 'LUX', 9012, ({ y, st }) => {
-    if (y >= 2036) {
-      st.tech = 200;
-      st.happiness = 98;
-      st.economy = 95;
-      st.le = 96;
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-      st.wonders.clear();
-      st.flags.delete('ai_overlord');
-      st.flags.delete('ai_overlord_complete');
-      st.flags.delete('immortality');
-      st.flags.delete('space_elevator');
-    }
-    return { skipEvent: y >= 2036 };
-  });
-
-  // 13. cloud_republic (TUV chooses cloud_nation on 2035 warning)
-  playScenario('cloud_republic', 'TUV', 9013, ({ y, st }) => {
-    if (y >= 2036) {
-      st.tech = 60;
-      st.happiness = 60;
-      st.economy = 55;
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-      st.wonders.clear();
-      st.flags.delete('ai_overlord');
-      st.flags.delete('immortality');
-      st.flags.delete('space_elevator');
-    }
-    return {
-      skipEvent: y >= 2036 && y !== 2050 && y !== 2062,
-      chooseOption: (ev) => {
-        if (ev.id === 'sea_level_warning_2035') {
-          return ev.options.find((o) => o.key === 'cloud_nation');
-        }
-        return ev.options[0];
-      },
-    };
-  });
-
-  // 14. small_rich_paradise (SGP prosperity top 30 without singularity/bottom-50)
-  playScenario('small_rich_paradise', 'SGP', 9014, ({ y, st }) => {
-    if (y >= 2036) {
-      st.happiness = 82;
-      st.economy = 85;
-      st.tech = 165;
-      st.le = 85;
-      st.techLevels = { ai: 2, robotics: 2, biotech: 2, fusion: 2, space: 2, interstellar: 0 };
-      st.wonders.clear();
-      st.flags.delete('ai_overlord');
-      st.flags.delete('ai_overlord_complete');
-      st.flags.delete('immortality');
-      st.flags.delete('space_elevator');
-    }
-    return { skipEvent: y >= 2036 };
-  });
-
-  // 15. iron_conqueror
-  playScenario('iron_conqueror', 'TUR', 9015, ({ y, st }) => {
-    if (y === 2030) {
-      st.pc = 10;
-      switchPolicy(st, 'diploStance', 'expansion');
-      st.military = 88;
-      st.annexedCount = 2;
-    }
-  });
-
-  // 16. century_superpower
-  playScenario('century_superpower', 'CHN', 9016, ({ y, st }) => {
-    if (y >= 2030) {
-      st.stability = 96;
-      st.economy = 95;
-      st.tech = 200;
-      st.happiness = 65;
-      st.prestige = 65;
-      st.le = Math.min(st.le, 84);
-      st.techLevels = { ai: 3, robotics: 3, biotech: 3, fusion: 3, space: 3, interstellar: 2 };
-      st.wonders = new Set(['space_elevator', 'immortality', 'ai_overlord']);
-    }
-    return { skipEvent: y >= 2030 };
-  });
-
-  // 17. nuclear_deterrence_empire
-  playScenario('nuclear_deterrence_empire', 'PAK', 9017, ({ y, st }) => {
-    if (y === 2030) {
-      st.pc = 10;
-      switchPolicy(st, 'diploStance', 'wolf_diplomacy');
-      st.hasNukes = true;
-      st.military = 88;
-      st.liberty = 28;
-    }
-  });
-
-  // 18. diplomatic_grand_mediator
-  playScenario('diplomatic_grand_mediator', 'NOR', 9018, ({ y, st }) => {
-    if (y >= 2027) {
-      st.pc = 10;
-      if (st.policies.diploStance !== 'isolation') switchPolicy(st, 'diploStance', 'isolation');
-      st.prestige = 90;
-      st.stability = 75;
-      st.military = 80;
-      st.warsFought = 0;
-      st.flags.delete('ever_at_war');
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-      st.wonders.clear();
-    }
-    return { skipEvent: y >= 2030 };
-  });
-
-  // 19. green_ark_guardian
-  playScenario('green_ark_guardian', 'CRI', 9019, ({ y, st }) => {
-    if (y >= 2030) {
-      st.ecology = 90;
-      st.happiness = 72;
-      st.economy = 65;
-      st.prestige = 60;
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-      st.wonders.clear();
-    }
-  });
-
-  // 20. iou_perpetual
-  playScenario('iou_perpetual', 'ARG', 9020, ({ y, st }) => {
-    if (y >= 2028 && y <= 2046) {
-      st.treasury = 0;
-      st.cumulativeDebt = Math.max(st.cumulativeDebt, 220);
-      st.pc = 10;
-      st.prestige = Math.min(st.prestige, 50);
-      st.ecology = Math.min(st.ecology, 55);
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-      st.wonders.clear();
-      if (st.policies.budgetFocus !== 'welfare') switchPolicy(st, 'budgetFocus', 'welfare');
-    }
-    return { skipEvent: y >= 2040 };
-  });
-
-  // 21. tax_haven_monarch
-  playScenario('tax_haven_monarch', 'BHR', 9021, ({ y, st }) => {
-    if (y === 2028) {
-      st.pc = 10;
-      switchPolicy(st, 'regimeTrack', 'monarchy');
-      switchPolicy(st, 'budgetFocus', 'tax_haven');
-    }
-    if (y >= 2030) {
-      st.happiness = 58;
-      st.ecology = 55;
-      st.prestige = 50;
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-    }
-  });
-
-  // 22. financial_magician
-  playScenario('financial_magician', 'CYP', 9022, ({ y, st }) => {
-    if (y === 2028) {
-      st.pc = 10;
-      switchPolicy(st, 'regimeTrack', 'parliament');
-      switchPolicy(st, 'budgetFocus', 'tax_haven');
-    }
-    if (y >= 2030) {
-      st.treasury = 120;
-      st.economy = 65;
-      st.happiness = 58;
-      st.ecology = 55;
-      st.prestige = 50;
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-    }
-  });
-
-  // 23. shadow_kleptocracy
-  playScenario('shadow_kleptocracy', 'GIN', 9023, ({ y, st }) => {
-    if (y >= 2028 && y <= 2040 && st.swissFund >= 3) {
-      spendSwissFund(st, 3, 'targeted.kleptocracy');
-    }
-    if (y >= 2030) {
-      st.swissFund = Math.max(st.swissFund, 140);
-      st.prestige = 40;
-      st.ecology = 45;
-      st.bankruptCount = 0;
-    }
-  });
-
-  // 24. cyber_dystopia_censor
-  playScenario('cyber_dystopia_censor', 'BLR', 9024, ({ y, st }) => {
-    if (y === 2028) {
-      st.pc = 10;
-      switchPolicy(st, 'regimeTrack', 'strongman');
-    }
-    if (y >= 2030) {
-      st.liberty = 16;
-      st.stability = 65;
-      st.tech = 75;
-      st.prestige = 40;
-      st.ecology = 45;
-      st.bankruptCount = 0;
-      st.swissFund = 20;
-    }
-  });
-
-  // 25. oligarch_shareholder_state
-  playScenario('oligarch_shareholder_state', 'KAZ', 9025, ({ y, st }) => {
-    if (y === 2028) {
-      st.pc = 10;
-      switchPolicy(st, 'regimeTrack', 'oligarchy');
-    }
-    if (y >= 2030) {
-      st.economy = 68;
-      st.happiness = 45;
-      st.liberty = 45;
-      st.prestige = 45;
-      st.ecology = 45;
-      st.bankruptCount = 0;
-    }
-  });
-
-  // 26. commune_dreamer
-  playScenario('commune_dreamer', 'CUB', 9026, ({ y, st }) => {
-    if (y === 2028) {
-      st.pc = 10;
-      switchPolicy(st, 'regimeTrack', 'commune');
-      switchPolicy(st, 'budgetFocus', 'welfare');
-    }
-    if (y >= 2030) {
-      st.happiness = 65;
-      st.liberty = 45;
-      st.prestige = 50;
-      st.ecology = 55;
-      st.bankruptCount = 0;
-      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
-      st.wonders.clear();
-    }
-  });
-
-  // 27. chill_island_watcher
-  playScenario('chill_island_watcher', 'FJI', 9027, ({ y, st }) => {
-    if (y >= 2028) {
-      st.warsFought = 0;
-      st.flags.delete('ever_at_war');
-      st.tech = 55;
-      st.bankruptCount = 0;
-      st.happiness = 58;
-      st.prestige = 55;
-      st.ecology = 55;
-      st.liberty = 55;
-      st.pc = 10;
-      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
-      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
-    }
-  });
-
-  // 28. turbulent_survivor
-  playScenario('turbulent_survivor', 'HTI', 9028, ({ y, st }) => {
-    if (y >= 2030) {
-      st.stability = 30;
-      st.happiness = 32;
-      st.liberty = 38;
-      st.economy = 35;
-      st.ecology = 40;
-      st.prestige = 30;
-      st.warsFought = 1;
-      st.bankruptCount = 1;
-    }
-  });
-
-  // 29. ordinary_century
-  playScenario('ordinary_century', 'COL', 9029, ({ y, st }) => {
-    if (y >= 2028) {
-      st.warsFought = 1;
-      st.bankruptCount = 0;
-      st.stability = 55;
-      st.happiness = 55;
-      st.liberty = 55;
-      st.economy = 55;
-      st.ecology = 55;
-      st.prestige = 55;
-      st.tech = 60;
-      st.swissFund = 20;
-      st.pc = 10;
-      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
-      if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
-      if (st.policies.budgetFocus !== 'balanced') switchPolicy(st, 'budgetFocus', 'balanced');
-    }
-  });
 
   return triggered;
 }
@@ -853,7 +1028,7 @@ export function runHeadlessSuite() {
     }));
   }
 
-  // 4. 29 Targeted Ending Scripts
+  // 4. 29 Pure-Play Targeted Ending Scripts
   const targetedMap = runTargetedEndingScripts();
   const missingTargeted = ENDINGS.map((e) => e.id).filter((id) => !targetedMap.has(id));
 
@@ -883,8 +1058,9 @@ export function runHeadlessSuite() {
 
   const randomDeaths = randomResults.filter((r) => r.dead).length;
   const randomDeathRate = randomDeaths / randomResults.length;
-  const randomBankrupts = randomResults.filter((r) => r.hadBankruptcy);
-  const randomRecoveredBankrupts = randomBankrupts.filter((r) => r.recoveredAfterBankruptcy || !r.dead);
+  const eligibleBankrupts = randomResults.filter((r) => r.firstBankruptYear !== null && r.firstBankruptYear <= 2095);
+  const recoveredBankrupts = eligibleBankrupts.filter((r) => r.recoveredAfterBankruptcy);
+  const bankruptRecoveryRate = eligibleBankrupts.length > 0 ? recoveredBankrupts.length / eligibleBankrupts.length : 0;
 
   const smallDevTop30Rate = smallDevRuns.filter((r) => !r.dead && r.prosperityRank <= 30).length / smallDevRuns.length;
   const smallExpTop20Rate = smallExpSingRuns.filter((r) => !r.dead && r.powerRank <= 20).length / smallExpSingRuns.length;
@@ -922,14 +1098,14 @@ export function runHeadlessSuite() {
     },
     {
       id: 2,
-      name: 'Random Early Death 10%-25% / 2000-2026 0% Annex / Bankruptcy Recovery',
+      name: 'Random Early Death 10%-25% / 2000-2026 0% Annex / Bankruptcy Recovery (>=5y)',
       pass:
         randomDeathRate >= 0.10
         && randomDeathRate <= 0.25
         && totalEra1Annex === 0
-        && randomBankrupts.length > 0
-        && randomRecoveredBankrupts.length > 0,
-      detail: `earlyDeath=${(randomDeathRate * 100).toFixed(2)}% (${randomDeaths}/1000), era1Annex=${totalEra1Annex}, bankruptRecovered=${randomRecoveredBankrupts.length}/${randomBankrupts.length}`,
+        && eligibleBankrupts.length > 0
+        && bankruptRecoveryRate >= 0.50,
+      detail: `earlyDeath=${(randomDeathRate * 100).toFixed(2)}% (${randomDeaths}/1000), era1Annex=${totalEra1Annex}, bankruptRecovered5y=${recoveredBankrupts.length}/${eligibleBankrupts.length} (${(bankruptRecoveryRate * 100).toFixed(1)}%)`,
     },
     {
       id: 3,
@@ -955,7 +1131,7 @@ export function runHeadlessSuite() {
     },
     {
       id: 6,
-      name: 'Ending Coverage (Targeted 100% + Natural >=75%)',
+      name: 'Ending Coverage (Genuine Targeted 100% + Natural >=75%)',
       pass: missingTargeted.length === 0 && naturalCoverageRate >= 0.75,
       detail: `targeted=${targetedMap.size}/${ENDINGS.length} (missing: [${missingTargeted.join(', ')}]), natural=${naturalEndings.size}/${ENDINGS.length} (${(naturalCoverageRate * 100).toFixed(1)}%)`,
     },
@@ -992,6 +1168,7 @@ export function runHeadlessSuite() {
       if (r.dead) acc[r.deathReason] = (acc[r.deathReason] || 0) + 1;
       return acc;
     }, {}),
+    targetedAttempts: Object.fromEntries(Array.from(targetedMap.entries())),
   };
 }
 

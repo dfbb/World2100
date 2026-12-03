@@ -115,7 +115,7 @@ export function computePowerScore(n, year = 2000, hasSingularityBonus) {
     ? Boolean(n.singularityTrack && Number(n.singularityMult ?? 1) >= 3)
     : Boolean(hasSingularityBonus);
 
-  let wonderBonus = 1.0 + Math.min(1.0, regularCount * 0.25) + (n.hasNukes ? 0.10 : 0);
+  let wonderBonus = 1.0 + Math.min(1.0, regularCount * 0.25) + (n.hasNukes ? 0.20 : 0);
   if (!useSingularity && hasFallbackSpillover) {
     wonderBonus += 0.15;
   }
@@ -464,11 +464,14 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
   return world;
 }
 
-export function applyPendingPeerSync(st, n, frontierPerCapita = 0) {
+export function applyPendingPeerSync(st, n, frontierPerCapitaOrWorld = 0) {
   if (!st || !n) return false;
   if (!(st.flags instanceof Set)) {
     st.flags = new Set(Array.isArray(st.flags) ? st.flags : []);
   }
+  const frontierPerCapita = typeof frontierPerCapitaOrWorld === 'object' && frontierPerCapitaOrWorld !== null
+    ? Number(frontierPerCapitaOrWorld.frontierPerCapita ?? 0)
+    : Number(frontierPerCapitaOrWorld ?? 0);
 
   // Sync ongoing world war flag cleanly without touching scripted flags
   if (n.atWarWith) {
@@ -813,7 +816,9 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
     // Rare nuclear strike in desperate or escalatory war
     const hasBothNukes = att.hasNukes && def.hasNukes;
     const isAggressiveWar = att.diplo === 'expansion' || att.diplo === 'wolf_diplomacy' || def.diplo === 'expansion' || def.diplo === 'wolf_diplomacy';
-    const nukeEscProb = (hasBothNukes || world.doomsdayClock >= 30) ? 0.04 : (isAggressiveWar ? 0.025 : 0.008);
+    const nukeEscProb = hasBothNukes
+      ? (world.doomsdayClock >= 30 ? 0.09 : 0.05)
+      : (world.doomsdayClock >= 35 ? 0.04 : (isAggressiveWar ? 0.025 : 0.008));
     if ((att.hasNukes || def.hasNukes) && duration >= 2 && rng.chance(nukeEscProb)) {
       war.nuclear = true;
       world.nuclearWinter = clamp(world.nuclearWinter + rng.float(14, 26), 0, 100);
@@ -842,7 +847,10 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       continue;
     }
 
-    const shouldConclude = duration >= 3 || (!att.hasNukes && !def.hasNukes && Math.abs(attPower - defPower) > 14) || (duration >= 2 && Math.abs(attPower - defPower) > 14) || rng.chance(0.4);
+    const shouldConclude = duration >= 3
+      || (!att.hasNukes && !def.hasNukes && Math.abs(attPower - defPower) > 14)
+      || (duration >= 2 && (Math.abs(attPower - defPower) > 14 || rng.chance(0.4)))
+      || (!hasBothNukes && rng.chance(0.4));
     if (!shouldConclude) continue;
 
     const victor = attPower >= defPower ? att : def;
@@ -963,6 +971,14 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
         let targetScore = (1 - dist) * 28 + (att.mil - def.mil) * 0.35 + rng.float(0, 18);
         if (def.continent === att.continent) targetScore += 10;
         if (def.hasNukes && !att.hasNukes) targetScore -= 45;
+        if (
+          att.hasNukes
+          && def.hasNukes
+          && (att.diplo === 'expansion' || att.diplo === 'wolf_diplomacy')
+          && (def.diplo === 'expansion' || def.diplo === 'wolf_diplomacy')
+        ) {
+          targetScore += 22;
+        }
         if (def.isPlayer && def.diplo === 'ally_bloc') targetScore -= 18;
         if (def.isPlayer && def.hasNukes && def.diplo !== 'expansion' && def.diplo !== 'wolf_diplomacy') targetScore -= 14;
         if (targetScore > bestScore) {

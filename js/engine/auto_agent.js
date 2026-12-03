@@ -161,9 +161,11 @@ function scoreOption(st, world, opt, strategy, rng) {
     }
   }
   if (opt.claimSingularity) {
-    score += strategy === 'tech' || strategy === 'expansion' || strategy === 'targeted' ? 45 : 28;
+    score += strategy === 'tech' || strategy === 'expansion' || strategy === 'targeted'
+      ? 45
+      : (strategy === 'military' ? 0 : 28);
   }
-  if (Array.isArray(opt.addWonders) && opt.addWonders.length > 0) {
+  if (Array.isArray(opt.addWonders) && opt.addWonders.length > 0 && strategy !== 'military') {
     score += opt.addWonders.length * 20;
   }
 
@@ -257,8 +259,8 @@ function tryUpgradeTechTracks(st, year, strategy, rng) {
     ? [...TECH_TRACK_IDS].sort(() => rng.float(-1, 1))
     : (TECH_PRIORITY_BY_STRATEGY[strategy] || TECH_PRIORITY_BY_STRATEGY.balanced);
 
-  const reserve = strategy === 'tech' || strategy === 'targeted' ? 18 : (strategy === 'military' ? 12 : 28);
-  const maxUpgrades = strategy === 'random' ? 1 : 2;
+  const reserve = strategy === 'tech' || strategy === 'targeted' ? 18 : (strategy === 'military' ? 24 : 28);
+  const maxUpgrades = (strategy === 'random' || strategy === 'military') ? 1 : 2;
   let upgrades = 0;
   for (let i = 0; i < order.length && upgrades < maxUpgrades; i++) {
     const trackId = order[i];
@@ -267,6 +269,7 @@ function tryUpgradeTechTracks(st, year, strategy, rng) {
     const track = TECH_TRACKS[trackId];
     if (!track || lvl >= track.maxLevel) continue;
     if (strategy === 'random' && lvl >= 2 && !rng.chance(0.2)) continue;
+    if (strategy === 'military' && i >= 3) continue;
     const reqTech = track.minTechByLevel[lvl];
     const cost = track.treasuryCostByLevel[lvl];
     if (Number(st.tech ?? 0) >= reqTech && Number(st.treasury ?? 0) >= cost + reserve) {
@@ -289,8 +292,7 @@ function pickDesiredBudgetFocus(st, strategy, rng) {
     case 'tech':
       return Number(st.treasury ?? 0) >= 24 ? 'tech_gamble' : 'balanced';
     case 'military':
-      if (Number(st.economy ?? 50) < 55) return 'industry';
-      return Number(st.treasury ?? 0) >= 48 ? 'military' : 'balanced';
+      return Number(st.treasury ?? 0) >= 16 ? 'military' : 'industry';
     case 'expansion':
       return Number(st.economy ?? 50) >= 42 && Number(st.treasury ?? 0) >= 24 ? 'military' : 'industry';
     case 'tax_haven':
@@ -319,7 +321,7 @@ function pickDesiredDiploStance(st, strategy, rng) {
     case 'expansion':
       return 'expansion';
     case 'military':
-      return Number(st.military ?? 50) >= 75 && Number(st.treasury ?? 0) >= 55 ? 'expansion' : 'wolf_diplomacy';
+      return Number(st.military ?? 50) >= 70 && Number(st.stability ?? 50) >= 48 ? 'expansion' : 'wolf_diplomacy';
     case 'tech':
     case 'targeted':
       return st.hasNukes ? 'neutral' : 'ally_bloc';
@@ -347,11 +349,22 @@ function pickDesiredSecretProject(st, year, strategy, rng) {
     return candidates.length > 0 ? rng.pick(candidates) : null;
   }
 
+  if (strategy === 'military' || strategy === 'expansion') {
+    if (!st.hasNukes && diplo !== 'ally_bloc' && Number(st.treasury ?? 0) >= 35) {
+      return 'nuke';
+    }
+    if (strategy === 'military' && year >= 2032 && st.hasNukes) {
+      if ((levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) return 'ai_overlord';
+      if ((levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) return 'space_elevator';
+    }
+    return null;
+  }
+
   if (year >= 2060 && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) {
     return 'star_ark';
   }
   if (year >= 2026 && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) {
-    if (strategy === 'tech' || strategy === 'balanced' || strategy === 'targeted' || strategy === 'military') {
+    if (strategy === 'tech' || strategy === 'balanced' || strategy === 'targeted') {
       return 'space_elevator';
     }
   }
@@ -360,9 +373,6 @@ function pickDesiredSecretProject(st, year, strategy, rng) {
   }
   if (year >= 2026 && (levels.biotech ?? 0) >= 2 && !wonders.has('immortality') && regime !== 'oligarchy') {
     return 'immortality';
-  }
-  if ((strategy === 'military' || strategy === 'expansion') && !st.hasNukes && diplo !== 'ally_bloc' && Number(st.treasury ?? 0) >= 45) {
-    return 'nuke';
   }
   return null;
 }
