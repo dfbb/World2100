@@ -10,6 +10,7 @@ import { makeRng } from '../rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { histVal } from '../data/world_history.js';
 import { BOTTOM_50_POP_ISO3 } from '../data/endings.js';
+import { serializeCountryState } from './sim.js';
 
 function clamp(val, min, max) {
   const num = Number(val);
@@ -404,6 +405,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
       singularityMult: 1,
       atWarWith: null,
       warCooldownUntil: 2000,
+      pendingPeerSync: [],
       powerScore: 0,
       prosperityScore: 0,
       powerRank: 0,
@@ -460,9 +462,75 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
   return world;
 }
 
+export function applyPendingPeerSync(st, n) {
+  if (!st || !n) return false;
+  if (!(st.flags instanceof Set)) {
+    st.flags = new Set(Array.isArray(st.flags) ? st.flags : []);
+  }
+
+  // Sync ongoing world war flag cleanly without touching scripted flags
+  if (n.atWarWith) {
+    st.flags.add('at_war');
+    st.flags.add('ever_at_war');
+    st.flags.add('_world_war_active');
+  } else if (st.flags.has('_world_war_active')) {
+    st.flags.delete('_world_war_active');
+    st.flags.delete('at_war');
+  }
+
+  const queue = n.pendingPeerSync;
+  if (!Array.isArray(queue) || queue.length === 0) return false;
+
+  for (let i = 0; i < queue.length; i++) {
+    const entry = queue[i];
+    if (!entry) continue;
+    if (Number.isFinite(entry.popDelta) && entry.popDelta !== 0) {
+      st.pop = Math.max(100, Math.round(Number(st.pop ?? 100) + entry.popDelta));
+    }
+    if (Number.isFinite(entry.gdpDelta) && entry.gdpDelta !== 0) {
+      st.gdp = Math.max(1, Math.round(Number(st.gdp ?? 1) + entry.gdpDelta));
+    }
+    st.gdpPpp = Math.round(Number(st.gdp ?? 1) / Math.max(1, Number(st.pop ?? 1)));
+    if (Number.isFinite(entry.stabilityDelta) && entry.stabilityDelta !== 0) {
+      st.stability = clamp(Number(st.stability ?? 50) + entry.stabilityDelta, 0, 100);
+    }
+    if (Number.isFinite(entry.prestigeDelta) && entry.prestigeDelta !== 0) {
+      st.prestige = clamp(Number(st.prestige ?? 50) + entry.prestigeDelta, 0, 100);
+    }
+    if (Number.isFinite(entry.warsFoughtDelta) && entry.warsFoughtDelta !== 0) {
+      st.warsFought = Math.max(0, Number(st.warsFought ?? 0) + entry.warsFoughtDelta);
+      st.flags.add('ever_at_war');
+    }
+    if (Number.isFinite(entry.annexedCountDelta) && entry.annexedCountDelta !== 0) {
+      st.annexedCount = Math.max(0, Number(st.annexedCount ?? 0) + entry.annexedCountDelta);
+      if (st.annexedCount > 0) st.flags.add('conquered_rivals');
+    }
+  }
+
+  n.pendingPeerSync = [];
+  return true;
+}
+
+function recordPeerWarOutcome(n, evalYear, deltas) {
+  if (!n || !n.isPeer) return;
+  if (!Array.isArray(n.pendingPeerSync)) n.pendingPeerSync = [];
+  n.pendingPeerSync.push({
+    year: evalYear,
+    popDelta: deltas.popDelta ?? 0,
+    gdpDelta: deltas.gdpDelta ?? 0,
+    stabilityDelta: deltas.stabilityDelta ?? 0,
+    prestigeDelta: deltas.prestigeDelta ?? 0,
+    warsFoughtDelta: deltas.warsFoughtDelta ?? 1,
+    annexedCountDelta: deltas.annexedCountDelta ?? 0,
+  });
+}
+
 export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim = true) {
   if (!st || !n) return;
   const evalYear = Number(world.year ?? 2000);
+  if (!(st.wonders instanceof Set)) {
+    st.wonders = new Set(Array.isArray(st.wonders) ? st.wonders : []);
+  }
 
   n.pop = Math.max(100, Number(st.pop ?? n.pop));
   n.gdp = Math.max(1, Number(st.gdp ?? n.gdp));
@@ -487,9 +555,9 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
   }
   n.hasNukes = Boolean(st.hasNukes);
   n.nukeStatus = st.nukeStatus || (n.hasNukes ? 'declared' : 'none');
-  n.wonders = toWonderArray(st.wonders);
 
   if (st.dead) {
+    n.wonders = toWonderArray(st.wonders);
     n.status = mapDeathReasonToStatus(st.deathReason);
     if (n.status === 'fallen' && !n.fallenTo && st.fallenTo) {
       n.fallenTo = st.fallenTo;
@@ -497,6 +565,36 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
     releaseSingularityIfHeld(world, n.iso3);
     return;
   }
+
+  // Reconcile externally claimed global SingularityBonus back into CountryState and keep wonders intact
+  if (evalYear >= 2026 && world.singularityHolders) {
+    for (const [track, wonderId] of [['agi', 'agi_dominance'], ['superhuman', 'superhuman_legion']]) {
+      const holder = world.singularityHolders[track];
+      if (holder === n.iso3) {
+        const mult = clamp(Number(n.singularityMult ?? 1) >= 3 ? Number(n.singularityMult) : 4, 3, 5);
+        n.singularityMult = mult;
+        if (!n.singularityTrack) n.singularityTrack = track;
+        if (!st.singularityTrack) st.singularityTrack = track;
+        st.singularityMult = mult;
+        st.wonders.add(wonderId);
+      } else if (holder && holder !== n.iso3 && st.singularityTrack === track) {
+        st.singularityTrack = null;
+        st.singularityMult = 1;
+      }
+    }
+  }
+
+  const mergedWonders = new Set(st.wonders);
+  for (const w of toWonderArray(n.wonders)) {
+    if (
+      (w === 'agi_dominance' && world.singularityHolders?.agi === n.iso3)
+      || (w === 'superhuman_legion' && world.singularityHolders?.superhuman === n.iso3)
+    ) {
+      mergedWonders.add(w);
+      st.wonders.add(w);
+    }
+  }
+  n.wonders = Array.from(mergedWonders);
 
   if (allowSingularityClaim && evalYear >= 2026) {
     if (hasEntry(st.wonders, 'agi_dominance') || (st.singularityTrack === 'agi' && Number(st.singularityMult ?? 1) >= 3)) {
@@ -723,6 +821,14 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       if (peerByIso3.has(nukedSide.iso3)) {
         markPeerDeadFromWorld(peerByIso3.get(nukedSide.iso3), evalYear, 'nuked', null);
       }
+      if (victorSide.isPeer) {
+        victorSide.stab = clamp(victorSide.stab - 5, 0, 100);
+        victorSide.stability = victorSide.stab;
+        recordPeerWarOutcome(victorSide, evalYear, {
+          stabilityDelta: -5,
+          warsFoughtDelta: 1,
+        });
+      }
       endedWars += 1;
       continue;
     }
@@ -750,6 +856,14 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       victor.prestige = clamp(victor.prestige - 4, 0, 100);
       victor.stab = clamp(victor.stab - 5, 0, 100);
       victor.stability = victor.stab;
+      recordPeerWarOutcome(victor, evalYear, {
+        popDelta: popGain,
+        gdpDelta: gdpGain,
+        prestigeDelta: -4,
+        stabilityDelta: -5,
+        warsFoughtDelta: 1,
+        annexedCountDelta: 1,
+      });
 
       loser.status = 'fallen';
       loser.fallenTo = victor.iso3;
@@ -762,13 +876,24 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
     } else {
       // Reparations / stalemate settlement
       const transfer = Math.round(loser.gdp * 0.03);
+      const repGain = Math.round(transfer * 0.7);
       loser.gdp = Math.max(1, loser.gdp - transfer);
-      victor.gdp = Math.max(1, victor.gdp + Math.round(transfer * 0.7));
+      victor.gdp = Math.max(1, victor.gdp + repGain);
       loser.gdpPpp = Math.round(loser.gdp / Math.max(1, loser.pop));
       victor.gdpPpp = Math.round(victor.gdp / Math.max(1, victor.pop));
       loser.stab = clamp(loser.stab - 6, 0, 100);
       loser.stability = loser.stab;
       victor.prestige = clamp(victor.prestige + 4, 0, 100);
+      recordPeerWarOutcome(victor, evalYear, {
+        gdpDelta: repGain,
+        prestigeDelta: 4,
+        warsFoughtDelta: 1,
+      });
+      recordPeerWarOutcome(loser, evalYear, {
+        gdpDelta: -transfer,
+        stabilityDelta: -6,
+        warsFoughtDelta: 1,
+      });
       war.outcome = 'treaty';
     }
 
@@ -954,6 +1079,21 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     endedWars = geo.endedWars;
     annexations = geo.annexations;
     ongoingCount = geo.ongoingCount;
+
+    // Immediately reconcile any world war results onto peer CountryStates present in peerByIso3
+    for (const [iso3, peer] of peerByIso3.entries()) {
+      const wn = world.nations[iso3];
+      if (!wn || !peer?.state || peer.dead || peer.state.dead) continue;
+      const synced = applyPendingPeerSync(peer.state, wn);
+      if (synced && Number(peer.state.year) === evalYear) {
+        const updatedSnap = serializeCountryState(peer.state);
+        peer._lastAliveYear = evalYear;
+        peer._lastAliveSnapshot = updatedSnap;
+        if (evalYear % 5 === 0 && peer.snapshots instanceof Map) {
+          peer.snapshots.set(evalYear, structuredClone(updatedSnap));
+        }
+      }
+    }
   }
 
   refreshRankings(world);

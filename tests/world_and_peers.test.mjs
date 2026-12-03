@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { histVal } from '../js/data/world_history.js';
+import { evaluateEnding } from '../js/data/endings.js';
 import {
   createCountryState,
   stepCountryYear,
@@ -285,6 +286,152 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     const snap = getTakeoverSnapshot(peers[0], 2030);
     snap.snapshot.gdp = 123;
     assert.notEqual(getTakeoverSnapshot(peers[0], 2030).snapshot.gdp, 123);
+  });
+
+  it('reconciles externally claimed SingularityBonus back into playerSt and preserves wonders across stepWorldYear', () => {
+    const rng = makeRng(808);
+    const world = createWorldState('SGP', rng);
+    const player = createCountryState('SGP', makeRng(809));
+    for (let y = 2001; y <= 2035; y++) {
+      stepCountryYear(player, world.getWorldCtx('SGP'));
+      stepWorldYear(world, player, [], rng);
+    }
+
+    // Externally claim SingularityBonus without manually touching player.wonders or player.singularityMult
+    assert.equal(claimSingularityBonus(world, 'SGP', 'agi', 4), true);
+    assert.equal(player.singularityMult, 1);
+    assert.equal(player.wonders.has('agi_dominance'), false);
+
+    stepCountryYear(player, world.getWorldCtx('SGP'));
+    stepWorldYear(world, player, [], rng);
+
+    assert.equal(player.singularityTrack, 'agi');
+    assert.equal(player.singularityMult, 4);
+    assert.equal(player.wonders.has('agi_dominance'), true);
+    assert.equal(world.nations.SGP.wonders.includes('agi_dominance'), true);
+    assert.equal(world.singularityHolders.agi, 'SGP');
+    assert.equal(evaluateEnding(player, world.getWorldCtx('SGP')).id, 'agi_hegemon');
+  });
+
+  it('retains peer war reparations and counter-annexation gains across subsequent stepPeersYear ticks', () => {
+    const rng = makeRng(909);
+    const world = createWorldState('BRA', rng);
+    const peers = createPeers('BRA', world, makeRng(910), 4);
+
+    for (let y = 2001; y <= 2035; y++) {
+      stepPeersYear(peers, world);
+      stepWorldYear(world, null, peers, rng);
+    }
+
+    // 1. Peer wins counter-annexation against weaker AI attacker (evaluated via world_sim without peers arg, then synced in stepPeersYear)
+    const winPeer = peers[0];
+    const attIso = COUNTRIES_193.find((c) => c.iso3 !== 'BRA' && !peers.some((p) => p.iso3 === c.iso3) && world.nations[c.iso3].status === 'active').iso3;
+    const attNation = world.nations[attIso];
+    const winNation = world.nations[winPeer.iso3];
+    attNation.mil = 5;
+    attNation.stab = 5;
+    attNation.hasNukes = false;
+    attNation.pop = 10_000_000;
+    attNation.gdp = 50_000_000_000;
+    winNation.mil = 95;
+    winNation.stab = 90;
+    winNation.diplo = 'expansion';
+    winPeer.state.military = 95;
+    winPeer.state.stability = 90;
+    winPeer.state.policies.diploStance = 'expansion';
+
+    const preWinPop = winPeer.state.pop;
+    const preWinGdp = winPeer.state.gdp;
+    winNation.atWarWith = attIso;
+    attNation.atWarWith = winPeer.iso3;
+    world.globalWars.push({
+      id: `war_2035_${attIso}_${winPeer.iso3}`,
+      startYear: 2035,
+      endYear: null,
+      attacker: attIso,
+      defender: winPeer.iso3,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    // Deterministic RNG forcing annexation resolution on non-nuclear decisive gap
+    const annexRng = {
+      next: () => 0.1,
+      float: () => 0,
+      int: (min) => min,
+      weighted: () => 0,
+      chance: (p) => p >= 0.5,
+      pick: (arr) => arr[0],
+    };
+
+    // Call stepWorldYear WITHOUT peers to verify pendingPeerSync persists until stepPeersYear
+    stepWorldYear(world, null, null, annexRng);
+    assert.equal(attNation.status, 'fallen');
+    assert.equal(attNation.fallenTo, winPeer.iso3);
+    assert.ok(winNation.pendingPeerSync.length > 0);
+
+    // Step peers across multiple years and confirm gains are NOT erased
+    for (let y = 2036; y <= 2038; y++) {
+      stepPeersYear(peers, world);
+      stepWorldYear(world, null, peers, rng);
+    }
+    assert.equal(winPeer.state.warsFought >= 1, true);
+    assert.equal(winPeer.state.annexedCount >= 1, true);
+    assert.ok(winPeer.state.pop > preWinPop + 2_000_000, `expected annexed pop gain retained, got ${winPeer.state.pop} vs ${preWinPop}`);
+    assert.ok(winPeer.state.gdp > preWinGdp + 10_000_000_000, `expected annexed gdp gain retained, got ${winPeer.state.gdp} vs ${preWinGdp}`);
+    assert.equal(world.nations[winPeer.iso3].pop, winPeer.state.pop);
+
+    // 2. Peer loses non-lethal treaty reparations when stepWorldYear runs WITH peers
+    const losePeer = peers[1];
+    const strongAttIso = COUNTRIES_193.find(
+      (c) => c.iso3 !== 'BRA' && !peers.some((p) => p.iso3 === c.iso3) && world.nations[c.iso3].status === 'active' && !world.nations[c.iso3].atWarWith,
+    ).iso3;
+    const strongAtt = world.nations[strongAttIso];
+    const loseNation = world.nations[losePeer.iso3];
+    strongAtt.mil = 99;
+    strongAtt.gdp = 20_000_000_000_000;
+    loseNation.mil = 5;
+    loseNation.stab = 80;
+    loseNation.hasNukes = true; // blocks annexation -> guaranteed treaty reparations
+    losePeer.state.military = 5;
+    losePeer.state.stability = 80;
+    losePeer.state.hasNukes = true;
+
+    const preLoseGdp = losePeer.state.gdp;
+    const preLoseStab = losePeer.state.stability;
+    const preLoseWars = losePeer.state.warsFought;
+    strongAtt.atWarWith = losePeer.iso3;
+    loseNation.atWarWith = strongAttIso;
+    world.globalWars.push({
+      id: `war_2037_${strongAttIso}_${losePeer.iso3}`,
+      startYear: 2037,
+      endYear: null,
+      attacker: strongAttIso,
+      defender: losePeer.iso3,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    const treatyRng = {
+      next: () => 0.9,
+      float: () => 0,
+      int: (min) => min,
+      weighted: () => 0,
+      chance: (p) => p >= 0.4,
+      pick: (arr) => arr[0],
+    };
+    stepWorldYear(world, null, peers, treatyRng);
+    assert.equal(loseNation.status, 'active');
+    assert.ok(losePeer.state.gdp < preLoseGdp, 'expected reparation gdp deduction applied to peer.state');
+    assert.ok(losePeer.state.stability < preLoseStab, 'expected stability loss applied to peer.state');
+    assert.equal(losePeer.state.warsFought, preLoseWars + 1);
+
+    const postTreatyGdp = losePeer.state.gdp;
+    stepPeersYear(peers, world);
+    assert.equal(losePeer.state.warsFought, preLoseWars + 1);
+    assert.ok(world.nations[losePeer.iso3].gdp <= postTreatyGdp * 1.25, 'subsequent stepPeersYear must not revert reparation deduction');
   });
 
   it('evolves 193 nations for a full century cleanly in < 10ms per year without Chinese strings', () => {

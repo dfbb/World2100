@@ -20,6 +20,7 @@ import {
   getWorldCtx,
   refreshRankings,
   syncCountryStateIntoNation,
+  applyPendingPeerSync,
 } from './world_sim.js';
 
 function clamp(val, min, max) {
@@ -217,6 +218,10 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
     const evalYear = Number(world?.year) > Number(peer.state.year)
       ? Number(world.year)
       : Number(peer.state.year ?? 2000) + 1;
+
+    if (evalYear > 2026 && wn) {
+      applyPendingPeerSync(peer.state, wn);
+    }
 
     const preStepYear = Number(peer.state.year ?? 2000);
     const preStepSnapshot = serializeCountryState(peer.state);
