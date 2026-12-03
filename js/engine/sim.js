@@ -328,6 +328,7 @@ export function createCountryState(iso3, rng, opts = {}) {
     policies,
     diploCooldownUntil: 2000,
     regimePainUntil: 2000,
+    regimePainYearsRemaining: 0,
     secretProgress: 0,
     techLevels,
     factions: computeInitialFactions(init, policies),
@@ -392,6 +393,11 @@ export function switchPolicy(st, slot, value) {
   const optDef = slotDef.options?.[value];
   if (!optDef) return { ok: false, reason: 'invalid_option' };
   if (st.policies?.[slot] === value) return { ok: false, reason: 'same_policy' };
+  if (slot === 'secretProject' && value !== 'none') {
+    if ((value === 'nuke' && st.hasNukes) || hasSetEntry(st.wonders, value)) {
+      return { ok: false, reason: 'already_completed' };
+    }
+  }
 
   const year = Number(st.year ?? 2000);
   if (year < (optDef.minYear ?? 2000)) {
@@ -425,6 +431,7 @@ export function switchPolicy(st, slot, value) {
     st.diploCooldownUntil = year + slotDef.cooldownYears;
   }
   if (slotDef.transitionPainYears > 0) {
+    st.regimePainYearsRemaining = slotDef.transitionPainYears;
     st.regimePainUntil = year + slotDef.transitionPainYears;
   }
   if (slotDef.resetOnSwitch) {
@@ -543,6 +550,15 @@ function ensureStateCollections(st) {
   if (!Array.isArray(st.historyLog)) st.historyLog = [];
   if (!Array.isArray(st.yearMarks)) st.yearMarks = [];
   if (!Array.isArray(st.eraStamps)) st.eraStamps = [];
+  if (!Number.isFinite(st.regimePainYearsRemaining)) {
+    const painUntil = Number(st.regimePainUntil);
+    const curYear = Number(st.year ?? 2000);
+    st.regimePainYearsRemaining = Number.isFinite(painUntil) && painUntil > curYear
+      ? Math.max(0, Math.min(3, Math.round(painUntil - curYear)))
+      : 0;
+  } else {
+    st.regimePainYearsRemaining = Math.max(0, Math.round(st.regimePainYearsRemaining));
+  }
 }
 
 function stepMacroEconomy(st, evalYear, era, worldCtx, bureaucracyDrag, nuclearWinter) {
@@ -737,8 +753,10 @@ function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestAc
           globalists: 'parliament',
         };
         const nextRegime = coupRegimeByFaction[id] || 'parliament';
+        const painYears = POLICY_SLOTS.regimeTrack.transitionPainYears || 3;
         st.policies.regimeTrack = nextRegime;
-        st.regimePainUntil = evalYear + 3;
+        st.regimePainYearsRemaining = painYears;
+        st.regimePainUntil = evalYear + painYears;
         applyEffects(st, { stability: -16, economy: -10, prestige: -10 });
         st.factions[id] = 35;
         st.factionLowYears[id] = 0;
@@ -832,19 +850,22 @@ export function stepCountryYear(st, worldCtx = {}) {
   }
   applyEffects(st, metricDeltas);
 
-  // Regime transition pain window (spread across 3 years)
+  // Regime transition pain window (exact 3 steps regardless of year-increment convention)
   const regimeDef = REGIME_DEFS[st.policies?.regimeTrack] || REGIME_DEFS.parliament;
   let painTreasuryDelta = 0;
-  if (evalYear < Number(st.regimePainUntil ?? 0) && regimeDef.transitionPainDeltas) {
-    const painMetrics = {};
-    for (const [k, v] of Object.entries(regimeDef.transitionPainDeltas)) {
-      if (k === 'treasury') {
-        painTreasuryDelta += v / 3;
-      } else {
-        painMetrics[k] = v / 3;
+  if (st.regimePainYearsRemaining > 0) {
+    if (regimeDef.transitionPainDeltas) {
+      const painMetrics = {};
+      for (const [k, v] of Object.entries(regimeDef.transitionPainDeltas)) {
+        if (k === 'treasury') {
+          painTreasuryDelta += v / 3;
+        } else {
+          painMetrics[k] = v / 3;
+        }
       }
+      applyEffects(st, painMetrics);
     }
-    applyEffects(st, painMetrics);
+    st.regimePainYearsRemaining -= 1;
   }
 
   // 2. Process due InertiaQueue items
@@ -1060,8 +1081,6 @@ export function serializeCountryState(st) {
  */
 export function restoreCountryState(snapshot) {
   const cloned = structuredClone(snapshot);
-  cloned.flags = new Set(cloned.flags || []);
-  cloned.wonders = new Set(cloned.wonders || []);
-  cloned.onceFired = new Set(cloned.onceFired || []);
+  ensureStateCollections(cloned);
   return cloned;
 }

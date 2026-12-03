@@ -114,6 +114,7 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(islRegime.ok, true);
     assert.equal(isl.pc, 1);
     assert.equal(isl.regimePainUntil, 2005);
+    assert.equal(isl.regimePainYearsRemaining, 3);
 
     // USA (>= 15M pop) regime switch costs 5 PC
     const usa = createCountryState('USA', makeRng(12));
@@ -122,6 +123,7 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(usaRegime.ok, true);
     assert.equal(usa.pc, 0);
     assert.equal(usa.regimePainUntil, 2003);
+    assert.equal(usa.regimePainYearsRemaining, 3);
 
     // Top 10 removes small-nation discount (SGP at powerRank <= 10 pays 5 PC, fails with 4 PC)
     const sgp = createCountryState('SGP', makeRng(13));
@@ -134,7 +136,18 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(switchPolicy(sgp, 'regimeTrack', 'parliament').ok, true);
     assert.equal(sgp.pc, 0);
 
-    // secretProject: era lock, tech gate, and zeroing secretProgress on switch
+    // secretProject: era lock, tech gate, already_completed guard, and zeroing secretProgress on switch
+    usa.pc = 10;
+    usa.year = 2025;
+    usa.secretProgress = 42;
+    const usaLedgerBefore = usa.secretLedger.length;
+    const nukeAlreadyOwned = switchPolicy(usa, 'secretProject', 'nuke');
+    assert.equal(nukeAlreadyOwned.ok, false);
+    assert.equal(nukeAlreadyOwned.reason, 'already_completed');
+    assert.equal(usa.pc, 10);
+    assert.equal(usa.secretLedger.length, usaLedgerBefore);
+    assert.equal(usa.secretProgress, 42);
+
     const techState = createCountryState('JPN', makeRng(14));
     techState.pc = 10;
     techState.year = 2025;
@@ -150,6 +163,87 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(switchPolicy(techState, 'secretProject', 'immortality').ok, true);
     assert.equal(techState.secretProgress, 0);
     assert.equal(techState.policies.secretProject, 'immortality');
+
+    // Completed wonder cannot be re-selected
+    techState.wonders.add('space_elevator');
+    techState.pc = 8;
+    techState.secretProgress = 30;
+    const wonderAlreadyOwned = switchPolicy(techState, 'secretProject', 'space_elevator');
+    assert.equal(wonderAlreadyOwned.ok, false);
+    assert.equal(wonderAlreadyOwned.reason, 'already_completed');
+    assert.equal(techState.pc, 8);
+    assert.equal(techState.secretProgress, 30);
+    assert.equal(techState.policies.secretProject, 'immortality');
+  });
+
+  it('applies regime transition pain for exactly 3 consecutive years (and after coup_reset) with 0 pain in year 4', () => {
+    const baseline = createCountryState('FRA', makeRng(15));
+    baseline.policies.regimeTrack = 'technocracy';
+    baseline.regimePainYearsRemaining = 0;
+    baseline.cumulativeDebt = 0;
+
+    const switched = createCountryState('FRA', makeRng(15));
+    switched.cumulativeDebt = 0;
+    switched.pc = 10;
+    const sw = switchPolicy(switched, 'regimeTrack', 'technocracy');
+    assert.equal(sw.ok, true);
+    assert.equal(switched.regimePainYearsRemaining, 3);
+
+    // Step 4 consecutive years: 2001, 2002, 2003 (pain active), 2004 (no pain)
+    const deltasVsBaseline = [];
+    for (let y = 2001; y <= 2004; y++) {
+      // Align dynamic state before each step except pain counter to isolate exact per-year pain delta
+      switched.stability = baseline.stability;
+      switched.happiness = baseline.happiness;
+      switched.treasury = baseline.treasury;
+      switched.cumulativeDebt = baseline.cumulativeDebt;
+      switched.economy = baseline.economy;
+      switched.tech = baseline.tech;
+
+      stepCountryYear(baseline, makeWorldCtx({ year: y, powerRank: 20 }));
+      stepCountryYear(switched, makeWorldCtx({ year: y, powerRank: 20 }));
+
+      deltasVsBaseline.push({
+        year: y,
+        remainingAfter: switched.regimePainYearsRemaining,
+        stabilityDiff: Number((switched.stability - baseline.stability).toFixed(4)),
+        happinessDiff: Number((switched.happiness - baseline.happiness).toFixed(4)),
+        treasuryDiff: Number((switched.treasury - baseline.treasury).toFixed(4)),
+      });
+    }
+
+    assert.equal(deltasVsBaseline[0].remainingAfter, 2);
+    assert.equal(deltasVsBaseline[1].remainingAfter, 1);
+    assert.equal(deltasVsBaseline[2].remainingAfter, 0);
+    assert.equal(deltasVsBaseline[3].remainingAfter, 0);
+
+    // Years 1..3 each apply 1/3 of technocracy.transitionPainDeltas ({ stability: -4, happiness: -3, treasury: -4 })
+    const totalStab = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.stabilityDiff, 0);
+    const totalHappy = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.happinessDiff, 0);
+    const totalTreas = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.treasuryDiff, 0);
+    assert.ok(Math.abs(totalStab - (-4)) < 0.01, `expected cumulative stability pain -4, got ${totalStab}`);
+    assert.ok(Math.abs(totalHappy - (-3)) < 0.01, `expected cumulative happiness pain -3, got ${totalHappy}`);
+    assert.ok(Math.abs(totalTreas - (-4)) < 0.05, `expected cumulative treasury pain -4, got ${totalTreas}`);
+
+    // Year 4 applies zero transition pain
+    assert.equal(deltasVsBaseline[3].stabilityDiff, 0);
+    assert.equal(deltasVsBaseline[3].happinessDiff, 0);
+    assert.equal(deltasVsBaseline[3].treasuryDiff, 0);
+
+    // Coup reset also grants exact 3 full years of transition pain on subsequent steps
+    const coupSt = createCountryState('BRA', makeRng(16));
+    coupSt.year = 2030;
+    coupSt.activeUltimatums.hawks = { issuedYear: 2028, deadlineYear: 2030 };
+    coupSt.factions.hawks = 10;
+    stepCountryYear(coupSt, makeWorldCtx({ year: 2031 }));
+    assert.equal(coupSt.policies.regimeTrack, 'strongman');
+    assert.equal(coupSt.regimePainYearsRemaining, 3);
+    stepCountryYear(coupSt, makeWorldCtx({ year: 2032 }));
+    assert.equal(coupSt.regimePainYearsRemaining, 2);
+    stepCountryYear(coupSt, makeWorldCtx({ year: 2033 }));
+    assert.equal(coupSt.regimePainYearsRemaining, 1);
+    stepCountryYear(coupSt, makeWorldCtx({ year: 2034 }));
+    assert.equal(coupSt.regimePainYearsRemaining, 0);
   });
 });
 
