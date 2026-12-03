@@ -150,10 +150,11 @@ describe('i18n core, 13-language metadata, RTL switching, and 193-country names'
       } else {
         assert.equal(lang.m1Ready, false);
       }
+      assert.equal(lang.m3Ready, true, `Expected m3Ready=true for ${lang.code}`);
     }
   });
 
-  it('interpolates t(ui.year_label) cleanly in zh-CN & en and falls back to en on missing/M3 langs', async () => {
+  it('interpolates t(ui.year_label) cleanly across all 13 languages including RTL ar', async () => {
     const i18n = await import('../js/i18n/index.js');
     const mockDoc = createMockDocument();
     const prevDoc = globalThis.document;
@@ -179,19 +180,27 @@ describe('i18n core, 13-language metadata, RTL switching, and 193-country names'
       assert.equal(/\{[^}]+\}/.test(enYear), false, `Stray placeholder in ${enYear}`);
       assert.notEqual(zhYear, enYear);
 
-      // M3 RTL language ar: updates html dir="rtl" and falls back cleanly to English strings
+      // M3 RTL language ar: updates html dir="rtl" and renders localized Arabic bundle dynamically
       await i18n.setLang('ar');
       assert.equal(i18n.getLang(), 'ar');
       assert.equal(mockDoc.documentElement.lang, 'ar');
       assert.equal(mockDoc.documentElement.dir, 'rtl');
-      const arFallbackYear = i18n.t('ui.year_label', { year: 2050 });
-      assert.equal(arFallbackYear, enYear);
+      const arYear = i18n.t('ui.year_label', { year: 2050 });
+      assert.ok(arYear.includes('2050'), `Expected 2050 in ar year label: ${arYear}`);
+      assert.match(arYear, /[\u0600-\u06FF]/, `Expected Arabic characters in ${arYear}`);
+      assert.notEqual(arYear, enYear);
 
-      // Another M3 language (fr) falls back to en seamlessly
-      await i18n.setLang('fr');
-      assert.equal(i18n.getLang(), 'fr');
-      assert.equal(mockDoc.documentElement.dir, 'ltr');
-      assert.equal(i18n.t('ui.year_label', { year: 2050 }), enYear);
+      // All 13 languages switch dynamically without raw keys or stray placeholders
+      for (const langMeta of i18n.SUPPORTED_LANGS) {
+        await i18n.setLang(langMeta.code);
+        assert.equal(i18n.getLang(), langMeta.code);
+        assert.equal(mockDoc.documentElement.dir, langMeta.dir);
+        const label = i18n.t('ui.year_label', { year: 2050 });
+        assert.ok(label.includes('2050'), `Missing 2050 in ${langMeta.code}: ${label}`);
+        assert.notEqual(label, 'ui.year_label');
+        assert.equal(/\{[^}]+\}/.test(label), false, `Stray placeholder in ${langMeta.code}: ${label}`);
+      }
+      assert.equal(i18n.t('missing.probe_key'), 'missing.probe_key');
 
       // tEvent merges & interpolates placeholders cleanly
       await i18n.setLang('zh-CN');

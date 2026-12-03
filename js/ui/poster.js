@@ -5,7 +5,7 @@
  * title + satirical summary, 4 keyword capsules, 100-year spectrum strip, era stamps, and quotes.
  */
 
-import { t, countryName, getLang } from '../i18n/index.js';
+import { t, countryName, getLang, getDir, biDiIsolate } from '../i18n/index.js';
 import { evaluateEnding } from '../data/endings.js';
 import { EVENTS_BY_ID } from '../data/events/index.js';
 import { computeOfficialMoods } from '../engine/mood.js';
@@ -29,6 +29,89 @@ const PALETTE = Object.freeze({
   mid: '#C9BFA8',
 });
 
+const FONT_SANS_STACK = [
+  '"Noto Sans"',
+  '"IBM Plex Sans"',
+  '"Noto Sans CJK SC"',
+  '"Noto Sans SC"',
+  '"PingFang SC"',
+  '"Microsoft YaHei"',
+  '"Noto Sans CJK TC"',
+  '"Noto Sans TC"',
+  '"Noto Sans CJK JP"',
+  '"Hiragino Sans"',
+  '"Noto Sans CJK KR"',
+  '"Malgun Gothic"',
+  '"Noto Sans Devanagari"',
+  '"Kohinoor Devanagari"',
+  '"Noto Sans Arabic"',
+  '"Tahoma"',
+  '"Geeza Pro"',
+  '"Liberation Sans"',
+  '"DejaVu Sans"',
+  'sans-serif',
+].join(',');
+
+const FONT_SERIF_STACK = [
+  '"Noto Serif"',
+  '"Noto Serif SC"',
+  '"Source Han Serif SC"',
+  '"Noto Serif CJK SC"',
+  '"Noto Serif CJK TC"',
+  '"Noto Serif CJK JP"',
+  '"Hiragino Mincho ProN"',
+  '"Noto Serif CJK KR"',
+  '"Noto Serif Devanagari"',
+  '"Kohinoor Devanagari"',
+  '"Noto Naskh Arabic"',
+  '"Noto Sans Arabic"',
+  '"Tahoma"',
+  '"Geeza Pro"',
+  '"Liberation Serif"',
+  '"DejaVu Serif"',
+  'Georgia',
+  'serif',
+].join(',');
+
+const FONT_MONO_STACK = [
+  '"IBM Plex Mono"',
+  '"JetBrains Mono"',
+  '"Noto Sans Mono"',
+  '"Noto Sans"',
+  '"Noto Sans CJK SC"',
+  '"Noto Sans Devanagari"',
+  '"Noto Sans Arabic"',
+  '"DejaVu Sans Mono"',
+  '"DejaVu Sans"',
+  'monospace',
+].join(',');
+
+const LTR_CORE = '(?:#\\d+|[A-Za-z0-9$][A-Za-z0-9.,:%$+\\-–—/#]*[A-Za-z0-9%$]|[+-]?\\d+(?:[.,]\\d+)?%?|[A-Za-z0-9])';
+const LTR_SPAN_RE = new RegExp(`${LTR_CORE}(?:[ \\t]+(?:[–—\\-][ \\t]+)?${LTR_CORE})*`, 'g');
+
+function makeFont(sizePx, { weight = '400', style = '', family = FONT_SANS_STACK } = {}) {
+  const parts = [];
+  if (style) parts.push(style);
+  if (weight) parts.push(String(weight));
+  parts.push(`${Math.round(sizePx)}px`);
+  parts.push(family);
+  return parts.join(' ');
+}
+
+function isolateRtlText(str, isRtl) {
+  const raw = String(str ?? '');
+  if (!isRtl || !raw || raw.includes('\u2066')) return raw;
+  return raw.replace(LTR_SPAN_RE, (m) => biDiIsolate(m));
+}
+
+function segmentGraphemes(str) {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return [...seg.segment(str)].map((s) => s.segment);
+  }
+  return [...str];
+}
+
 function roundRect(ctx, px, py, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(px + r, py);
@@ -39,37 +122,228 @@ function roundRect(ctx, px, py, w, h, r) {
   ctx.closePath();
 }
 
-function safeMeasureWidth(ctx, text, approxPx = 16) {
+function parseFontPx(fontStr) {
+  const m = String(fontStr || '').match(/(\d+(?:\.\d+)?)px/);
+  return m ? Number(m[1]) : 16;
+}
+
+function safeMeasureWidth(ctx, text, approxPx) {
   if (typeof ctx.measureText === 'function') {
     const res = ctx.measureText(text);
     if (res && Number.isFinite(res.width)) return res.width;
   }
-  return String(text || '').length * approxPx;
+  const px = approxPx ?? parseFontPx(ctx.font) * 0.62;
+  return String(text || '').length * px;
 }
 
-function wrapTextLines(ctx, text, maxWidth, maxLines = 3) {
+function tokenizeForWrap(ctx, raw, maxWidth, approxPx) {
+  if (/\s/.test(raw)) {
+    const words = raw.split(/\s+/).filter(Boolean);
+    const out = [];
+    for (const w of words) {
+      if (safeMeasureWidth(ctx, w, approxPx) <= maxWidth) {
+        out.push(w);
+      } else {
+        let chunk = '';
+        for (const g of segmentGraphemes(w)) {
+          const next = chunk + g;
+          if (safeMeasureWidth(ctx, next, approxPx) > maxWidth && chunk) {
+            out.push(chunk);
+            chunk = g;
+          } else {
+            chunk = next;
+          }
+        }
+        if (chunk) out.push(chunk);
+      }
+    }
+    return { units: out, sep: ' ' };
+  }
+  return { units: segmentGraphemes(raw), sep: '' };
+}
+
+function wrapTextFit(ctx, text, maxWidth, maxLines = 3, approxPx = 16) {
   const raw = String(text || '').trim();
-  if (!raw) return [];
-  const hasSpaces = /\s/.test(raw) && raw.split(/\s+/).length > 4;
-  const units = hasSpaces ? raw.split(/\s+/) : [...raw];
-  const sep = hasSpaces ? ' ' : '';
+  if (!raw) return { lines: [], truncated: false };
+  const { units, sep } = tokenizeForWrap(ctx, raw, maxWidth, approxPx);
 
   const lines = [];
   let current = '';
-  for (const unit of units) {
+  for (let i = 0; i < units.length; i += 1) {
+    const unit = units[i];
     const candidate = current ? `${current}${sep}${unit}` : unit;
-    if (safeMeasureWidth(ctx, candidate, 16) > maxWidth && current) {
+    if (safeMeasureWidth(ctx, candidate, approxPx) > maxWidth && current) {
+      if (lines.length + 1 >= maxLines) {
+        let trimmed = current;
+        while (trimmed.length > 1 && safeMeasureWidth(ctx, `${trimmed}…`, approxPx) > maxWidth) {
+          trimmed = trimmed.slice(0, -1).trimEnd();
+        }
+        lines.push(`${trimmed}…`);
+        return { lines, truncated: true };
+      }
       lines.push(current);
       current = unit;
-      if (lines.length >= maxLines) break;
     } else {
       current = candidate;
     }
   }
-  if (current && lines.length < maxLines) {
+  if (current) {
     lines.push(current);
   }
-  return lines;
+  return { lines: lines.slice(0, maxLines), truncated: false };
+}
+
+function fitFontToWidth(ctx, text, {
+  maxSize = 24,
+  minSize = 14,
+  step = 2,
+  maxWidth = 900,
+  weight = '700',
+  style = '',
+  family = FONT_SANS_STACK,
+} = {}) {
+  const str = String(text || '');
+  let chosen = minSize;
+  for (let size = maxSize; size >= minSize; size -= step) {
+    ctx.font = makeFont(size, { weight, style, family });
+    if (safeMeasureWidth(ctx, str, size * 0.58) <= maxWidth) {
+      chosen = size;
+      break;
+    }
+  }
+  ctx.font = makeFont(chosen, { weight, style, family });
+  return { size: chosen, width: safeMeasureWidth(ctx, str, chosen * 0.58) };
+}
+
+function fitWrappedBlock(ctx, text, {
+  maxSize = 26,
+  minSize = 17,
+  step = 2,
+  maxWidth = 900,
+  maxLines = 3,
+  weight = '400',
+  style = '',
+  family = FONT_SERIF_STACK,
+} = {}) {
+  const raw = String(text || '').trim();
+  if (!raw) return { size: maxSize, lines: [], truncated: false };
+  let fallback = { size: minSize, lines: [], truncated: true };
+  for (let size = maxSize; size >= minSize; size -= step) {
+    ctx.font = makeFont(size, { weight, style, family });
+    const res = wrapTextFit(ctx, raw, maxWidth, maxLines, size * 0.58);
+    if (!res.truncated) {
+      return { size, lines: res.lines, truncated: false };
+    }
+    fallback = { size, lines: res.lines, truncated: true };
+  }
+  ctx.font = makeFont(fallback.size, { weight, style, family });
+  return fallback;
+}
+
+function fitTitleLines(ctx, text, {
+  maxSize = 54,
+  minSize = 24,
+  maxWidth = 900,
+  maxLines = 2,
+  weight = '900',
+  family = FONT_SERIF_STACK,
+} = {}) {
+  const raw = String(text || '').trim();
+  if (!raw) return { size: maxSize, lines: [] };
+  const singleMin = Math.max(minSize + 4, Math.round(maxSize * 0.62));
+  for (let size = maxSize; size >= singleMin; size -= 2) {
+    ctx.font = makeFont(size, { weight, family });
+    if (safeMeasureWidth(ctx, raw, size * 0.58) <= maxWidth) {
+      return { size, lines: [raw] };
+    }
+  }
+  const wrapped = fitWrappedBlock(ctx, raw, {
+    maxSize: Math.round(maxSize * 0.78),
+    minSize,
+    step: 2,
+    maxWidth,
+    maxLines,
+    weight,
+    family,
+  });
+  return { size: wrapped.size, lines: wrapped.lines };
+}
+
+function layoutKeywordRows(ctx, keywords, maxWidth) {
+  if (!keywords.length) {
+    return { rows: [], fontSize: 22, chipH: 48, rowGap: 10, padX: 40, gap: 14 };
+  }
+  const singleConfigs = [
+    { fontSize: 24, padX: 42, gap: 14, chipH: 50 },
+    { fontSize: 21, padX: 34, gap: 12, chipH: 46 },
+    { fontSize: 19, padX: 28, gap: 10, chipH: 44 },
+    { fontSize: 17, padX: 22, gap: 8, chipH: 42 },
+  ];
+  for (const cfg of singleConfigs) {
+    ctx.font = makeFont(cfg.fontSize, { weight: '700', family: FONT_SANS_STACK });
+    const widths = keywords.map((kw) => Math.min(maxWidth, safeMeasureWidth(ctx, kw, cfg.fontSize * 0.6) + cfg.padX));
+    const totalW = widths.reduce((acc, w) => acc + w + cfg.gap, -cfg.gap);
+    if (totalW <= maxWidth) {
+      return {
+        ...cfg,
+        rowGap: 10,
+        rows: [keywords.map((text, idx) => ({ text, width: widths[idx], fontSize: cfg.fontSize }))],
+      };
+    }
+  }
+  const multiConfigs = [
+    { fontSize: 20, padX: 30, gap: 12, chipH: 44, rowGap: 10 },
+    { fontSize: 18, padX: 24, gap: 10, chipH: 40, rowGap: 10 },
+    { fontSize: 16, padX: 20, gap: 8, chipH: 38, rowGap: 8 },
+  ];
+  for (const cfg of multiConfigs) {
+    ctx.font = makeFont(cfg.fontSize, { weight: '700', family: FONT_SANS_STACK });
+    const items = keywords.map((text) => ({
+      text,
+      width: Math.min(maxWidth, safeMeasureWidth(ctx, text, cfg.fontSize * 0.6) + cfg.padX),
+      fontSize: cfg.fontSize,
+    }));
+    const rows = [];
+    let curRow = [];
+    let curW = 0;
+    for (const item of items) {
+      const addW = curRow.length > 0 ? cfg.gap + item.width : item.width;
+      if (curRow.length > 0 && curW + addW > maxWidth) {
+        rows.push(curRow);
+        curRow = [item];
+        curW = item.width;
+      } else {
+        curRow.push(item);
+        curW += addW;
+      }
+    }
+    if (curRow.length > 0) rows.push(curRow);
+    if (rows.length <= 2) {
+      return { ...cfg, rows };
+    }
+  }
+  const cfg = { fontSize: 15, padX: 18, gap: 8, chipH: 38, rowGap: 8 };
+  const half = Math.ceil(keywords.length / 2);
+  const split = [keywords.slice(0, half), keywords.slice(half)].filter((r) => r.length > 0);
+  const rows = split.map((rowKws) => {
+    const maxChipW = Math.floor((maxWidth - cfg.gap * (rowKws.length - 1)) / rowKws.length);
+    return rowKws.map((text) => {
+      const fit = fitFontToWidth(ctx, text, {
+        maxSize: cfg.fontSize,
+        minSize: 12,
+        step: 1,
+        maxWidth: Math.max(60, maxChipW - cfg.padX),
+        weight: '700',
+        family: FONT_SANS_STACK,
+      });
+      return {
+        text,
+        width: Math.min(maxChipW, safeMeasureWidth(ctx, text, fit.size * 0.6) + cfg.padX),
+        fontSize: fit.size,
+      };
+    });
+  });
+  return { ...cfg, rows };
 }
 
 function buildCenturySpectrum(st) {
@@ -205,11 +479,19 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   const ending = options.ending || evaluateEnding(safeSt, worldCtx);
 
   const lang = getLang();
-  const cName = countryName(safeSt.iso2 || safeSt.iso3 || 'UN', lang);
+  const dir = getDir(lang);
+  const isRtl = dir === 'rtl';
+  x.direction = isRtl ? 'rtl' : 'ltr';
+
+  const innerW = W - PAD * 2;
+  const cName = isolateRtlText(countryName(safeSt.iso2 || safeSt.iso3 || 'UN', lang), isRtl);
   const endYear = Math.max(2000, Math.min(2100, Number(safeSt.year ?? 2000)));
-  const titleText = t(ending.titleKey);
-  const summaryText = t(ending.summaryKey);
-  const keywords = (ending.keywordKeys || []).map((k) => t(k)).filter(Boolean).slice(0, 4);
+  const titleText = isolateRtlText(t(ending.titleKey), isRtl);
+  const summaryText = isolateRtlText(t(ending.summaryKey), isRtl);
+  const keywords = (ending.keywordKeys || [])
+    .map((k) => isolateRtlText(t(k), isRtl))
+    .filter(Boolean)
+    .slice(0, 4);
   const powerRank = Number(worldCtx?.powerRank ?? safeSt.powerRank ?? 193);
   const prospRank = Number(worldCtx?.prosperityRank ?? safeSt.prosperityRank ?? 193);
 
@@ -265,16 +547,19 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   // Kicker header
   x.fillStyle = PALETTE.ink;
   x.textAlign = 'center';
-  x.font = '700 22px "IBM Plex Mono",monospace';
-  x.fillText('WORLD 2100 · CENTURY ARCHIVE', W / 2, 118);
-  x.fillStyle = PALETTE.inkMuted;
-  x.font = '18px "Noto Sans",sans-serif';
-  x.fillText(t('poster.subtitle'), W / 2, 150);
+  const kickerText = isRtl ? biDiIsolate('WORLD 2100 · CENTURY ARCHIVE') : 'WORLD 2100 · CENTURY ARCHIVE';
+  fitFontToWidth(x, kickerText, { maxSize: 22, minSize: 15, maxWidth: innerW, weight: '700', family: FONT_MONO_STACK });
+  x.fillText(kickerText, W / 2, 114, innerW);
 
-  // Left M2 Event Vignette flanking the central flag crest
+  const subText = isolateRtlText(t('poster.subtitle'), isRtl);
+  x.fillStyle = PALETTE.inkMuted;
+  fitFontToWidth(x, subText, { maxSize: 18, minSize: 13, maxWidth: innerW, weight: '400', family: FONT_SANS_STACK });
+  x.fillText(subText, W / 2, 146, innerW);
+
+  // Flanking M2 Event Vignette & Official Portrait (mirrored horizontally under RTL)
+  const vx = isRtl ? W - 104 - 248 : 104;
   if (isDrawableImage(eventImg)) {
-    const vx = 104;
-    const vy = 186;
+    const vy = 182;
     const vw = 248;
     const vh = 155;
     x.save();
@@ -294,7 +579,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
 
   // Circular Flag Crest (center)
   const crestX = W / 2;
-  const crestY = 264;
+  const crestY = 260;
   const crestR = 84;
   x.save();
   x.beginPath();
@@ -308,7 +593,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     x.fillStyle = PALETTE.gold;
     x.fillRect(crestX - crestR, crestY - 10, crestR * 2, 20);
     x.fillStyle = '#ffffff';
-    x.font = '800 38px "IBM Plex Mono",monospace';
+    x.font = makeFont(38, { weight: '800', family: FONT_MONO_STACK });
     x.fillText(String(safeSt.iso3 || 'UN'), crestX, crestY + 12);
   }
   x.restore();
@@ -318,10 +603,10 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   x.lineWidth = 5;
   x.stroke();
 
-  // Right M2 Cabinet Official Portrait Medallion + Sliced Mood Sprite flanking the flag crest
+  // Flanking M2 Cabinet Official Portrait Medallion + Sliced Mood Sprite
   if (isDrawableImage(portraitImg)) {
-    const px = 852;
-    const py = 264;
+    const px = isRtl ? 228 : 852;
+    const py = 260;
     const pr = 74;
     x.save();
     x.beginPath();
@@ -339,7 +624,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
 
     if (isDrawableImage(moodsImg) && moodFrame) {
       const br = 22;
-      const bx = px + pr - 20;
+      const bx = isRtl ? px - pr + 20 : px + pr - 20;
       const by = py + pr - 20;
       x.save();
       x.beginPath();
@@ -368,134 +653,209 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     }
   }
 
-  // Country Name + Ending Title + Rank Subhead
+  // Country Name + Ending Title + Rank Subhead (auto-fitted & multi-line safe)
+  x.textAlign = 'center';
   x.fillStyle = PALETTE.ink;
-  x.font = '900 44px "Noto Serif","Noto Serif SC",serif';
-  x.fillText(cName, W / 2, 412);
+  let curY = 404;
+  const countryFit = fitTitleLines(x, cName, {
+    maxSize: 44,
+    minSize: 24,
+    maxWidth: innerW,
+    maxLines: 2,
+    weight: '900',
+    family: FONT_SERIF_STACK,
+  });
+  const countryLineH = Math.round(countryFit.size * 1.18);
+  countryFit.lines.forEach((line, idx) => {
+    x.fillText(line, W / 2, curY + idx * countryLineH, innerW);
+  });
+  curY += countryFit.lines.length * countryLineH + (countryFit.lines.length > 1 ? 10 : 14);
 
   x.fillStyle = PALETTE.red;
-  x.font = '900 54px "Noto Serif","Noto Serif SC",serif';
-  x.fillText(titleText, W / 2, 480);
+  const titleFit = fitTitleLines(x, titleText, {
+    maxSize: 54,
+    minSize: 26,
+    maxWidth: innerW,
+    maxLines: 2,
+    weight: '900',
+    family: FONT_SERIF_STACK,
+  });
+  const titleLineH = Math.round(titleFit.size * 1.18);
+  titleFit.lines.forEach((line, idx) => {
+    x.fillText(line, W / 2, curY + idx * titleLineH, innerW);
+  });
+  curY += titleFit.lines.length * titleLineH + (titleFit.lines.length > 1 ? 2 : -8);
 
-  x.fillStyle = PALETTE.inkMuted;
-  x.font = '600 22px "IBM Plex Mono",sans-serif';
-  const spanSummary = `2000 – ${endYear}  ·  ${t('poster.rank_summary', {
+  const spanPrefix = isRtl ? biDiIsolate(`2000 – ${endYear}`) : `2000 – ${endYear}`;
+  const rankPart = isolateRtlText(t('poster.rank_summary', {
     power: powerRank,
     prosperity: prospRank,
     pop: formatPop(safeSt.pop),
-  })}`;
-  x.fillText(spanSummary, W / 2, 526);
+  }), isRtl);
+  const spanSummary = `${spanPrefix}  ·  ${rankPart}`;
+  x.fillStyle = PALETTE.inkMuted;
+  fitFontToWidth(x, spanSummary, { maxSize: 22, minSize: 14, maxWidth: innerW, weight: '600', family: FONT_MONO_STACK });
+  x.fillText(spanSummary, W / 2, curY, innerW);
 
   // Ornamental Divider
+  const dividerY = curY + 34;
   x.fillStyle = PALETTE.gold;
   for (let i = -2; i <= 2; i += 1) {
     x.save();
-    x.translate(W / 2 + i * 34, 568);
+    x.translate(W / 2 + i * 34, dividerY);
     x.rotate(Math.PI / 4);
     x.fillRect(-5, -5, 10, 10);
     x.restore();
   }
 
-  // 4 Keyword Capsules
-  x.font = '700 24px "Noto Sans",sans-serif';
-  const kwY = 612;
-  const chipH = 50;
-  const chipWidths = keywords.map((kw) => safeMeasureWidth(x, kw, 20) + 44);
-  const totalW = chipWidths.reduce((acc, w) => acc + w + 14, -14);
-  let curX = W / 2 - totalW / 2;
-  for (let i = 0; i < keywords.length; i += 1) {
-    const kw = keywords[i];
-    const cw = chipWidths[i];
-    x.fillStyle = 'rgba(29, 78, 95, 0.08)';
-    roundRect(x, curX, kwY, cw, chipH, 25);
-    x.fill();
-    x.strokeStyle = PALETTE.ink;
-    x.lineWidth = 1.6;
-    roundRect(x, curX, kwY, cw, chipH, 25);
-    x.stroke();
-    x.fillStyle = PALETTE.ink;
-    x.textAlign = 'center';
-    x.fillText(kw, curX + cw / 2, kwY + 33);
-    curX += cw + 14;
-  }
+  // 4 Keyword Capsules (1 or 2 auto-fitted centered rows, RTL-ordered when dir=rtl)
+  const kwY = dividerY + 34;
+  const kwLayout = layoutKeywordRows(x, keywords, innerW);
+  kwLayout.rows.forEach((rowItems, rowIdx) => {
+    const rowY = kwY + rowIdx * (kwLayout.chipH + kwLayout.rowGap);
+    const rowW = rowItems.reduce((acc, item) => acc + item.width + kwLayout.gap, -kwLayout.gap);
+    let curX = isRtl ? (W / 2 + rowW / 2) : (W / 2 - rowW / 2);
+    for (const item of rowItems) {
+      const boxX = isRtl ? curX - item.width : curX;
+      x.fillStyle = 'rgba(29, 78, 95, 0.08)';
+      roundRect(x, boxX, rowY, item.width, kwLayout.chipH, kwLayout.chipH / 2);
+      x.fill();
+      x.strokeStyle = PALETTE.ink;
+      x.lineWidth = 1.6;
+      roundRect(x, boxX, rowY, item.width, kwLayout.chipH, kwLayout.chipH / 2);
+      x.stroke();
+      x.fillStyle = PALETTE.ink;
+      x.textAlign = 'center';
+      x.font = makeFont(item.fontSize, { weight: '700', family: FONT_SANS_STACK });
+      const textMaxW = Math.max(40, item.width - 16);
+      x.fillText(item.text, boxX + item.width / 2, rowY + Math.round(kwLayout.chipH * 0.66), textMaxW);
+      curX = isRtl ? boxX - kwLayout.gap : boxX + item.width + kwLayout.gap;
+    }
+  });
+  const kwBottomY = kwLayout.rows.length > 0
+    ? kwY + kwLayout.rows.length * kwLayout.chipH + (kwLayout.rows.length - 1) * kwLayout.rowGap
+    : kwY;
 
-  // Horizontal 100-year spectrum strip
+  // Horizontal 100-year spectrum strip (RTL flows right-to-left)
+  const specLabelY = Math.max(690, kwBottomY + 48);
   x.textAlign = 'center';
   x.fillStyle = PALETTE.inkMuted;
-  x.font = '700 20px "IBM Plex Mono",sans-serif';
-  x.fillText(t('poster.spectrum_label', { year: endYear }), W / 2, 718);
+  const specLabelText = isolateRtlText(t('poster.spectrum_label', { year: endYear }), isRtl);
+  fitFontToWidth(x, specLabelText, { maxSize: 20, minSize: 14, maxWidth: innerW, weight: '700', family: FONT_MONO_STACK });
+  x.fillText(specLabelText, W / 2, specLabelY, innerW);
 
   const cells = buildCenturySpectrum(safeSt);
   const sx = PAD;
-  const sy = 738;
-  const sw = W - PAD * 2;
-  const sh = 44;
+  const sy = specLabelY + 20;
+  const sw = innerW;
+  const sh = 42;
   const cw = sw / Math.max(1, cells.length);
   for (let i = 0; i < cells.length; i += 1) {
     x.fillStyle = cells[i];
-    x.fillRect(sx + i * cw, sy, Math.max(1.5, cw - 1), sh);
+    const cellX = isRtl ? sx + sw - (i + 1) * cw : sx + i * cw;
+    x.fillRect(cellX, sy, Math.max(1.5, cw - 1), sh);
   }
   x.strokeStyle = PALETTE.ink;
   x.lineWidth = 2;
   x.strokeRect(sx, sy, sw, sh);
 
   x.fillStyle = PALETTE.inkMuted;
-  x.font = '17px "IBM Plex Mono",monospace';
-  x.textAlign = 'left';
-  x.fillText('2000', sx, sy + sh + 26);
-  x.textAlign = 'right';
-  x.fillText(String(endYear), sx + sw, sy + sh + 26);
+  x.font = makeFont(17, { family: FONT_MONO_STACK });
+  const startLabel = isRtl ? biDiIsolate('2000') : '2000';
+  const endLabel = isRtl ? biDiIsolate(endYear) : String(endYear);
+  x.textAlign = isRtl ? 'right' : 'left';
+  x.fillText(startLabel, isRtl ? sx + sw : sx, sy + sh + 26);
+  x.textAlign = isRtl ? 'left' : 'right';
+  x.fillText(endLabel, isRtl ? sx : sx + sw, sy + sh + 26);
 
-  // Satirical summary lines
+  // Satirical summary lines (auto-wrapped & auto-shrunk within available budget)
   x.textAlign = 'center';
   x.fillStyle = PALETTE.ink;
-  x.font = '26px "Noto Serif","Noto Serif SC",serif';
-  const summaryLines = wrapTextLines(x, summaryText, W - PAD * 2, 3);
-  summaryLines.forEach((line, idx) => {
-    x.fillText(line, W / 2, 874 + idx * 42);
+  const summaryStartY = sy + sh + 66;
+  const summaryFit = fitWrappedBlock(x, summaryText, {
+    maxSize: 26,
+    minSize: 17,
+    step: 2,
+    maxWidth: innerW,
+    maxLines: 4,
+    weight: '400',
+    family: FONT_SERIF_STACK,
   });
+  const summaryLineH = Math.round(summaryFit.size * 1.48);
+  summaryFit.lines.forEach((line, idx) => {
+    x.fillText(line, W / 2, summaryStartY + idx * summaryLineH, innerW);
+  });
+  const summaryBottomY = summaryStartY + Math.max(0, summaryFit.lines.length - 1) * summaryLineH;
 
   // Era Stamps line
   const stamps = Array.isArray(safeSt.eraStamps) ? safeSt.eraStamps : [];
-  if (stamps.length > 0) {
+  let sectionY = Math.max(1024, summaryBottomY + 54);
+  if (stamps.length > 0 && sectionY < H - 220) {
     x.fillStyle = PALETTE.inkMuted;
-    x.font = '700 20px "IBM Plex Mono",sans-serif';
-    x.fillText(t('poster.era_marks_label'), W / 2, 1032);
-    x.font = '600 20px "Noto Sans",sans-serif';
+    const eraLabel = isolateRtlText(t('poster.era_marks_label'), isRtl);
+    fitFontToWidth(x, eraLabel, { maxSize: 20, minSize: 14, maxWidth: innerW, weight: '700', family: FONT_MONO_STACK });
+    x.fillText(eraLabel, W / 2, sectionY, innerW);
+
     let picks = stamps.slice(0, 6);
-    const fmtLine = (arr) => arr.map((s) => `${s.year}·${t(`era.${s.era || 1}`).split('·')[0].trim()}`).join('  ✦  ');
+    const fmtStamp = (s) => {
+      const yTok = isRtl ? biDiIsolate(s.year) : String(s.year);
+      const eTok = isolateRtlText(t(`era.${s.era || 1}`).split('·')[0].trim(), isRtl);
+      return `${yTok}·${eTok}`;
+    };
+    const fmtLine = (arr) => arr.map(fmtStamp).join('  ✦  ');
     let line = fmtLine(picks);
-    while (safeMeasureWidth(x, line, 16) > W - PAD * 2 && picks.length > 1) {
+    x.font = makeFont(20, { weight: '600', family: FONT_SANS_STACK });
+    while (safeMeasureWidth(x, line, 14) > innerW && picks.length > 1) {
       picks = picks.slice(0, -1);
       line = fmtLine(picks);
     }
+    fitFontToWidth(x, line, { maxSize: 20, minSize: 13, maxWidth: innerW, weight: '600', family: FONT_SANS_STACK });
     x.fillStyle = PALETTE.gold;
-    x.fillText(line, W / 2, 1068);
+    x.fillText(line, W / 2, sectionY + 34, innerW);
+    sectionY += 86;
   }
 
   // Player reflection quotes
   const allQuotes = Array.isArray(quotes) && quotes.length > 0
     ? quotes
     : (Array.isArray(safeSt.reflectionQuotes) ? safeSt.reflectionQuotes : []);
-  if (allQuotes.length > 0) {
+  if (allQuotes.length > 0 && sectionY < H - 180) {
     x.fillStyle = PALETTE.inkMuted;
-    x.font = '700 20px "IBM Plex Mono",sans-serif';
-    x.fillText(t('poster.quotes_label'), W / 2, 1138);
+    const quotesLabel = isolateRtlText(t('poster.quotes_label'), isRtl);
+    fitFontToWidth(x, quotesLabel, { maxSize: 20, minSize: 14, maxWidth: innerW, weight: '700', family: FONT_MONO_STACK });
+    x.fillText(quotesLabel, W / 2, sectionY, innerW);
+
     x.fillStyle = PALETTE.ink;
-    x.font = 'italic 22px "Noto Serif","Noto Serif SC",serif';
-    allQuotes.slice(0, 2).forEach((q, idx) => {
-      const snippet = `“${String(q.text || '').slice(0, 44)}” — ${q.year}`;
-      x.fillText(snippet, W / 2, 1178 + idx * 38);
-    });
+    let qY = sectionY + 38;
+    for (const q of allQuotes.slice(0, 2)) {
+      if (qY > H - 155) break;
+      const rawTxt = String(q.text || '').trim().slice(0, 84);
+      const qYear = isRtl ? biDiIsolate(q.year) : String(q.year);
+      const snippet = isolateRtlText(`“${rawTxt}” — `, isRtl) + qYear;
+      const qFit = fitFontToWidth(x, snippet, {
+        maxSize: 22,
+        minSize: 14,
+        maxWidth: innerW,
+        weight: '400',
+        style: 'italic',
+        family: FONT_SERIF_STACK,
+      });
+      x.fillText(snippet, W / 2, qY, innerW);
+      qY += Math.round(qFit.size * 1.65);
+    }
   }
 
   // Footer
   x.fillStyle = PALETTE.ink;
-  x.font = '700 22px "Noto Sans",sans-serif';
-  x.fillText(t('poster.footer_note'), W / 2, H - 122);
+  const footerNote = isolateRtlText(t('poster.footer_note'), isRtl);
+  fitFontToWidth(x, footerNote, { maxSize: 22, minSize: 14, maxWidth: innerW, weight: '700', family: FONT_SANS_STACK });
+  x.fillText(footerNote, W / 2, H - 122, innerW);
+
   x.fillStyle = PALETTE.inkMuted;
-  x.font = '18px "IBM Plex Mono",monospace';
-  x.fillText(`${safeSt.iso3 || 'UN'} · 2000–${endYear}`, W / 2, H - 88);
+  const footerSubRaw = `${safeSt.iso3 || 'UN'} · 2000–${endYear}`;
+  const footerSub = isRtl ? biDiIsolate(footerSubRaw) : footerSubRaw;
+  fitFontToWidth(x, footerSub, { maxSize: 18, minSize: 13, maxWidth: innerW, weight: '400', family: FONT_MONO_STACK });
+  x.fillText(footerSub, W / 2, H - 88, innerW);
 
   return cv;
 }

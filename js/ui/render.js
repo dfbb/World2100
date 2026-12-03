@@ -75,7 +75,8 @@ function formatCompactNumber(num) {
 function buildLangSelectHtml(currentLang) {
   const options = SUPPORTED_LANGS.map((l) => {
     const sel = l.code === currentLang ? ' selected' : '';
-    const suffix = l.m1Ready ? '' : ' (EN)';
+    const isReady = Boolean(l.m1Ready || l.m3Ready);
+    const suffix = isReady ? '' : ' (EN)';
     return `<option value="${escapeHtml(l.code)}"${sel}>${escapeHtml(`${l.nativeLabel}${suffix}`)}</option>`;
   }).join('');
   return (
@@ -222,6 +223,7 @@ function renderHomeScreen(vm) {
   const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
   const fxEnabled = vm.fxEnabled !== false;
   const classroom = Boolean(vm.classroomMode);
+  const allLangsReady = SUPPORTED_LANGS.every((l) => l.m1Ready || l.m3Ready);
 
   const comebackCards = COMEBACK_PICKS
     .map((iso3) => COUNTRIES_BY_ISO3[iso3])
@@ -249,7 +251,7 @@ function renderHomeScreen(vm) {
     + '</div>'
     + '</div>'
     + `<p class="home-note">${escapeHtml(t('home.un_193_note'))}</p>`
-    + `<p class="home-note home-lang-note">${escapeHtml(t('home.m1_lang_note'))}</p>`
+    + (allLangsReady ? '' : `<p class="home-note home-lang-note">${escapeHtml(t('home.m1_lang_note'))}</p>`)
     + '<div class="home-actions-row">'
     + `<button type="button" class="dq-btn dq-btn--gold" data-action="random-country">🎲 ${escapeHtml(t('home.start_random'))}</button>`
     + '<label class="classroom-toggle">'

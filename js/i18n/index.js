@@ -6,19 +6,19 @@
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 
 export const SUPPORTED_LANGS = Object.freeze([
-  Object.freeze({ code: 'zh-CN', label: '简体中文', nativeLabel: '简体中文', dir: 'ltr', m1Ready: true, m3Ready: false }),
-  Object.freeze({ code: 'en', label: 'English', nativeLabel: 'English', dir: 'ltr', m1Ready: true, m3Ready: false }),
-  Object.freeze({ code: 'zh-TW', label: '繁體中文', nativeLabel: '繁體中文', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'es', label: 'Español', nativeLabel: 'Español', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'pt', label: 'Português', nativeLabel: 'Português', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'fr', label: 'Français', nativeLabel: 'Français', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'ja', label: '日本語', nativeLabel: '日本語', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'ko', label: '한국어', nativeLabel: '한국어', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'de', label: 'Deutsch', nativeLabel: 'Deutsch', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'hi', label: 'हिन्दी', nativeLabel: 'हिन्दी', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'id', label: 'Bahasa Indonesia', nativeLabel: 'Bahasa Indonesia', dir: 'ltr', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'ar', label: 'العربية', nativeLabel: 'العربية', dir: 'rtl', m1Ready: false, m3Ready: false }),
-  Object.freeze({ code: 'ru', label: 'Русский', nativeLabel: 'Русский', dir: 'ltr', m1Ready: false, m3Ready: false }),
+  Object.freeze({ code: 'zh-CN', label: '简体中文', nativeLabel: '简体中文', dir: 'ltr', m1Ready: true, m3Ready: true }),
+  Object.freeze({ code: 'en', label: 'English', nativeLabel: 'English', dir: 'ltr', m1Ready: true, m3Ready: true }),
+  Object.freeze({ code: 'zh-TW', label: '繁體中文', nativeLabel: '繁體中文', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'es', label: 'Español', nativeLabel: 'Español', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'pt', label: 'Português', nativeLabel: 'Português', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'fr', label: 'Français', nativeLabel: 'Français', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'ja', label: '日本語', nativeLabel: '日本語', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'ko', label: '한국어', nativeLabel: '한국어', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'de', label: 'Deutsch', nativeLabel: 'Deutsch', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'hi', label: 'हिन्दी', nativeLabel: 'हिन्दी', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'id', label: 'Bahasa Indonesia', nativeLabel: 'Bahasa Indonesia', dir: 'ltr', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'ar', label: 'العربية', nativeLabel: 'العربية', dir: 'rtl', m1Ready: false, m3Ready: true }),
+  Object.freeze({ code: 'ru', label: 'Русский', nativeLabel: 'Русский', dir: 'ltr', m1Ready: false, m3Ready: true }),
 ]);
 
 const LANG_MAP = new Map(SUPPORTED_LANGS.map((entry) => [entry.code, entry]));
@@ -385,7 +385,7 @@ export function getLang() {
 /**
  * Get metadata for a supported language (defaults to current active language).
  * @param {string} [code]
- * @returns {{ code: string, label: string, nativeLabel: string, dir: 'ltr'|'rtl', m1Ready: boolean, m3Ready?: boolean }}
+ * @returns {{ code: string, label: string, nativeLabel: string, dir: 'ltr'|'rtl', m1Ready: boolean, m3Ready: boolean }}
  */
 export function getLangMeta(code = currentLang) {
   const normalized = normalizeLangCode(code);

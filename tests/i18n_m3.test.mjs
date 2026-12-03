@@ -1,11 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
-import { SUPPORTED_LANGS, countryName, biDiNum, biDiIsolate } from '../js/i18n/index.js';
+import { createCountryState } from '../js/engine/sim.js';
+import { SUPPORTED_LANGS, countryName, biDiNum, biDiIsolate, initI18n, setLang } from '../js/i18n/index.js';
+import { buildPosterCanvas } from '../js/ui/poster.js';
 import { UI_COPY as UI_EN } from '../js/i18n/locales/en/ui.js';
 import { EVENT_COPY as EVENTS_EN } from '../js/i18n/locales/en/events.js';
 import { ENDING_COPY as ENDINGS_EN } from '../js/i18n/locales/en/endings.js';
@@ -160,15 +165,28 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     assert.equal(biDiIsolate('2000–2100'), '\u20662000–2100\u2069');
   });
 
-  it('reports missing bundles in validateI18n({ stage: "m3" }) and supports --langs scoping', async () => {
+  it('passes validateI18n({ stage: "m3" }) on repo 13/13 locales and detects missing bundles in isolated temp dir', async () => {
     const m3Res = await validateI18n({ stage: 'm3' });
-    assert.equal(m3Res.ok, false);
+    assert.equal(m3Res.ok, true, `Expected 13/13 M3 pass, got: ${m3Res.errors.join('; ')}`);
+    assert.equal(m3Res.errors.length, 0);
     assert.equal(m3Res.stats.langsChecked.length, 13);
-    for (const code of ['zh-TW', 'es', 'pt', 'fr', 'ja', 'ko', 'de', 'hi', 'id', 'ar', 'ru']) {
-      assert.ok(
-        m3Res.errors.some((e) => e.includes(code)),
-        `Expected missing bundle error for ${code}`,
-      );
+
+    const tmpLocales = fs.mkdtempSync(path.join(os.tmpdir(), 'w2100-i18n-m3-'));
+    try {
+      for (const base of ['zh-CN', 'en']) {
+        fs.cpSync(path.join(ROOT_DIR, 'js/i18n/locales', base), path.join(tmpLocales, base), { recursive: true });
+      }
+      const missingRes = await validateI18n({ stage: 'm3', localesDir: tmpLocales });
+      assert.equal(missingRes.ok, false);
+      assert.equal(missingRes.stats.langsChecked.length, 13);
+      for (const code of ['zh-TW', 'es', 'pt', 'fr', 'ja', 'ko', 'de', 'hi', 'id', 'ar', 'ru']) {
+        assert.ok(
+          missingRes.errors.some((e) => e.includes(code)),
+          `Expected missing bundle error for ${code}`,
+        );
+      }
+    } finally {
+      fs.rmSync(tmpLocales, { recursive: true, force: true });
     }
 
     const pairRes = await validateI18n({ langs: 'zh-CN,en' });
@@ -182,11 +200,127 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     assert.equal(fullEnRes.ok, true);
     assert.equal(fullEnRes.lengthWarnings.length, 0);
 
-    // CLI --langs zh-CN,en should exit 0 while --stage m3 currently fails
-    const out = execFileSync(process.execPath, ['scripts/validate_i18n.mjs', '--langs', 'zh-CN,en'], {
+    // CLI --stage m3 and --langs zh-CN,en should both exit 0 with PASS
+    const outM3 = execFileSync(process.execPath, ['scripts/validate_i18n.mjs', '--stage', 'm3'], {
       cwd: ROOT_DIR,
       encoding: 'utf8',
     });
-    assert.ok(out.includes('PASS'));
+    assert.ok(outM3.includes('PASS'));
+
+    const outPair = execFileSync(process.execPath, ['scripts/validate_i18n.mjs', '--langs', 'zh-CN,en'], {
+      cwd: ROOT_DIR,
+      encoding: 'utf8',
+    });
+    assert.ok(outPair.includes('PASS'));
+  });
+
+  it('renders multi-script & RTL 1080x1440 posters in ar, de, hi, and ru with auto-shrink/wrap and BiDi isolation', async () => {
+    const createFontAwareCanvasFactory = () => {
+      const draws = [];
+      const contexts = [];
+      const createCtx = () => {
+        const ctx = {
+          direction: 'ltr',
+          fillStyle: '#000',
+          strokeStyle: '#000',
+          lineWidth: 1,
+          font: '16px sans-serif',
+          textAlign: 'left',
+          textBaseline: 'alphabetic',
+          globalAlpha: 1,
+          save: () => {},
+          restore: () => {},
+          translate: () => {},
+          rotate: () => {},
+          beginPath: () => {},
+          closePath: () => {},
+          moveTo: () => {},
+          lineTo: () => {},
+          arc: () => {},
+          arcTo: () => {},
+          fill: () => {},
+          stroke: () => {},
+          clip: () => {},
+          rect: () => {},
+          fillRect: () => {},
+          strokeRect: () => {},
+          drawImage: () => {},
+          measureText: (txt) => {
+            const m = String(ctx.font || '').match(/(\d+(?:\.\d+)?)px/);
+            const px = m ? Number(m[1]) : 16;
+            return { width: String(txt || '').length * px * 0.62 };
+          },
+          fillText: (text, x, y, maxW) => {
+            const m = String(ctx.font || '').match(/(\d+(?:\.\d+)?)px/);
+            const px = m ? Number(m[1]) : 16;
+            draws.push({
+              text: String(text),
+              x,
+              y,
+              maxW,
+              font: ctx.font,
+              fontPx: px,
+              direction: ctx.direction,
+              textAlign: ctx.textAlign,
+              width: String(text || '').length * px * 0.62,
+            });
+          },
+        };
+        contexts.push(ctx);
+        return ctx;
+      };
+      return {
+        draws,
+        contexts,
+        canvasFactory: (w, h) => ({
+          width: w,
+          height: h,
+          getContext: (kind) => (kind === '2d' ? createCtx() : null),
+        }),
+      };
+    };
+
+    await initI18n('zh-CN');
+    const st = createCountryState('DEU', makeRng(19));
+    st.year = 2075;
+    st.eraStamps = [
+      { year: 2026, era: 2 },
+      { year: 2060, era: 3 },
+    ];
+    const world = {
+      year: 2075,
+      getWorldCtx: () => ({ year: 2075, powerRank: 4, prosperityRank: 6 }),
+    };
+    const quotes = [{ year: 2050, text: 'Langfristige Bürokratie-Stabilität überwindet jedes Haushaltsloch.' }];
+
+    try {
+      // 1. Arabic RTL poster: direction='rtl', BiDi isolation marks, multi-script font stack
+      await setLang('ar');
+      const arFactory = createFontAwareCanvasFactory();
+      const arCanvas = await buildPosterCanvas(st, world, quotes, { canvasFactory: arFactory.canvasFactory });
+      assert.equal(arCanvas.width, 1080);
+      assert.equal(arCanvas.height, 1440);
+      assert.equal(arFactory.contexts[0].direction, 'rtl');
+      assert.ok(arFactory.draws.every((d) => d.direction === 'rtl'));
+      assert.ok(arFactory.draws.some((d) => d.text.includes('\u2066') && d.text.includes('\u2069')));
+      assert.ok(arFactory.draws.some((d) => d.font.includes('Noto Sans Arabic')));
+      assert.ok(arFactory.draws.some((d) => d.textAlign === 'right') && arFactory.draws.some((d) => d.textAlign === 'left'));
+
+      // 2. German, Hindi, Russian: LTR + multi-script fonts + auto-shrink/wrap prevents horizontal overflow
+      for (const code of ['de', 'hi', 'ru']) {
+        await setLang(code);
+        const fx = createFontAwareCanvasFactory();
+        const cv = await buildPosterCanvas(st, world, quotes, { canvasFactory: fx.canvasFactory });
+        assert.equal(cv.width, 1080);
+        assert.equal(cv.height, 1440);
+        assert.equal(fx.contexts[0].direction, 'ltr');
+        assert.ok(fx.draws.every((d) => d.width <= 940 || d.maxW <= 940), `Overflow detected in ${code}`);
+        if (code === 'hi') {
+          assert.ok(fx.draws.some((d) => d.font.includes('Noto Sans Devanagari')));
+        }
+      }
+    } finally {
+      await setLang('zh-CN');
+    }
   });
 });

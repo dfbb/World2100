@@ -264,8 +264,13 @@ button {
 }
 
 @media (max-width: 560px) {
-  .metric-list {
+  .metric-list,
+  .cabinet-officials-grid {
     grid-template-columns: 1fr;
+  }
+
+  .resource-trio {
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
   }
 }
 
@@ -426,6 +431,13 @@ button {
 .dq-select {
   inline-size: auto;
   max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.policy-select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
 }
 
 .home-hero {
@@ -673,6 +685,7 @@ button {
   font-style: normal;
   font-size: 0.76rem;
   color: var(--era-ink-muted);
+  overflow-wrap: anywhere;
 }
 
 .swiss-action-row {
@@ -780,12 +793,14 @@ button {
 .official-role-name {
   font-weight: 700;
   font-size: 0.82rem;
+  overflow-wrap: anywhere;
 }
 
 .official-mood-tag {
   font-size: 0.76rem;
   color: var(--era-accent);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .official-mood-reason {
@@ -833,6 +848,12 @@ button {
 .peer-mini-name {
   flex: 1;
   font-weight: 600;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.peer-mini-status {
+  overflow-wrap: anywhere;
 }
 
 .scene-banner-svg {
@@ -1048,8 +1069,13 @@ button {
 
 .end-grid-two {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: var(--space-4);
+}
+
+.end-section {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .nation-wheel-svg {

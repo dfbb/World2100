@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { ENDINGS } from '../js/data/endings.js';
@@ -355,9 +358,22 @@ describe('validate_i18n.mjs', () => {
     assert.ok(resMood.errors.some((e) => e.includes('mood.public.happy')));
   });
 
-  it('reports missing M3 locale bundles in --stage m3', async () => {
+  it('passes --stage m3 on 13/13 repo locales and reports missing M3 bundles in isolated temp dir', async () => {
     const resM3 = await validateI18n({ stage: 'm3' });
-    assert.equal(resM3.ok, false);
-    assert.ok(resM3.errors.some((e) => e.includes('ar') || e.includes('zh-TW')));
+    assert.equal(resM3.ok, true, `Expected M3 validateI18n pass, got: ${resM3.errors.join('; ')}`);
+    assert.equal(resM3.stats.langsChecked.length, 13);
+
+    const tmpLocales = fs.mkdtempSync(path.join(os.tmpdir(), 'w2100-val-m3-'));
+    try {
+      for (const base of ['zh-CN', 'en']) {
+        fs.cpSync(path.join(ROOT_DIR, 'js/i18n/locales', base), path.join(tmpLocales, base), { recursive: true });
+      }
+      const missingM3 = await validateI18n({ stage: 'm3', localesDir: tmpLocales });
+      assert.equal(missingM3.ok, false);
+      assert.ok(missingM3.errors.some((e) => e.includes('ar')));
+      assert.ok(missingM3.errors.some((e) => e.includes('zh-TW')));
+    } finally {
+      fs.rmSync(tmpLocales, { recursive: true, force: true });
+    }
   });
 });
