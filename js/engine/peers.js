@@ -304,7 +304,8 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
 /**
  * Retrieve a takeover snapshot for a peer nation.
  * Returns { canTakeover: false } before 2026.
- * Returns deep-cloned serialized CountryState from 2026+, prioritizing pre-death (deathYear - 1) if dead.
+ * Returns deep-cloned serialized CountryState from 2026+, prioritizing pre-death (deathYear - 1) if dead,
+ * and otherwise selecting the latest strictly playable (< 2100) snapshot when requestedYear is omitted.
  * @param {object} peer
  * @param {number} [requestedYear]
  * @returns {{ canTakeover: boolean, year?: number, snapshot?: object }}
@@ -337,12 +338,13 @@ export function getTakeoverSnapshot(peer, requestedYear) {
   let targetYear = null;
   if (peer.dead && Number.isFinite(peer.deathYear)) {
     const preDeath = peer.deathYear - 1;
-    if (preDeath >= 2026 && peer.snapshots.has(preDeath)) {
+    if (preDeath >= 2026 && preDeath < 2100 && peer.snapshots.has(preDeath)) {
       targetYear = preDeath;
     }
   }
   if (targetYear === null) {
-    targetYear = Math.max(...validYears);
+    const playableYears = validYears.filter((y) => y < 2100);
+    targetYear = playableYears.length > 0 ? Math.max(...playableYears) : Math.max(...validYears);
   }
 
   return {

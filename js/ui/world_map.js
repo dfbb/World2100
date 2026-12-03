@@ -139,7 +139,7 @@ export function buildWorldMapModel(world, playerIso3 = null, rankMode = 'power')
     const initNation = safeWorld.nations?.[targetIso];
     const baseRank = mode === 'prosperity'
       ? Number(initNation?.initProsperityRank || playerEntry.rank)
-      : Number(safeWorld.powerRankMap?.[targetIso] ? (initNation?.initPowerRank || playerEntry.rank) : playerEntry.rank);
+      : Number(initNation?.initPowerRank || playerEntry.rank);
     playerRankDelta = baseRank - playerEntry.rank;
   }
 
@@ -316,16 +316,22 @@ function buildTop15RowsHtml(model) {
     .join('');
 }
 
+function formatPlayerRankBannerText(model) {
+  if (!model?.playerEntry) return '';
+  const deltaStr = model.playerRankDelta > 0
+    ? `▲${model.playerRankDelta}`
+    : (model.playerRankDelta < 0 ? `▼${Math.abs(model.playerRankDelta)}` : '—');
+  return t('world.player_rank_delta', { rank: model.playerEntry.rank, delta: deltaStr });
+}
+
 function buildWorldModalHtml(model) {
   const clockColor = model.doomsdayClock >= 70
     ? '#dc2626'
     : (model.doomsdayClock >= 40 ? '#d97706' : '#16a34a');
   const topTitle = model.rankMode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
-  const deltaStr = model.playerRankDelta > 0
-    ? `▲${model.playerRankDelta}`
-    : (model.playerRankDelta < 0 ? `▼${Math.abs(model.playerRankDelta)}` : '—');
-  const playerBanner = model.playerEntry
-    ? `<div class="world-player-rank">${escapeHtml(t('world.player_rank_delta', { rank: model.playerEntry.rank, delta: deltaStr }))}</div>`
+  const playerBannerText = formatPlayerRankBannerText(model);
+  const playerBanner = playerBannerText
+    ? `<div class="world-player-rank">${escapeHtml(playerBannerText)}</div>`
     : '';
 
   return (
@@ -432,8 +438,10 @@ export function openWorldMapModal(world, playerIso3 = null, handlers = {}) {
         const nextModel = buildWorldMapModel(world, playerIso3, currentMode);
         const listEl = backdrop.querySelector?.('.world-rank-list');
         const headingEl = backdrop.querySelector?.('.world-top-heading');
+        const playerRankEl = backdrop.querySelector?.('.world-player-rank');
         if (listEl) listEl.innerHTML = buildTop15RowsHtml(nextModel);
         if (headingEl) headingEl.textContent = currentMode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
+        if (playerRankEl) playerRankEl.textContent = formatPlayerRankBannerText(nextModel);
         for (const b of backdrop.querySelectorAll?.('.world-tab-btn') || []) {
           const m = b.getAttribute?.('data-rank-mode') || b.dataset?.rankMode;
           b.className = `dq-btn world-tab-btn${m === currentMode ? ' dq-btn--primary' : ' dq-btn--ghost'}`;

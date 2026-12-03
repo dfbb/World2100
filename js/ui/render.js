@@ -86,10 +86,13 @@ function buildLangSelectHtml(currentLang) {
   );
 }
 
+let cachedInitRankPreview2000 = null;
+
 function getInitRankPreview(world) {
-  if (world?.powerRankMap && world?.prosperityRankMap) {
+  if (world?.powerRankMap && world?.prosperityRankMap && Number(world.year ?? 2000) === 2000) {
     return { powerRankMap: world.powerRankMap, prosperityRankMap: world.prosperityRankMap };
   }
+  if (cachedInitRankPreview2000) return cachedInitRankPreview2000;
   const pScore = [...COUNTRIES_193]
     .map((c) => {
       const m = c.init2000;
@@ -107,7 +110,47 @@ function getInitRankPreview(world) {
   const prosperityRankMap = {};
   pScore.forEach((x, idx) => { powerRankMap[x.iso3] = idx + 1; });
   prScore.forEach((x, idx) => { prosperityRankMap[x.iso3] = idx + 1; });
-  return { powerRankMap, prosperityRankMap };
+  cachedInitRankPreview2000 = { powerRankMap, prosperityRankMap };
+  return cachedInitRankPreview2000;
+}
+
+function buildDossierCopy(c, lang) {
+  const isZh = lang === 'zh-CN';
+  if (isZh) {
+    return {
+      quirks: [...(c.dossier?.quirkTags || [])],
+      archetype: c.dossier?.politicalArchetype || '',
+      customs: [...(c.dossier?.customs || [])],
+      hooks: (c.dossier?.historicalHooks2000_2026 || []).map((h) => ({ year: h.year, text: h.summary })),
+    };
+  }
+  const regionLabel = t(`region.${c.continent}`);
+  const cultureLabel = t(`culture.${c.culture}`);
+  const regimeLabel = t(`policy.regimeTrack.${c.initRegime || 'parliament'}`);
+  const tagLabels = [
+    ...(c.resourceTag || []).map((tag) => t(`tag.${tag}`)),
+    ...(c.seaLevelRisk ? [t('home.sea_level_risk')] : []),
+  ];
+  const quirks = [...tagLabels, regionLabel, cultureLabel].filter(Boolean);
+  const archetype = t('dossier.archetype_template', {
+    region: regionLabel,
+    culture: cultureLabel,
+    regime: regimeLabel,
+  });
+  const customs = [
+    t('dossier.custom_profile_1', { urban: Math.round(c.init2000?.urban ?? 50), culture: cultureLabel }),
+    t('dossier.custom_profile_2', {
+      le: Math.round(c.init2000?.le ?? 65),
+      tags: tagLabels.length > 0 ? tagLabels.join(' · ') : regionLabel,
+    }),
+  ];
+  const hooks = (c.dossier?.historicalHooks2000_2026 || []).map((h) => ({
+    year: h.year,
+    text: t('dossier.hook_template', {
+      kind: t(`dossier.hook_kind.${h.kind || 'politics'}`),
+    }),
+  }));
+  return { quirks, archetype, customs, hooks };
 }
 
 function filterCountries(regionFilter = 'all', searchQuery = '') {
@@ -140,7 +183,7 @@ function renderCountryCard(c, ranks, lang, isComeback = false) {
     ? `<span class="pill-badge pill-badge--sea">🌊 ${escapeHtml(t('home.sea_level_risk'))}</span>`
     : '';
   const cardCls = isComeback ? 'comeback-card dq-parchment' : 'country-card panel-card';
-  const archetype = lang.startsWith('zh') && c.dossier?.politicalArchetype
+  const archetype = lang === 'zh-CN' && c.dossier?.politicalArchetype
     ? `<div class="country-archetype">${escapeHtml(c.dossier.politicalArchetype)}</div>`
     : '';
 
@@ -271,17 +314,18 @@ function renderDossierScreen(vm) {
   const registrar = REGISTRARS[(c.iso3.charCodeAt(0) + c.iso3.charCodeAt(2)) % REGISTRARS.length];
   const cardNo = `UN-${c.iso3}-2000`;
 
+  const dCopy = buildDossierCopy(c, lang);
   const resourceBadges = (c.resourceTag || [])
     .map((tag) => `<span class="pill-badge">${escapeHtml(t(`tag.${tag}`))}</span>`)
     .join('');
-  const quirksHtml = (c.dossier?.quirkTags || [])
+  const quirksHtml = dCopy.quirks
     .map((qt) => `<span class="pill-badge">${escapeHtml(qt)}</span>`)
     .join('');
-  const customsHtml = (c.dossier?.customs || [])
+  const customsHtml = dCopy.customs
     .map((item) => `<li class="dossier-list-item">${escapeHtml(item)}</li>`)
     .join('');
-  const hooksHtml = (c.dossier?.historicalHooks2000_2026 || [])
-    .map((h) => `<li class="dossier-list-item"><strong>${biDiNum(h.year)}</strong> · ${escapeHtml(h.summary)}</li>`)
+  const hooksHtml = dCopy.hooks
+    .map((h) => `<li class="dossier-list-item"><strong>${biDiNum(h.year)}</strong> · ${escapeHtml(h.text)}</li>`)
     .join('');
 
   return (
@@ -312,7 +356,7 @@ function renderDossierScreen(vm) {
     + '</div>'
     + (resourceBadges ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.resources'))}</div><div class="pill-row">${resourceBadges}</div></div>` : '')
     + (quirksHtml ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.quirk_tags'))}</div><div class="pill-row">${quirksHtml}</div></div>` : '')
-    + (c.dossier?.politicalArchetype ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.archetype'))}</div><p class="dossier-archetype">${escapeHtml(c.dossier.politicalArchetype)}</p></div>` : '')
+    + (dCopy.archetype ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.archetype'))}</div><p class="dossier-archetype">${escapeHtml(dCopy.archetype)}</p></div>` : '')
     + (customsHtml ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.customs'))}</div><ul class="dossier-list">${customsHtml}</ul></div>` : '')
     + (hooksHtml ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.hooks_title'))}</div><ul class="dossier-list">${hooksHtml}</ul></div>` : '')
     + '<div class="dossier-handwrite">'
@@ -544,7 +588,7 @@ function renderCenturyGridHtml(st) {
   }
   const cells = [];
   for (let i = 0; i < 100; i += 1) {
-    const y = 2000 + i;
+    const y = 2001 + i;
     const m = markByYear.get(y);
     let tone = 'future';
     if (y <= curYear) {
@@ -564,7 +608,7 @@ function renderCenturyGridHtml(st) {
         tone = 'calm';
       }
     }
-    const isCurrent = y === curYear ? ' is-current' : '';
+    const isCurrent = curYear >= 2001 && y === curYear ? ' is-current' : '';
     cells.push(`<span class="century-cell century-cell--${tone}${isCurrent}" data-year="${y}" title="${y}"></span>`);
   }
   const elapsed = Math.max(0, Math.min(100, curYear - 2000));
@@ -803,18 +847,25 @@ function renderEndScreen(vm) {
     const iso3 = peer.iso3 || peer.state?.iso3;
     const c = COUNTRIES_BY_ISO3[iso3];
     const name = countryName(c?.iso2 || iso3, lang);
-    const snapYears = peer.snapshots instanceof Map ? [...peer.snapshots.keys()].filter((y) => y >= 2026) : [];
+    const snapYears = peer.snapshots instanceof Map
+      ? [...peer.snapshots.keys()].filter((y) => Number.isFinite(y) && y >= 2026 && y < 2100).sort((a, b) => a - b)
+      : [];
     const canTakeover = snapYears.length > 0;
-    const targetSnapYear = peer.dead && Number.isFinite(peer.deathYear) && peer.deathYear - 1 >= 2026
-      ? peer.deathYear - 1
+    const preDeathYear = peer.dead && Number.isFinite(peer.deathYear) ? peer.deathYear - 1 : null;
+    const targetSnapYear = preDeathYear && preDeathYear >= 2026 && preDeathYear < 2100 && snapYears.includes(preDeathYear)
+      ? preDeathYear
       : (snapYears.length > 0 ? Math.max(...snapYears) : null);
 
     const statusLabel = peer.dead
       ? t('game.peers_dead', { year: peer.deathYear, reason: t(`game.status_${peer.deathReason === 'annexed' ? 'fallen' : (peer.deathReason || 'dissolved')}`) })
       : t('game.peers_alive', { rank: world.powerRankMap?.[iso3] || peer.state?.powerRank || 193 });
 
+    const yearSelectHtml = canTakeover
+      ? `<select class="dq-select peer-year-select" data-peer-year="${escapeHtml(iso3)}" aria-label="${escapeHtml(t('end.takeover'))}">${snapYears.map((y) => `<option value="${y}"${y === targetSnapYear ? ' selected' : ''}>${escapeHtml(t('end.takeover_snapshot_label', { year: y }))}</option>`).join('')}</select>`
+      : '';
+
     const actionBtn = canTakeover
-      ? `<button type="button" class="dq-btn dq-btn--gold" data-experience-peer="${escapeHtml(iso3)}">${escapeHtml(t('end.takeover_year', { year: targetSnapYear }))}</button>`
+      ? `<div class="peer-takeover-controls">${yearSelectHtml}<button type="button" class="dq-btn dq-btn--gold" data-experience-peer="${escapeHtml(iso3)}">${escapeHtml(t('end.takeover_year', { year: targetSnapYear }))}</button></div>`
       : `<button type="button" class="dq-btn dq-btn--ghost" data-preview-peer="${escapeHtml(iso3)}" title="${escapeHtml(t('end.archive_only'))}">${escapeHtml(t('end.view_archive'))}</button>`;
 
     return (
@@ -951,15 +1002,16 @@ export function showPeerArchiveModal(peerOrIso3, opts = {}) {
   const c = COUNTRIES_BY_ISO3[iso3] || COUNTRIES_193[0];
   const lang = getLang();
   const country = countryName(c.iso2, lang);
-  const quirks = (c.dossier?.quirkTags || []).map((q) => `<span class="pill-badge">${escapeHtml(q)}</span>`).join('');
-  const customs = (c.dossier?.customs || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+  const dCopy = buildDossierCopy(c, lang);
+  const quirks = dCopy.quirks.map((q) => `<span class="pill-badge">${escapeHtml(q)}</span>`).join('');
+  const customs = dCopy.customs.map((line) => `<li>${escapeHtml(line)}</li>`).join('');
   const html = (
     `<div class="newspaper-backdrop is-open peer-archive-modal" role="dialog" aria-modal="true" dir="${escapeHtml(getDir())}">`
     + '<article class="reflect-card dq-parchment">'
     + `<div class="panel-title"><span>📁 ${escapeHtml(t('end.archive_modal_title', { country }))}</span><button type="button" class="dq-btn dq-btn--ghost" data-archive-close>${escapeHtml(t('ui.close'))}</button></div>`
     + `<p class="pill-badge pill-badge--warn">${escapeHtml(t('end.archive_only'))}</p>`
     + (quirks ? `<div class="pill-row">${quirks}</div>` : '')
-    + (c.dossier?.politicalArchetype ? `<p class="dossier-archetype">${escapeHtml(c.dossier.politicalArchetype)}</p>` : '')
+    + (dCopy.archetype ? `<p class="dossier-archetype">${escapeHtml(dCopy.archetype)}</p>` : '')
     + (customs ? `<ul class="dossier-list">${customs}</ul>` : '')
     + '</article>'
     + '</div>'
@@ -1138,8 +1190,20 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
         }, 2500);
       };
     }
+    for (const sel of appEl.querySelectorAll('[data-peer-year]')) {
+      sel.onchange = () => {
+        const iso = sel.dataset.peerYear;
+        const btn = appEl.querySelector(`[data-experience-peer="${iso}"]`);
+        if (btn) btn.textContent = t('end.takeover_year', { year: Number(sel.value) });
+      };
+    }
     for (const btn of appEl.querySelectorAll('[data-experience-peer]')) {
-      btn.onclick = () => actions.onExperiencePeer?.(btn.dataset.experiencePeer);
+      btn.onclick = () => {
+        const iso = btn.dataset.experiencePeer;
+        const sel = appEl.querySelector(`[data-peer-year="${iso}"]`);
+        const reqYear = sel ? Number(sel.value) : undefined;
+        actions.onExperiencePeer?.(iso, Number.isFinite(reqYear) ? reqYear : undefined);
+      };
     }
     for (const btn of appEl.querySelectorAll('[data-preview-peer]')) {
       btn.onclick = () => actions.onPreviewPeerArchive?.(btn.dataset.previewPeer);

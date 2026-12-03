@@ -22,6 +22,7 @@ import {
   syncCountryStateIntoNation,
   applyPendingPeerSync,
   refreshRankings,
+  getWorldCtx,
 } from './engine/world_sim.js';
 import {
   createPeers,
@@ -142,26 +143,7 @@ function restoreWorldSnapshot(snap, playerIso3, rngSeed) {
     writable: true,
     configurable: true,
   });
-  w.getWorldCtx = (iso3) => {
-    const n = w.nations?.[iso3];
-    const year = Number(w.year ?? 2000);
-    return {
-      year,
-      era: w.era ?? getEraFromYear(year),
-      frontierPerCapita: w.frontierPerCapita ?? 56_000,
-      globalNuclearWinter: w.nuclearWinter ?? 0,
-      doomsdayClock: w.doomsdayClock ?? 15,
-      powerRank: w.powerRankMap?.[iso3] ?? (n?.powerRank > 0 ? n.powerRank : 193),
-      prosperityRank: w.prosperityRankMap?.[iso3] ?? (n?.prosperityRank > 0 ? n.prosperityRank : 193),
-      powerRanks: w.powerRanks || [],
-      prosperityRanks: w.prosperityRanks || [],
-      singularityHolders: w.singularityHolders || { agi: null, superhuman: null },
-      annexed: Boolean(year > 2026 && n?.status === 'fallen'),
-      nuked: Boolean(n?.status === 'nuked'),
-      worldStatus: n?.status ?? 'active',
-      isBottom50Pop: (id) => Boolean(w.nations?.[id] && w.nations[id].initPop < 15_000_000),
-    };
-  };
+  w.getWorldCtx = (iso3) => getWorldCtx(w, iso3);
   if (playerIso3 && w.nations?.[playerIso3]) {
     w.playerIso3 = playerIso3;
     w.nations[playerIso3].isPlayer = true;
@@ -270,7 +252,16 @@ export class GameController {
 
   goHome() {
     this.stopLoop();
+    closeNewspaperModal();
+    closeSimpleModal();
+    closeWorldMapModal();
     this.selfStack.length = 0;
+    this.worldSnapshots.clear();
+    this._prevWorldSnap = null;
+    this.selectedIso3 = null;
+    this.st = null;
+    this.world = null;
+    this.peers = [];
     this.screen = 'home';
     this.awaitChoice = false;
     this.pendingEvent = null;
@@ -791,7 +782,18 @@ export class GameController {
       reflectDone: new Set(this.reflectDone),
       pendingMedia: { ...this.pendingMedia },
       selectedIso3: this.selectedIso3,
+      worldSnapshots: this.worldSnapshots,
+      _prevWorldSnap: this._prevWorldSnap,
     });
+
+    const branchSnapshots = new Map();
+    for (const [y, val] of this.worldSnapshots.entries()) {
+      if (y <= snap.year) {
+        branchSnapshots.set(y, structuredClone(val));
+      }
+    }
+    this.worldSnapshots = branchSnapshots;
+    this._prevWorldSnap = null;
 
     const restored = restoreCountryState(snap.snapshot);
     restored.dead = false;
@@ -863,6 +865,8 @@ export class GameController {
     this.reflectDone = prev.reflectDone;
     this.pendingMedia = prev.pendingMedia;
     this.selectedIso3 = prev.selectedIso3;
+    this.worldSnapshots = prev.worldSnapshots || new Map();
+    this._prevWorldSnap = prev._prevWorldSnap || null;
     this.awaitChoice = false;
     this.pendingEvent = null;
     this.pendingReflectYear = null;
@@ -935,8 +939,8 @@ export async function bootstrapWorld2100() {
         setReducedMotion(!isReducedMotion());
         renderNow();
       },
-      onExperiencePeer: (iso3) => {
-        const res = ctrl.experiencePeer(iso3);
+      onExperiencePeer: (iso3, requestedYear) => {
+        const res = ctrl.experiencePeer(iso3, requestedYear);
         if (res.canTakeover && ctrl.screen === 'game') {
           ctrl.startLoop();
         } else if (!res.canTakeover && res.mode === 'archive') {

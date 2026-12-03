@@ -78,8 +78,8 @@ function extractTurningPoints(st) {
 export function renderNationWheelSVG(st) {
   const safeSt = st && typeof st === 'object' ? st : {};
   const endYear = Math.max(2000, Math.min(2100, Number(safeSt.year ?? 2000)));
-  const spanYears = Math.max(1, endYear - 2000 + 1);
-  const rings = Math.max(1, Math.min(10, Math.ceil(spanYears / 10)));
+  const steppedCount = Math.max(0, endYear - 2000);
+  const rings = Math.max(1, Math.min(10, Math.ceil(Math.max(1, steppedCount) / 10)));
 
   const size = 360;
   const cx = size / 2;
@@ -102,10 +102,10 @@ export function renderNationWheelSVG(st) {
     svg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#e4dcc8" stroke-width="1"/>`;
   }
 
-  // Per-year arcs (2000..endYear)
-  for (let y = 2000; y <= endYear; y += 1) {
-    const idx = y - 2000;
-    const ring = Math.min(9, Math.floor(idx / 10));
+  // Per-year arcs for exact 100 simulation years (2001..2100 -> ring 0..9, slot 0..9)
+  for (let y = 2001; y <= endYear; y += 1) {
+    const idx = Math.min(99, Math.max(0, y - 2001));
+    const ring = Math.floor(idx / 10);
     const slot = idx % 10;
     const r = rMin + ring * rStep;
     const d0 = slot * 36;
@@ -116,17 +116,23 @@ export function renderNationWheelSVG(st) {
   }
 
   // Final year anchor dot
-  const lastIdx = Math.min(99, endYear - 2000);
-  const [endX, endY] = polar(cx, cy, rMin + Math.floor(lastIdx / 10) * rStep, (lastIdx % 10) * 36 + 18);
+  const [endX, endY] = endYear > 2000
+    ? (() => {
+        const lastIdx = Math.min(99, endYear - 2001);
+        return polar(cx, cy, rMin + Math.floor(lastIdx / 10) * rStep, (lastIdx % 10) * 36 + 18);
+      })()
+    : polar(cx, cy, rMin, 0);
   svg += `<circle cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="4" fill="${WHEEL_COLORS.mark}"/>`;
 
   // White turning-point dots
   const turningPoints = extractTurningPoints(safeSt);
   for (const tp of turningPoints) {
-    const idx = Math.min(99, Math.max(0, tp.year - 2000));
-    const r = rMin + Math.floor(idx / 10) * rStep;
-    const deg = (idx % 10) * 36 + 18;
-    const [mx, my] = polar(cx, cy, r, deg);
+    const [mx, my] = tp.year > 2000
+      ? (() => {
+          const idx = Math.min(99, Math.max(0, tp.year - 2001));
+          return polar(cx, cy, rMin + Math.floor(idx / 10) * rStep, (idx % 10) * 36 + 18);
+        })()
+      : polar(cx, cy, rMin - 9, 0);
     svg += `<circle class="wheel-turning-dot" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="3.6" fill="#ffffff" stroke="${WHEEL_COLORS.mark}" stroke-width="1.6"><title>${escapeXml(`${tp.year} · ${tp.kind}`)}</title></circle>`;
   }
 
@@ -135,10 +141,12 @@ export function renderNationWheelSVG(st) {
   for (const stamp of eraStamps) {
     const y = Number(stamp?.year);
     if (!Number.isFinite(y) || y < 2000 || y > endYear) continue;
-    const idx = Math.min(99, Math.max(0, y - 2000));
-    const r = rMin + Math.floor(idx / 10) * rStep;
-    const deg = (idx % 10) * 36 + 24;
-    const [ex, ey] = polar(cx, cy, r, deg);
+    const [ex, ey] = y > 2000
+      ? (() => {
+          const idx = Math.min(99, Math.max(0, y - 2001));
+          return polar(cx, cy, rMin + Math.floor(idx / 10) * rStep, (idx % 10) * 36 + 24);
+        })()
+      : polar(cx, cy, rMin - 9, 6);
     const title = t(`era.${stamp.era || 1}`);
     svg += `<circle class="wheel-era-dot" cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="3.1" fill="${WHEEL_COLORS.pos}" stroke="#ffffff" stroke-width="0.9"><title>${escapeXml(`${y} · ${title}`)}</title></circle>`;
   }

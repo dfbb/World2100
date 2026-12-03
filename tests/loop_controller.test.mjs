@@ -6,12 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
+import { BOTTOM_50_POP_ISO3, evaluateEnding } from '../js/data/endings.js';
 import { initI18n, setLang } from '../js/i18n/index.js';
 import { createCountryState, addInertia, stepCountryYear } from '../js/engine/sim.js';
-import { createWorldState, stepWorldYear } from '../js/engine/world_sim.js';
-import { createPeers, stepPeersYear } from '../js/engine/peers.js';
+import { createWorldState, stepWorldYear, refreshRankings } from '../js/engine/world_sim.js';
+import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
-import { evaluateEnding } from '../js/data/endings.js';
 
 import { GameController } from '../js/main.js';
 import {
@@ -23,7 +23,7 @@ import { getSceneStage, renderSceneBannerSVG } from '../js/ui/scene_banner.js';
 import { renderNationWheelSVG } from '../js/ui/nation_wheel.js';
 import { drawWorldMapCanvas, openWorldMapModal, buildWorldMapModel } from '../js/ui/world_map.js';
 import { buildPosterCanvas } from '../js/ui/poster.js';
-import { renderScreenHtml } from '../js/ui/render.js';
+import { renderScreenHtml, showPeerArchiveModal } from '../js/ui/render.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -552,5 +552,230 @@ describe('UI components: mood_view, scene_banner, nation_wheel, world_map, poste
     const arHtml = renderScreenHtml('home', { regionFilter: 'all', searchQuery: 'SGP' });
     assert.ok(arHtml.includes('data-iso3="SGP"'));
     await setLang('zh-CN');
+  });
+});
+
+describe('Round 1 regression fixes: 2100 peer takeover, snapshot isolation, rank deltas, non-zh dossier, wheel/grid 2001-2100', () => {
+  it('allows taking over 2100-surviving peers into playable < 2100 game state and isolates worldSnapshots & BOTTOM_50_POP_ISO3 across chained runs', async () => {
+    await initI18n('zh-CN');
+    const timers = createFakeTimers();
+    const storage = createMemoryStorage();
+    const ctrl = new GameController({
+      rngSeed: 135791,
+      timerApi: timers.api,
+      storage,
+    });
+
+    ctrl.startGame('CHN');
+    ctrl.toggleAuto();
+    ctrl.pause();
+    while (ctrl.screen === 'game' && ctrl.st.year < 2100) {
+      ctrl.advanceOneYear();
+    }
+    assert.equal(ctrl.screen, 'end');
+    assert.equal(ctrl.st.year, 2100);
+
+    const survivor = ctrl.peers.find((p) => !p.dead && p.snapshots?.has(2095));
+    assert.ok(survivor, 'Expected at least one surviving peer with 2095 snapshot');
+
+    // End screen must render year selector with playable (< 2100) snapshots and 2095 default
+    const endHtml = renderScreenHtml('end', ctrl.getViewModel());
+    assert.ok(endHtml.includes(`data-peer-year="${survivor.iso3}"`));
+    assert.ok(endHtml.includes('<option value="2095" selected>'));
+    assert.equal(endHtml.includes('<option value="2100"'), false, 'Year selector must exclude non-playable 2100');
+
+    // Default experiencePeer on 2100 survivor enters playable 'game' at < 2100 (e.g. 2095)
+    const origSnap2060Before = ctrl.worldSnapshots.get(2060)?.world?.year;
+    assert.equal(origSnap2060Before, 2060);
+
+    const takeRes = ctrl.experiencePeer(survivor.iso3);
+    assert.equal(takeRes.canTakeover, true);
+    assert.equal(ctrl.screen, 'game');
+    assert.ok(ctrl.st.year < 2100 && ctrl.st.year >= 2026, `Expected playable year < 2100, got ${ctrl.st.year}`);
+    assert.equal(ctrl.st.dead, false);
+
+    // Restored worldCtx must use canonical BOTTOM_50_POP_ISO3 (not 15M pop threshold)
+    const ctx = ctrl.world.getWorldCtx(ctrl.st.iso3);
+    const nonBottomSmall = COUNTRIES_193.find((c) => c.init2000.pop < 15_000_000 && !BOTTOM_50_POP_ISO3.has(c.iso3));
+    assert.ok(nonBottomSmall);
+    assert.equal(ctx.isBottom50Pop(nonBottomSmall.iso3), false, 'Must use canonical BOTTOM_50_POP_ISO3, not 15M threshold');
+    assert.equal(ctx.isBottom50Pop('TUV'), true);
+
+    // Advance taken-over survivor in manual mode with a choice, then auto-finish to 2100
+    ctrl.toggleAuto(); // manual
+    ctrl.pause();
+    ctrl.advanceOneYear();
+    if (ctrl.awaitChoice && ctrl.pendingEvent) {
+      ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+      ctrl.pause();
+    }
+    ctrl.toggleAuto();
+    while (ctrl.screen === 'game' && ctrl.st.year < 2100) {
+      ctrl.advanceOneYear();
+    }
+    assert.equal(ctrl.screen, 'end');
+    assert.equal(ctrl.st.year, 2100);
+
+    // Exit back to original CHN end screen & verify original worldSnapshots were untouched
+    const exitRes = ctrl.exitExperience();
+    assert.equal(exitRes.ok, true);
+    assert.equal(ctrl.st.iso3, 'CHN');
+    assert.equal(ctrl.screen, 'end');
+    assert.equal(ctrl.worldSnapshots.get(2095)?.world?.playerIso3, 'CHN');
+
+    // Chained explicit year takeover (e.g. 2060) works cleanly too
+    const otherPeer = ctrl.peers.find((p) => p.snapshots?.has(2060));
+    if (otherPeer) {
+      const res2060 = ctrl.experiencePeer(otherPeer.iso3, 2060);
+      assert.equal(res2060.canTakeover, true);
+      assert.equal(ctrl.st.year, 2060);
+      assert.equal(ctrl.screen, 'game');
+      ctrl.exitExperience();
+    }
+
+    // goHome resets world, st, peers cleanly and home/dossier never reuse 2100 ranks
+    const world2100 = ctrl.world;
+    const dossierWith2100World = renderScreenHtml('dossier', { selectedIso3: 'SGP', world: world2100 });
+    const freshWorld2000 = createWorldState('SGP', makeRng(1));
+    assert.ok(
+      dossierWith2100World.includes(`#${freshWorld2000.nations.SGP.initPowerRank}`),
+      'Dossier must display year-2000 initial rank even when passed a 2100 world object',
+    );
+    ctrl.goHome();
+    assert.equal(ctrl.screen, 'home');
+    assert.equal(ctrl.world, null);
+    assert.equal(ctrl.st, null);
+    assert.equal(ctrl.peers.length, 0);
+  });
+
+  it('tracks initPowerRank delta in world_map, updates .world-player-rank on tab toggle, omits Chinese in non-zh dossiers, and maps 2001-2100 cleanly', async () => {
+    await initI18n('en');
+    const world = createWorldState('SGP', makeRng(91));
+    assert.ok(world.nations.SGP.initPowerRank > 0);
+    assert.ok(world.nations.SGP.initProsperityRank > 0);
+
+    // Boost SGP massively in 2040 so powerRank improves vs 2000
+    world.year = 2040;
+    world.era = 2;
+    world.nations.SGP.gdp = 9e13;
+    world.nations.SGP.tech = 160;
+    world.nations.SGP.stability = 95;
+    refreshRankings(world);
+
+    const pModel = buildWorldMapModel(world, 'SGP', 'power');
+    assert.ok(pModel.playerRankDelta > 0, `Expected positive powerRankDelta, got ${pModel.playerRankDelta}`);
+
+    // Minimal mock DOM supporting querySelector / querySelectorAll to test live tab click
+    const makeNode = (tag) => {
+      const attrs = {};
+      const node = {
+        tagName: tag.toUpperCase(),
+        className: '',
+        children: [],
+        listeners: {},
+        textContent: '',
+        _innerHTML: '',
+        dataset: {},
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k] ?? null; },
+        appendChild(c) { this.children.push(c); return c; },
+        remove() {},
+      };
+      Object.defineProperty(node, 'innerHTML', {
+        get() { return this._innerHTML; },
+        set(html) {
+          this._innerHTML = String(html);
+          const tabPower = makeNode('button');
+          tabPower.setAttribute('data-rank-mode', 'power');
+          tabPower.className = 'dq-btn world-tab-btn dq-btn--primary';
+          const tabProsp = makeNode('button');
+          tabProsp.setAttribute('data-rank-mode', 'prosperity');
+          tabProsp.className = 'dq-btn world-tab-btn dq-btn--ghost';
+          const listEl = makeNode('div');
+          listEl.className = 'world-rank-list';
+          const headingEl = makeNode('h3');
+          headingEl.className = 'world-top-heading';
+          const playerRankEl = makeNode('div');
+          playerRankEl.className = 'world-player-rank';
+          const closeBtn = makeNode('button');
+          closeBtn.className = 'world-close-btn';
+          const canvasEl = makeNode('canvas');
+          canvasEl.width = 960;
+          canvasEl.height = 540;
+          canvasEl.getContext = () => createMockCanvasFactory().canvasFactory(960, 540).getContext('2d');
+          node._map = {
+            '.world-map-canvas': canvasEl,
+            '.world-close-btn': closeBtn,
+            '.world-rank-list': listEl,
+            '.world-top-heading': headingEl,
+            '.world-player-rank': playerRankEl,
+            '.world-tab-btn': [tabPower, tabProsp],
+          };
+          node.children = [node];
+        },
+      });
+      node.querySelector = (sel) => {
+        const target = node.children[0]?._map ? node.children[0] : node;
+        return target._map?.[sel] || null;
+      };
+      node.querySelectorAll = (sel) => {
+        const target = node.children[0]?._map ? node.children[0] : node;
+        return Array.isArray(target._map?.[sel]) ? target._map[sel] : [];
+      };
+      return node;
+    };
+    const mockDoc = {
+      body: makeNode('body'),
+      createElement: (tag) => makeNode(tag),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const modal = openWorldMapModal(world, 'SGP', { document: mockDoc, container: mockDoc.body, rankMode: 'power' });
+    assert.equal(modal.mounted, true);
+    const tabBtns = modal.element.querySelectorAll('.world-tab-btn');
+    tabBtns[1].onclick();
+    const updatedPlayerRankText = modal.element.querySelector('.world-player-rank').textContent;
+    const prospModel = buildWorldMapModel(world, 'SGP', 'prosperity');
+    assert.ok(updatedPlayerRankText.includes(`#${prospModel.playerEntry.rank}`), `Expected updated prosperity rank in ${updatedPlayerRankText}`);
+    modal.close();
+
+    // Non-Chinese dossier & archive modal must emit zero Chinese characters in en & ar
+    for (const lang of ['en', 'ar']) {
+      await setLang(lang);
+      const enDossier = renderScreenHtml('dossier', { selectedIso3: 'SGP' });
+      assert.equal(/[\u4e00-\u9fff]/.test(enDossier), false, `Found Chinese character in ${lang} dossier HTML`);
+      const enArchive = showPeerArchiveModal('AFG');
+      assert.equal(/[\u4e00-\u9fff]/.test(enArchive.html), false, `Found Chinese character in ${lang} peer archive modal`);
+    }
+    await setLang('zh-CN');
+
+    // Century grid & NationWheel 2001..2100 exact 100-year alignment + confetti CSS
+    const stFull = createCountryState('SGP', makeRng(7));
+    for (let y = 2001; y <= 2100; y += 1) {
+      stepCountryYear(stFull, { year: y });
+    }
+    assert.equal(stFull.year, 2100);
+    assert.equal(stFull.yearMarks.length, 100);
+    const fullGameHtml = renderScreenHtml('game', {
+      st: stFull,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      autoMode: false,
+      selfStack: [],
+      pendingMedia: { eventId: null, keys: { state: 'media.ambient.state', market: 'media.ambient.market', tabloid: 'media.ambient.tabloid' } },
+    });
+    assert.ok(fullGameHtml.includes('data-year="2001"'));
+    assert.ok(fullGameHtml.includes('data-year="2100"'));
+    assert.equal(fullGameHtml.includes('data-year="2000"'), false);
+
+    const wheelSvg = renderNationWheelSVG(stFull);
+    assert.equal((wheelSvg.match(/<path\b/g) || []).length, 100, 'Nation wheel must draw exact 100 year arcs (2001..2100)');
+    assert.equal((wheelSvg.match(/<circle cx="180" cy="186"/g) || []).length, 10, 'Nation wheel must draw exact 10 decade rings');
+
+    const mainCss = fs.readFileSync(path.join(ROOT_DIR, 'css/main.css'), 'utf8');
+    assert.ok(mainCss.includes('.confetti-bit'));
+    assert.ok(mainCss.includes('@keyframes confettiFall'));
   });
 });

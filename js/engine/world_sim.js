@@ -377,6 +377,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
       resourceTag: [...(c.resourceTag || [])],
       initPop: m.pop,
       initGdp: m.gdp,
+      initPowerRank: 0,
       initProsperityRank: 0,
       pop: m.pop,
       gdp: m.gdp,
@@ -456,6 +457,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
 
   refreshRankings(world);
   for (let i = 0; i < nationList.length; i++) {
+    nationList[i].initPowerRank = nationList[i].powerRank;
     nationList[i].initProsperityRank = nationList[i].prosperityRank;
   }
 
