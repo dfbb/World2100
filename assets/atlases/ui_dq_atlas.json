@@ -1,0 +1,123 @@
+{
+  "image": "assets/atlases/ui_dq_atlas.png",
+  "width": 2048,
+  "height": 1024,
+  "frames": {
+    "panel_blue_9slice": {
+      "x": 25,
+      "y": 14,
+      "w": 360,
+      "h": 484
+    },
+    "scroll_parchment_9slice": {
+      "x": 429,
+      "y": 14,
+      "w": 371,
+      "h": 484
+    },
+    "btn_normal": {
+      "x": 833,
+      "y": 171,
+      "w": 382,
+      "h": 169
+    },
+    "btn_hover": {
+      "x": 1243,
+      "y": 171,
+      "w": 381,
+      "h": 169
+    },
+    "btn_pressed": {
+      "x": 1652,
+      "y": 171,
+      "w": 382,
+      "h": 169
+    },
+    "progress_frame": {
+      "x": 14,
+      "y": 714,
+      "w": 382,
+      "h": 107
+    },
+    "progress_fill": {
+      "x": 424,
+      "y": 715,
+      "w": 381,
+      "h": 105
+    },
+    "ribbon_gold": {
+      "x": 833,
+      "y": 708,
+      "w": 382,
+      "h": 120
+    },
+    "seal_stamp": {
+      "x": 1243,
+      "y": 577,
+      "w": 381,
+      "h": 381
+    },
+    "scrollbar_thumb": {
+      "x": 1781,
+      "y": 526,
+      "w": 124,
+      "h": 484
+    }
+  },
+  "nineSlice": {
+    "panel_blue_9slice": {
+      "top": 68,
+      "right": 50,
+      "bottom": 68,
+      "left": 50
+    },
+    "scroll_parchment_9slice": {
+      "top": 77,
+      "right": 59,
+      "bottom": 77,
+      "left": 59
+    },
+    "btn_normal": {
+      "top": 37,
+      "right": 46,
+      "bottom": 37,
+      "left": 46
+    },
+    "btn_hover": {
+      "top": 37,
+      "right": 46,
+      "bottom": 37,
+      "left": 46
+    },
+    "btn_pressed": {
+      "top": 37,
+      "right": 46,
+      "bottom": 37,
+      "left": 46
+    },
+    "progress_frame": {
+      "top": 26,
+      "right": 31,
+      "bottom": 26,
+      "left": 31
+    },
+    "progress_fill": {
+      "top": 21,
+      "right": 23,
+      "bottom": 21,
+      "left": 23
+    },
+    "ribbon_gold": {
+      "top": 24,
+      "right": 53,
+      "bottom": 24,
+      "left": 53
+    },
+    "scrollbar_thumb": {
+      "top": 77,
+      "right": 25,
+      "bottom": 77,
+      "left": 25
+    }
+  }
+}
