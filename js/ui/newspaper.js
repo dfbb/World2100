@@ -25,16 +25,33 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+const DEFAULT_ROLE_REASON_KEYS = Object.freeze({
+  finance: 'mood.reason.finance.balanced',
+  military: 'mood.reason.military.garrison_ready',
+  tech: 'mood.reason.tech.steady_lab',
+  diplomacy: 'mood.reason.diplomacy.protocol_ok',
+  interior: 'mood.reason.interior.paperwork_normal',
+  broker: 'mood.reason.broker.watching',
+});
+
 function resolveSpeakerMood(officialMood, role) {
+  const safeRole = DEFAULT_ROLE_REASON_KEYS[role] ? role : 'interior';
+  const defaultReasonKey = DEFAULT_ROLE_REASON_KEYS[safeRole];
   if (officialMood && typeof officialMood === 'object') {
     if (typeof officialMood.mood === 'string') {
-      return officialMood;
+      return {
+        ...officialMood,
+        reasonKey: officialMood.reasonKey || defaultReasonKey,
+      };
     }
-    if (officialMood[role] && typeof officialMood[role].mood === 'string') {
-      return officialMood[role];
+    if (officialMood[safeRole] && typeof officialMood[safeRole].mood === 'string') {
+      return {
+        ...officialMood[safeRole],
+        reasonKey: officialMood[safeRole].reasonKey || defaultReasonKey,
+      };
     }
   }
-  return { mood: 'calm', reasonKey: `mood.reason.${role}.watching` };
+  return { mood: 'calm', reasonKey: defaultReasonKey };
 }
 
 function formatOptionCosts(opt) {
@@ -352,10 +369,13 @@ export function showNewspaperModal(ev, st, officialMood, onPick, opts = {}) {
   sheet.appendChild(mediaSection);
   backdrop.appendChild(sheet);
 
+  const isAckOnly =
+    model.options.length === 1
+    && model.options[0]?.key === '__ack__'
+    && Boolean(model.options[0]?.enabled);
   const onKeyDown = (evt) => {
-    if (evt?.key === 'Escape') {
-      const firstEnabled = model.options.find((o) => o.enabled) || model.options[0];
-      if (firstEnabled) handleSelect(firstEnabled);
+    if (evt?.key === 'Escape' && isAckOnly) {
+      handleSelect(model.options[0]);
     }
   };
   if (typeof doc.addEventListener === 'function') {

@@ -487,7 +487,7 @@ describe('newspaper.js vintage EXTRA! modal', () => {
     assert.ok(histHeadless.html.includes('newspaper-fallback-pill'));
     assert.ok(histHeadless.html.includes('$'));
 
-    // 2. Interactive DOM mount, button click -> onPick, and reduced-motion flag
+    // 2. Interactive DOM mount, button click -> onPick, Escape guard, and reduced-motion flag
     const mockDoc = createMockDocument();
     let picked = null;
     const mounted = newspaper.showNewspaperModal(
@@ -504,13 +504,22 @@ describe('newspaper.js vintage EXTRA! modal', () => {
     assert.equal(mockDoc.body.children.length, 1);
     assert.equal(mounted.element.classList.contains('reduced-motion'), true);
     assert.ok(mounted.choiceButtons.length >= 2);
+    assert.equal(mounted.choiceButtons[0].disabled, true, 'Unaffordable swissFund option should be disabled');
+
+    // Escape must be ignored on multi-option choice modals (must not fire disabled options[0] or any option)
+    for (const fn of [...(mockDoc.listeners.keydown || [])]) {
+      fn({ key: 'Escape' });
+    }
+    assert.equal(picked, null, 'Escape must not trigger any option on multi-choice modal');
+    assert.equal(mockDoc.body.children.length, 1, 'Multi-choice modal must remain open on Escape');
 
     const targetBtn = mounted.choiceButtons.find((b) => !b.disabled) || mounted.choiceButtons[0];
     targetBtn.click();
     assert.equal(picked, targetBtn.dataset.optionKey);
     assert.equal(mockDoc.body.children.length, 0, 'Modal should close after picking an option');
 
-    // 3. Also handles zero-option events cleanly with an acknowledgment seal
+    // 3. Zero-option event creates __ack__ seal and allows Escape to dismiss
+    picked = null;
     const ackMounted = newspaper.showNewspaperModal(
       { id: 'log_test', era: 1, category: 'politics', subtype: 'other', speakerRole: 'interior', options: [] },
       st,
@@ -523,8 +532,36 @@ describe('newspaper.js vintage EXTRA! modal', () => {
     assert.equal(ackMounted.mounted, true);
     assert.equal(ackMounted.element.getAttribute('data-motion'), 'spin');
     assert.equal(ackMounted.choiceButtons.length, 1);
-    ackMounted.choiceButtons[0].click();
+    for (const fn of [...(mockDoc.listeners.keydown || [])]) {
+      fn({ key: 'Escape' });
+    }
     assert.equal(picked, '__ack__');
     assert.equal(mockDoc.body.children.length, 0);
+
+    // 4. All 6 official roles resolve real translated default reasonKey when officialMood is null or partial
+    const roles = ['finance', 'military', 'tech', 'diplomacy', 'interior', 'broker'];
+    for (const lang of ['zh-CN', 'en']) {
+      await i18n.setLang(lang);
+      for (const role of roles) {
+        const nullModel = newspaper.buildNewspaperModel(
+          { id: 'log_test', category: 'politics', subtype: 'other', speakerRole: role, options: [] },
+          st,
+          null,
+        );
+        assert.ok(nullModel.moodReason.length > 0);
+        assert.equal(
+          nullModel.moodReason.startsWith('mood.reason.'),
+          false,
+          `Unresolved default reasonKey for role=${role} in ${lang}: ${nullModel.moodReason}`,
+        );
+
+        const partialModel = newspaper.buildNewspaperModel(
+          { id: 'log_test', category: 'politics', subtype: 'other', speakerRole: role, options: [] },
+          st,
+          {},
+        );
+        assert.equal(partialModel.moodReason.startsWith('mood.reason.'), false);
+      }
+    }
   });
 });
