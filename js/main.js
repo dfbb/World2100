@@ -13,6 +13,7 @@ import {
   switchPolicy as simSwitchPolicy,
   spendSwissFund,
   applyEffects,
+  updateRankTelemetry,
   serializeCountryState,
   restoreCountryState,
 } from './engine/sim.js';
@@ -30,7 +31,7 @@ import {
   getTakeoverSnapshot,
 } from './engine/peers.js';
 import { computeOfficialMoods } from './engine/mood.js';
-import { pickYearlyEvents, resolveEventOption } from './engine/event_runner.js';
+import { pickYearlyEvents, resolveEventOption, applyAmbientLog } from './engine/event_runner.js';
 import { chooseAutoOption, autoMaintainPolicies } from './engine/auto_agent.js';
 import { initI18n, setLang } from './i18n/index.js';
 import { initAtlasManifests } from './ui/atlas.js';
@@ -48,6 +49,7 @@ import {
 } from './ui/render.js';
 
 export const REFLECT_CHECKPOINT_YEARS = Object.freeze([2025, 2050, 2075]);
+const STEP_TO_CHOICE_INTERVAL_MS = 40;
 const STORAGE_CLASSROOM_KEY = 'world2100_classroom_mode';
 const STORAGE_FX_KEY = 'world2100_fx_enabled';
 const STORAGE_REFLECT_KEY = 'world2100_reflections';
@@ -192,6 +194,8 @@ export class GameController {
 
     this.timer = null;
     this._timerKind = null;
+    this._stepTimerId = null;
+    this._stepToken = 0;
     this.pendingMedia = {
       eventId: null,
       keys: {
@@ -348,7 +352,17 @@ export class GameController {
     return { ok: true, iso3: targetIso };
   }
 
+  _isInstantStep() {
+    if (isReducedMotion()) return true;
+    return !(
+      this._timerApi
+      && typeof this._timerApi.setTimeout === 'function'
+      && typeof this._timerApi.clearTimeout === 'function'
+    );
+  }
+
   stopLoop() {
+    this._stepToken += 1;
     if (this.timer !== null) {
       if (this._timerKind === 'timeout') {
         this._timerApi.clearTimeout(this.timer);
@@ -357,6 +371,10 @@ export class GameController {
       }
       this.timer = null;
       this._timerKind = null;
+    }
+    if (this._stepTimerId !== null) {
+      this._timerApi.clearTimeout(this._stepTimerId);
+      this._stepTimerId = null;
     }
   }
 
@@ -491,6 +509,9 @@ export class GameController {
 
   _applyEventResolution(ev, optionKey) {
     const res = resolveEventOption(this.st, this.world || {}, ev, optionKey);
+    if (res.ok) {
+      this.st.choiceCount = (Number(this.st.choiceCount) || 0) + 1;
+    }
     if (res.ok && (!ev.options || ev.options.length === 0)) {
       this.st.historyLog.push({
         year: this.st.year,
@@ -510,6 +531,7 @@ export class GameController {
       refreshRankings(this.world);
       this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
       this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
+      updateRankTelemetry(this.st, this.st.powerRank, this.st.prosperityRank, this.st.year);
     }
     return res;
   }
@@ -653,6 +675,7 @@ export class GameController {
     const pn = this.world.nations[this.st.iso3];
     this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
     this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
+    updateRankTelemetry(this.st, this.st.powerRank, this.st.prosperityRank, targetYear);
     if (pn && pn.status !== 'active' && !this.st.dead) {
       this.st.dead = true;
       this.st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;
@@ -685,16 +708,32 @@ export class GameController {
       return { ok: true, ended: true, year: this.st.year };
     }
 
-    const { majorEvent, logs, mediaKeys } = pickYearlyEvents(this.st, this.world, stepRng);
+    const { majorEvent, logs, worldHeadlines = [], mediaKeys } = pickYearlyEvents(this.st, this.world, stepRng);
+    for (const headlineEv of worldHeadlines) {
+      this.st.historyLog.push({
+        year: this.st.year,
+        kind: 'world_headline',
+        eventId: headlineEv.id,
+        category: headlineEv.category || null,
+        subtype: headlineEv.subtype || null,
+      });
+    }
     for (const logEv of logs) {
+      const { deltas } = applyAmbientLog(this.st, logEv);
       this.st.historyLog.push({
         year: this.st.year,
         kind: 'ambient',
         eventId: logEv.id,
+        category: logEv.category || null,
+        subtype: logEv.subtype || null,
+        deltas,
       });
     }
+    if (logs.length > 0 && this.world?.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+    }
     this.pendingMedia = {
-      eventId: majorEvent?.id || logs[0]?.id || null,
+      eventId: majorEvent?.id || worldHeadlines[0]?.id || logs[0]?.id || null,
       keys: mediaKeys,
     };
 
@@ -737,7 +776,20 @@ export class GameController {
     return { ok: true, year: targetYear };
   }
 
-  stepToChoice() {
+  stepToChoice(opts = {}) {
+    const instant = Boolean(opts?.instant) || this._isInstantStep();
+    if (this._stepTimerId !== null && !instant) {
+      this.stopLoop();
+      this._emitRender();
+      return {
+        ok: true,
+        cancelled: true,
+        stepping: false,
+        screen: this.screen,
+        year: this.st?.year ?? null,
+        awaitChoice: this.awaitChoice,
+      };
+    }
     if (this.screen !== 'game' || !this.st) {
       return { ok: false, reason: 'not_in_game' };
     }
@@ -750,28 +802,75 @@ export class GameController {
     }
 
     this.stopLoop();
-    this._suppressRender = true;
-    let guard = 0;
-    try {
-      while (
-        guard < 110
-        && this.screen === 'game'
-        && !this.awaitChoice
-        && this.pendingEvent === null
-        && this.pendingReflectYear === null
-        && !this.st.dead
-        && Number(this.st.year) < 2100
-      ) {
-        guard += 1;
-        this.advanceOneYear();
+
+    if (instant) {
+      this._suppressRender = true;
+      let guard = 0;
+      try {
+        while (
+          guard < 110
+          && this.screen === 'game'
+          && !this.awaitChoice
+          && this.pendingEvent === null
+          && this.pendingReflectYear === null
+          && !this.st.dead
+          && Number(this.st.year) < 2100
+        ) {
+          guard += 1;
+          this.advanceOneYear();
+        }
+      } finally {
+        this._suppressRender = false;
       }
-    } finally {
-      this._suppressRender = false;
+
+      this._emitRender();
+      return {
+        ok: true,
+        stepping: false,
+        screen: this.screen,
+        year: this.st.year,
+        awaitChoice: this.awaitChoice,
+      };
     }
 
-    this._emitRender();
+    const token = ++this._stepToken;
+    let guard = 0;
+    const canContinue = () => (
+      token === this._stepToken
+      && guard < 110
+      && this.screen === 'game'
+      && Boolean(this.st)
+      && !this.awaitChoice
+      && this.pendingEvent === null
+      && this.pendingReflectYear === null
+      && !this.st.dead
+      && Number(this.st.year) < 2100
+      && this.timer === null
+      && this._stepTimerId === null
+    );
+    const runStep = () => {
+      if (token !== this._stepToken) return;
+      this._stepTimerId = null;
+      if (this.screen !== 'game' || !this.st) {
+        this.stopLoop();
+        return;
+      }
+      if (this.st.dead || Number(this.st.year) >= 2100) {
+        this._enterEnd();
+        return;
+      }
+      if (!canContinue()) return;
+      guard += 1;
+      this.advanceOneYear();
+      if (canContinue()) {
+        this._stepTimerId = this._timerApi.setTimeout(runStep, STEP_TO_CHOICE_INTERVAL_MS);
+      }
+    };
+
+    this._stepTimerId = this._timerApi.setTimeout(runStep, STEP_TO_CHOICE_INTERVAL_MS);
     return {
       ok: true,
+      stepping: true,
       screen: this.screen,
       year: this.st.year,
       awaitChoice: this.awaitChoice,

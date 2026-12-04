@@ -63,6 +63,16 @@ function createFakeTimers() {
     api,
     activeCount: () => active.size,
     activeEntries: () => [...active.entries()],
+    flushNextTimeout: () => {
+      for (const [id, entry] of active.entries()) {
+        if (entry.kind === 'timeout') {
+          active.delete(id);
+          entry.fn();
+          return { id, ms: entry.ms };
+        }
+      }
+      return null;
+    },
     history,
   };
 }
@@ -158,12 +168,12 @@ describe('GameController clock anti-reentrancy, reflection checkpoints, 2100 cap
     assert.equal(timers.activeCount(), 1, 'Rapid setSpeed must leave strictly 1 active timer');
 
     // Step until a newspaper choice is pending
-    ctrl.stepToChoice();
+    ctrl.stepToChoice({ instant: true });
     if (!ctrl.awaitChoice) {
       // Force another step if first hit reflection or ensure choice state
       while (ctrl.pendingReflectYear !== null) {
         ctrl.submitReflection('Hold steady');
-        ctrl.stepToChoice();
+        ctrl.stepToChoice({ instant: true });
       }
     }
     assert.equal(ctrl.awaitChoice, true, 'Expected pending choice after stepToChoice');
@@ -777,5 +787,165 @@ describe('Round 1 regression fixes: 2100 peer takeover, snapshot isolation, rank
     const mainCss = fs.readFileSync(path.join(ROOT_DIR, 'css/main.css'), 'utf8');
     assert.ok(mainCss.includes('.confetti-bit'));
     assert.ok(mainCss.includes('@keyframes confettiFall'));
+  });
+});
+
+describe('v6-P1 animated 40ms stepToChoice, ambient deltas, worldHeadlines, and telemetry', () => {
+  it('steps asynchronously at 40ms/year, never double-schedules, stops immediately on pause/goHome/toggle, and caps at 2100', async () => {
+    await initI18n('en');
+    const timers = createFakeTimers();
+    const ctrl = new GameController({
+      rngSeed: 314159,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+    });
+
+    ctrl.startGame('BRA');
+    assert.equal(timers.activeCount(), 1);
+
+    // Start async 40ms stepping
+    const startRes = ctrl.stepToChoice();
+    assert.equal(startRes.ok, true);
+    assert.equal(startRes.stepping, true);
+    assert.equal(timers.activeCount(), 1, 'Must hold strictly 1 timer while stepping');
+    const [[, firstEntry]] = timers.activeEntries();
+    assert.equal(firstEntry.kind, 'timeout');
+    assert.equal(firstEntry.ms, 40);
+
+    // Advance one 40ms tick (2000 -> 2001)
+    const fired = timers.flushNextTimeout();
+    assert.equal(fired?.ms, 40);
+    assert.equal(ctrl.st.year, 2001);
+    assert.ok(timers.activeCount() <= 1, 'Must never double-schedule during stepping');
+
+    // Calling pause() mid-run cancels _stepTimerId immediately
+    if (timers.activeCount() === 0 && ctrl.pendingEvent) {
+      ctrl.resolveEventChoice(ctrl.pendingEvent.options[0].key);
+      ctrl.stepToChoice();
+    }
+    ctrl.pause();
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 0);
+    const pausedYear = ctrl.st.year;
+    assert.equal(timers.flushNextTimeout(), null);
+    assert.equal(ctrl.st.year, pausedYear);
+
+    // Toggling stepToChoice() while stepping cancels immediately
+    ctrl.resume();
+    const s2 = ctrl.stepToChoice();
+    assert.equal(s2.stepping, true);
+    assert.equal(timers.activeCount(), 1);
+    const cancelRes = ctrl.stepToChoice();
+    assert.equal(cancelRes.ok, true);
+    assert.equal(cancelRes.cancelled, true);
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 0);
+
+    // Calling goHome() mid-run cancels _stepTimerId immediately
+    ctrl.stepToChoice();
+    assert.equal(timers.activeCount(), 1);
+    ctrl.goHome();
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(ctrl.screen, 'home');
+
+    // Calling startGame() mid-run replaces _stepTimerId cleanly with a single loop timer
+    ctrl.startGame('BRA');
+    ctrl.stepToChoice();
+    assert.notEqual(ctrl._stepTimerId, null);
+    ctrl.startGame('CHE');
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 1);
+
+    // Stepping in autoMode stops cleanly at 2100 or death and never passes 2100
+    ctrl.toggleAuto();
+    ctrl.stepToChoice();
+    let ticks = 0;
+    while (timers.activeCount() > 0 && ticks < 150) {
+      assert.equal(timers.activeCount(), 1, 'Strictly 1 active timer per step tick');
+      const t = timers.flushNextTimeout();
+      if (!t) break;
+      ticks += 1;
+    }
+    assert.equal(ctrl.screen, 'end');
+    assert.ok(ctrl.st.year <= 2100, `Year exceeded 2100: ${ctrl.st.year}`);
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 0);
+
+    // experiencePeer() and exitExperience() cancel any active _stepTimerId
+    const takeoverPeer = ctrl.peers.find((p) => p && !p.dead);
+    if (takeoverPeer) {
+      const expRes = ctrl.experiencePeer(takeoverPeer.iso3, 2030);
+      assert.equal(expRes.ok, true);
+      ctrl.stepToChoice();
+      assert.notEqual(ctrl._stepTimerId, null);
+      assert.equal(timers.activeCount(), 1);
+      const exitRes = ctrl.exitExperience();
+      assert.equal(exitRes.ok, true);
+      assert.equal(ctrl._stepTimerId, null);
+      assert.equal(timers.activeCount(), 0);
+    }
+
+    // Ambient entries record category/subtype/deltas; choiceCount & rank telemetry updated
+    const ambientLogs = ctrl.st.historyLog.filter((e) => e.kind === 'ambient');
+    assert.ok(ambientLogs.length >= 20, 'Expected ambient log entries across century');
+    assert.ok(ambientLogs.some((e) => e.deltas && Object.keys(e.deltas).length > 0 && e.category && e.subtype));
+    assert.ok(ctrl.st.choiceCount >= 10, `Expected choiceCount incremented, got ${ctrl.st.choiceCount}`);
+    assert.ok(Number.isFinite(ctrl.st.peakPowerRank) && ctrl.st.peakPowerRank >= 1);
+    assert.ok(Number.isFinite(ctrl.st.worstPowerRank) && ctrl.st.worstPowerRank >= ctrl.st.peakPowerRank);
+    assert.ok(Number.isFinite(ctrl.st.peakProsperityRank) && ctrl.st.peakProsperityRank >= 1);
+  });
+
+  it('records world_headline entries on Era 1 collision/quiet years and falls back to sync step when timer lacks setTimeout', async () => {
+    await initI18n('en');
+    const syncCtrl = new GameController({
+      rngSeed: 202501,
+      timerApi: {
+        setInterval: () => 1,
+        clearInterval: () => {},
+      },
+      storage: createMemoryStorage(),
+    });
+    syncCtrl.startGame('USA');
+    const stepRes = syncCtrl.stepToChoice();
+    assert.equal(stepRes.ok, true);
+    assert.equal(syncCtrl.awaitChoice, true, 'Missing setTimeout should fall back to instant sync step');
+
+    // Run USA through 2025 to verify world_headline entry pushed to historyLog
+    syncCtrl.toggleAuto();
+    syncCtrl.resolveEventChoice(syncCtrl.pendingEvent.options[0].key);
+    while (syncCtrl.screen === 'game' && syncCtrl.st.year < 2025) {
+      syncCtrl.advanceOneYear();
+    }
+    const headlines = syncCtrl.st.historyLog.filter((e) => e.kind === 'world_headline');
+    assert.ok(headlines.length >= 1, 'Expected Era 1 world_headline entries in USA historyLog');
+    assert.ok(headlines[0].eventId && headlines[0].category && headlines[0].subtype);
+
+    // reducedMotion falls back to instant synchronous step even when setTimeout is present
+    const prevLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const rmStorage = createMemoryStorage();
+    rmStorage.setItem('world2100_reduced_motion', '1');
+    Object.defineProperty(globalThis, 'localStorage', { value: rmStorage, configurable: true, writable: true });
+    try {
+      const rmTimers = createFakeTimers();
+      const rmCtrl = new GameController({
+        rngSeed: 202501,
+        timerApi: rmTimers.api,
+        storage: createMemoryStorage(),
+      });
+      rmCtrl.startGame('BRA');
+      const rmRes = rmCtrl.stepToChoice();
+      assert.equal(rmRes.ok, true);
+      assert.equal(rmRes.stepping, false);
+      assert.equal(rmCtrl._stepTimerId, null);
+      assert.equal(rmCtrl.awaitChoice, true);
+      assert.equal(rmTimers.activeCount(), 0);
+    } finally {
+      if (prevLocalStorage) {
+        Object.defineProperty(globalThis, 'localStorage', prevLocalStorage);
+      } else {
+        delete globalThis.localStorage;
+      }
+    }
   });
 });

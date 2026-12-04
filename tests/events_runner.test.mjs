@@ -264,7 +264,7 @@ describe('event_runner scheduler and resolution rules', () => {
 
     const rng = makeRng(11);
     for (let i = 0; i < 60; i++) {
-      const res = pickYearlyEvents(st, world, rng);
+      const res = pickYearlyEvents(st, world, rng, ALL_EVENTS, { forceMajor: true });
       if (res.majorEvent) {
         assert.notEqual(res.majorEvent.id, onceEv.id);
       }
@@ -362,7 +362,7 @@ describe('event_runner scheduler and resolution rules', () => {
     for (let y = 2000; y <= 2025; y++) {
       braSweep.year = y;
       worldSweep.year = y;
-      const py = pickYearlyEvents(braSweep, worldSweep, makeRng(y));
+      const py = pickYearlyEvents(braSweep, worldSweep, makeRng(y), ALL_EVENTS, { forceMajor: true });
       assert.ok(py.majorEvent?.id?.startsWith('hist_'), `Expected Era 1 historical shock in ${y}, got ${py.majorEvent?.id}`);
     }
   });

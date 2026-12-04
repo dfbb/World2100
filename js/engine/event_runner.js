@@ -17,6 +17,29 @@ const SEA_LEVEL_SURVIVAL_FLAGS = new Set([
   'floating_city',
 ]);
 
+export const REGULAR_MAJOR_PROB_BY_GAP = Object.freeze({
+  2: 0.18,
+  3: 0.38,
+  4: 0.62,
+  5: 0.85,
+  6: 1.0,
+});
+const ERA1_GLOBAL_EXACT_GAP2_PROB = 0.28;
+const AMBIENT_MACRO_KEYS = Object.freeze([
+  'economy',
+  'happiness',
+  'liberty',
+  'stability',
+  'tech',
+  'military',
+  'prestige',
+  'ecology',
+]);
+
+function clampNum(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
 function hasSetEntry(collection, item) {
   if (!collection) return false;
   if (collection instanceof Set) return collection.has(item);
@@ -36,6 +59,9 @@ function ensureEventState(st) {
   if (!Array.isArray(st.historyLog)) st.historyLog = [];
   if (!Array.isArray(st.secretLedger)) st.secretLedger = [];
   if (!Array.isArray(st.inertiaQueue)) st.inertiaQueue = [];
+  if (!Number.isFinite(st.lastMajorEventYear)) st.lastMajorEventYear = 1997;
+  if (!Number.isFinite(st.majorEventCount)) st.majorEventCount = 0;
+  if (!Number.isFinite(st.lastUltimatumPopupYear)) st.lastUltimatumPopupYear = 1990;
 }
 
 function getEra(year) {
@@ -283,25 +309,117 @@ function pickWeightedEvent(pool, st, world, rng) {
   return pool[idx] || pool[0];
 }
 
+function sortByWeightDesc(pool, st, world) {
+  return pool
+    .map((ev, idx) => ({ ev, idx, w: computeEventWeight(ev, st, world) }))
+    .sort((a, b) => (b.w - a.w) || (a.idx - b.idx))
+    .map((item) => item.ev);
+}
+
 /**
- * Select this year's major event (or mandatory/chain/historical event) plus 1-2 ambient logs.
+ * Apply passive micro-effects from an ambient ticker/log event.
+ * Clamps the 8 macro metrics to [-2, +2], treasury to [-6, +6], and le to [-1, +1].
+ * @param {object} st
+ * @param {object} ev
+ * @returns {{ deltas: Record<string, number> }}
+ */
+export function applyAmbientLog(st, ev) {
+  if (!st || !ev || typeof ev !== 'object') return { deltas: {} };
+  const raw = ev.ambientEffects || ev.options?.[0]?.effects;
+  if (!raw || typeof raw !== 'object') return { deltas: {} };
+
+  const deltas = {};
+  for (const key of AMBIENT_MACRO_KEYS) {
+    if (!Object.hasOwn(raw, key)) continue;
+    const val = raw[key];
+    if (Number.isFinite(val) && val !== 0) {
+      const c = clampNum(val, -2, 2);
+      if (c !== 0) deltas[key] = c;
+    }
+  }
+  const extraBounds = [['treasury', -6, 6], ['le', -1, 1]];
+  for (const [key, lo, hi] of extraBounds) {
+    if (!Object.hasOwn(raw, key)) continue;
+    const val = raw[key];
+    if (Number.isFinite(val) && val !== 0) {
+      const c = clampNum(val, lo, hi);
+      if (c !== 0) deltas[key] = c;
+    }
+  }
+  if (Object.keys(deltas).length > 0) {
+    applyEffects(st, deltas);
+  }
+  return { deltas };
+}
+
+/**
+ * Select this year's major event (using the one-in-8b pacing gate), non-blocking Era 1
+ * worldHeadlines, and lightweight ambient ticker logs (0-1 on major years, 1-2 on quiet years).
  * @param {object} st
  * @param {object} [world]
  * @param {object} [rng]
  * @param {Array<object>} [eventPool]
- * @returns {{ majorEvent: object | null, logs: Array<object>, mediaKeys: { state: string, market: string, tabloid: string } }}
+ * @param {{ forceMajor?: boolean }} [opts]
+ * @returns {{ majorEvent: object | null, logs: Array<object>, worldHeadlines: Array<object>, mediaKeys: { state: string, market: string, tabloid: string } }}
  */
-export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVENTS) {
+export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVENTS, opts = {}) {
   if (!st || st.dead) {
-    return { majorEvent: null, logs: [], mediaKeys: pickMediaKeys(st, world, null, rng) };
+    return {
+      majorEvent: null,
+      logs: [],
+      worldHeadlines: [],
+      mediaKeys: pickMediaKeys(st, world, null, rng),
+    };
   }
   ensureEventState(st);
   const year = Number(st.year ?? world?.year ?? 2000);
   const safeRng = resolveRng(st, year, rng);
+  const gap = year - st.lastMajorEventYear;
+  const forceMajor = Boolean(opts?.forceMajor);
+  const classroom = Boolean(st?.classroomMode || world?.classroomMode);
+
+  const majorCandidates = [];
+  const ultimatumCandidates = [];
+  const actorTargetExact = [];
+  const actorTargetInterval = [];
+  const exactEra1Global = [];
+  const intervalEra1Global = [];
+
+  for (let i = 0; i < eventPool.length; i++) {
+    const ev = eventPool[i];
+    if (ev.presentation !== 'newspaper' && ev.type === 'log') continue;
+    if (!isEventEligible(ev, st, world)) continue;
+    majorCandidates.push(ev);
+
+    if (ev.type === 'ultimatum' && !(classroom && isNuclearOrCollapseEvent(ev))) {
+      ultimatumCandidates.push(ev);
+    }
+
+    if (
+      ev.era === 1
+      && Array.isArray(ev.actors)
+      && Array.isArray(ev.targets)
+      && !(classroom && isNuclearOrCollapseEvent(ev))
+    ) {
+      const minY = Number(ev.minYear ?? 2000);
+      const maxY = Number(ev.maxYear ?? 2025);
+      if (year >= minY && year <= maxY) {
+        const isExact = minY === year && maxY === year;
+        const isDirectParty = (ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3));
+        if (isExact) {
+          exactEra1Global.push(ev);
+          if (isDirectParty) actorTargetExact.push(ev);
+        } else {
+          intervalEra1Global.push(ev);
+          if (isDirectParty) actorTargetInterval.push(ev);
+        }
+      }
+    }
+  }
 
   let majorEvent = null;
 
-  // 1. Mandatory seaLevelRisk island warnings at exact years 2035, 2050, 2062
+  // Layer 1.1: Mandatory seaLevelRisk island warnings at exact years 2035, 2050, 2062
   if (st.seaLevelRisk && SEA_LEVEL_WARNING_YEARS.has(year)) {
     const warnId = `sea_level_warning_${year}`;
     const warnEv = EVENTS_BY_ID[warnId];
@@ -310,7 +428,7 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
     }
   }
 
-  // 2. Due boomerang story chain nodes
+  // Layer 1.2: Due boomerang story chain nodes
   if (!majorEvent && st.scheduledChains.length > 0) {
     const remaining = [];
     for (let i = 0; i < st.scheduledChains.length; i++) {
@@ -327,67 +445,81 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
     st.scheduledChains = remaining;
   }
 
-  // 3. Era 1 historical scheduling (exact year first, then [minYear, maxYear] interval; actors/targets before global)
-  if (!majorEvent) {
-    const classroom = Boolean(st?.classroomMode || world?.classroomMode);
-    const majorCandidates = [];
-    const actorTargetExact = [];
-    const actorTargetInterval = [];
-    const exactEra1Global = [];
-    const intervalEra1Global = [];
+  // Layer 1.3: Active faction ultimatums when >= 2 years since last ultimatum popup
+  const activeUltimatumIds = st.activeUltimatums && typeof st.activeUltimatums === 'object'
+    ? Object.keys(st.activeUltimatums)
+    : [];
+  if (
+    !majorEvent
+    && activeUltimatumIds.length > 0
+    && (year - st.lastUltimatumPopupYear >= 2)
+    && ultimatumCandidates.length > 0
+  ) {
+    const matched = ultimatumCandidates.filter((ev) => activeUltimatumIds.some((fid) => ev.kind === `ultimatum_${fid}`));
+    majorEvent = pickWeightedEvent(matched.length > 0 ? matched : ultimatumCandidates, st, world, safeRng);
+  }
 
-    for (let i = 0; i < eventPool.length; i++) {
-      const ev = eventPool[i];
-      if (ev.presentation !== 'newspaper' && ev.type === 'log') continue;
-      if (!isEventEligible(ev, st, world)) continue;
-      majorCandidates.push(ev);
+  // Layer 1.4: Era 1 direct-party exact-year historical event (highest weight wins)
+  const rankedActorTargetExact = actorTargetExact.length > 0
+    ? sortByWeightDesc(actorTargetExact, st, world)
+    : [];
+  if (!majorEvent && rankedActorTargetExact.length > 0 && (gap >= 1 || forceMajor)) {
+    majorEvent = rankedActorTargetExact[0];
+  }
 
-      if (
-        ev.era === 1
-        && Array.isArray(ev.actors)
-        && Array.isArray(ev.targets)
-        && !(classroom && isNuclearOrCollapseEvent(ev))
-      ) {
-        const minY = Number(ev.minYear ?? 2000);
-        const maxY = Number(ev.maxYear ?? 2025);
-        if (year >= minY && year <= maxY) {
-          const isExact = minY === year && maxY === year;
-          const isDirectParty = (ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3));
-          if (isExact) {
-            exactEra1Global.push(ev);
-            if (isDirectParty) actorTargetExact.push(ev);
-          } else {
-            intervalEra1Global.push(ev);
-            if (isDirectParty) actorTargetInterval.push(ev);
-          }
-        }
+  // Layer 2: Regular probability-gated major event selection
+  if (!majorEvent && majorCandidates.length > 0) {
+    let shouldTrigger = forceMajor;
+    if (!shouldTrigger && gap >= 2) {
+      const cappedGap = Math.min(6, gap);
+      let prob = REGULAR_MAJOR_PROB_BY_GAP[cappedGap] ?? 1.0;
+      if (cappedGap === 2 && exactEra1Global.length > 0) {
+        prob = ERA1_GLOBAL_EXACT_GAP2_PROB;
       }
+      shouldTrigger = prob >= 1.0 ? true : safeRng.chance(prob);
     }
 
-    const pickByStartYear = (bucket) => {
-      const startThisYear = bucket.filter((e) => Number(e.minYear) === year);
-      return pickWeightedEvent(startThisYear.length > 0 ? startThisYear : bucket, st, world, safeRng);
-    };
-
-    if (actorTargetExact.length > 0) {
-      majorEvent = pickWeightedEvent(actorTargetExact, st, world, safeRng);
-    } else if (actorTargetInterval.length > 0) {
-      majorEvent = pickByStartYear(actorTargetInterval);
-    } else if (exactEra1Global.length > 0) {
-      majorEvent = pickWeightedEvent(exactEra1Global, st, world, safeRng);
-    } else if (intervalEra1Global.length > 0) {
-      majorEvent = pickByStartYear(intervalEra1Global);
-    } else if (majorCandidates.length > 0) {
-      majorEvent = pickWeightedEvent(majorCandidates, st, world, safeRng);
+    if (shouldTrigger) {
+      const pickByStartYear = (bucket) => {
+        const startThisYear = bucket.filter((e) => Number(e.minYear) === year);
+        return pickWeightedEvent(startThisYear.length > 0 ? startThisYear : bucket, st, world, safeRng);
+      };
+      if (actorTargetInterval.length > 0) {
+        majorEvent = pickByStartYear(actorTargetInterval);
+      } else if (exactEra1Global.length > 0) {
+        majorEvent = pickWeightedEvent(exactEra1Global, st, world, safeRng);
+      } else if (intervalEra1Global.length > 0) {
+        majorEvent = pickByStartYear(intervalEra1Global);
+      } else {
+        majorEvent = pickWeightedEvent(majorCandidates, st, world, safeRng);
+      }
     }
   }
 
   if (majorEvent) {
     majorEvent = adaptHistoricalEvent(majorEvent, st);
     recordEventFired(st, majorEvent, year);
+    st.lastMajorEventYear = year;
+    st.majorEventCount += 1;
+    if (majorEvent.type === 'ultimatum') {
+      st.lastUltimatumPopupYear = year;
+    }
   }
 
-  // 4. Lightweight ambient ticker logs (1-2 per year, excluding majorEvent)
+  // Non-blocking Era 1 worldHeadlines: same-year exact direct-party collisions + unfired exact global events
+  const worldHeadlines = [];
+  const seenHeadlineIds = new Set(majorEvent ? [majorEvent.id] : []);
+  const headlinePool = [...rankedActorTargetExact, ...exactEra1Global];
+  for (let i = 0; i < headlinePool.length; i++) {
+    const ev = headlinePool[i];
+    if (!ev || seenHeadlineIds.has(ev.id)) continue;
+    seenHeadlineIds.add(ev.id);
+    const adaptedHeadline = adaptHistoricalEvent(ev, st);
+    recordEventFired(st, adaptedHeadline, year);
+    worldHeadlines.push(adaptedHeadline);
+  }
+
+  // Layer 3: Lightweight ambient ticker logs (0-1 on major years, 1-2 on quiet years, 50/50 split)
   const logCandidates = [];
   for (let i = 0; i < eventPool.length; i++) {
     const ev = eventPool[i];
@@ -398,7 +530,10 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
   }
 
   const logs = [];
-  const targetLogCount = logCandidates.length >= 2 ? (safeRng.chance(0.55) ? 2 : 1) : logCandidates.length;
+  const desiredLogCount = majorEvent
+    ? (safeRng.chance(0.5) ? 1 : 0)
+    : (safeRng.chance(0.5) ? 2 : 1);
+  const targetLogCount = Math.min(desiredLogCount, logCandidates.length);
   const availableLogs = [...logCandidates];
   while (logs.length < targetLogCount && availableLogs.length > 0) {
     const pickedLog = pickWeightedEvent(availableLogs, st, world, safeRng);
@@ -410,8 +545,8 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
     if (idx >= 0) availableLogs.splice(idx, 1);
   }
 
-  const mediaKeys = pickMediaKeys(st, world, majorEvent || logs[0] || null, safeRng);
-  return { majorEvent, logs, mediaKeys };
+  const mediaKeys = pickMediaKeys(st, world, majorEvent || worldHeadlines[0] || logs[0] || null, safeRng);
+  return { majorEvent, logs, worldHeadlines, mediaKeys };
 }
 
 function resolveFallbackDescriptor(ev, opt) {
