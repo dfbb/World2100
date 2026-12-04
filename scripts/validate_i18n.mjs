@@ -14,6 +14,8 @@ import { SUPPORTED_LANGS, countryName } from '../js/i18n/index.js';
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_LOCALES_DIR = path.join(ROOT_DIR, 'js', 'i18n', 'locales');
 const DEFAULT_MOOD_PATH = path.join(ROOT_DIR, 'js', 'engine', 'mood.js');
+const DEFAULT_REVIEW_ENGINE_PATH = path.join(ROOT_DIR, 'js', 'engine', 'chronicle_review.js');
+const HARDCODED_CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 const SUPPORTED_CODE_SET = new Set(SUPPORTED_LANGS.map((l) => l.code));
 const CJK_LANGS = new Set(['zh-CN', 'zh-TW', 'ja', 'ko']);
 const NON_LATIN_LANGS = new Set(['zh-CN', 'zh-TW', 'ja', 'ko', 'hi', 'ar', 'ru']);
@@ -403,6 +405,41 @@ function validateEndingsSection(ctx, baseEndings, targetEndings, endingDefs) {
   }
 }
 
+function validateReviewSection(ctx, baseReview, targetReview) {
+  if (!baseReview || typeof baseReview !== 'object') {
+    ctx.missingKeys.push('review');
+    ctx.errors.push(`Missing REVIEW_COPY for ${ctx.baseLang}`);
+    return 0;
+  }
+  if (!targetReview || typeof targetReview !== 'object') {
+    ctx.missingKeys.push('review');
+    ctx.errors.push(`Missing REVIEW_COPY for ${ctx.lang}`);
+    return 0;
+  }
+
+  const baseKeys = Object.keys(baseReview).sort();
+  const targetKeys = Object.keys(targetReview).sort();
+  const baseSet = new Set(baseKeys);
+
+  for (const k of baseKeys) {
+    const bVal = baseReview[k];
+    if (typeof bVal !== 'string' || bVal.trim().length === 0) {
+      ctx.emptyKeys.push(`base.review.${k}`);
+      ctx.errors.push(`Empty or missing string at ${ctx.baseLang}.review.${k}`);
+    }
+    const tVal = Object.hasOwn(targetReview, k) ? targetReview[k] : undefined;
+    checkStringEntry(ctx, bVal, tVal, `review.${k}`, 'generic');
+  }
+
+  for (const k of targetKeys) {
+    if (!baseSet.has(k)) {
+      ctx.errors.push(`Extra ${ctx.lang} REVIEW_COPY key not in ${ctx.baseLang}: ${k}`);
+    }
+  }
+
+  return baseKeys.length;
+}
+
 /**
  * Validate a single target locale bundle against a baseline bundle synchronously.
  * @param {string} lang
@@ -472,6 +509,12 @@ export function validateLocale(lang, baseline, opts = {}) {
     targetBundle.endings,
     opts.endings ?? null,
   );
+  const shouldValidateReview = Boolean(
+    opts.requireReview || baseBundle.review !== undefined || targetBundle.review !== undefined,
+  );
+  const reviewKeyCount = shouldValidateReview
+    ? validateReviewSection(ctx, baseBundle.review, targetBundle.review)
+    : 0;
 
   // Attach non-enumerable internals for validateI18n without polluting public result keys
   const result = {
@@ -486,6 +529,7 @@ export function validateLocale(lang, baseline, opts = {}) {
   Object.defineProperties(result, {
     _errors: { value: errors, enumerable: false },
     _uiKeyCount: { value: uiKeyCount, enumerable: false },
+    _reviewKeyCount: { value: reviewKeyCount, enumerable: false },
   });
   return result;
 }
@@ -496,6 +540,7 @@ async function loadLocaleFromDisk(langCode, localesDir) {
     ['ui', 'UI_COPY'],
     ['events', 'EVENT_COPY'],
     ['endings', 'ENDING_COPY'],
+    ['review', 'REVIEW_COPY'],
   ];
   const bundle = {};
   for (const [modName, exportName] of files) {
@@ -538,6 +583,7 @@ export async function validateI18n(opts = {}) {
   const stage = String(opts.stage || 'm1').toLowerCase();
   const localesDir = opts.localesDir ?? DEFAULT_LOCALES_DIR;
   const moodSrcPath = opts.moodSrcPath ?? DEFAULT_MOOD_PATH;
+  const reviewSrcPath = opts.reviewSrcPath ?? DEFAULT_REVIEW_ENGINE_PATH;
   const events = opts.events ?? ALL_EVENTS;
   const endings = opts.endings ?? ENDINGS;
   const countries = opts.countries ?? COUNTRIES_193;
@@ -585,7 +631,9 @@ export async function validateI18n(opts = {}) {
   const zh = loadedLocales['zh-CN'];
   const en = loadedLocales.en;
 
+  const requireReview = Boolean(opts.requireReview ?? (!opts.locales || zh?.review !== undefined || en?.review !== undefined));
   let uiKeyCount = 0;
+  let reviewKeyCount = 0;
   if (zh && en) {
     const baseRes = validateLocale('en', zh, {
       target: en,
@@ -594,8 +642,10 @@ export async function validateI18n(opts = {}) {
       endings,
       moodKeys,
       enforceFullSchema: true,
+      requireReview,
     });
     uiKeyCount = baseRes._uiKeyCount;
+    reviewKeyCount = baseRes._reviewKeyCount;
     errors.push(...baseRes._errors);
     warnings.push(...baseRes.lengthWarnings, ...baseRes.untranslatedWarnings);
   } else {
@@ -615,9 +665,18 @@ export async function validateI18n(opts = {}) {
         endings,
         moodKeys,
         enforceFullSchema: true,
+        requireReview,
       });
       errors.push(...res._errors);
       warnings.push(...res.lengthWarnings, ...res.untranslatedWarnings);
+    }
+  }
+
+  if (reviewSrcPath && fs.existsSync(reviewSrcPath)) {
+    const revSrc = fs.readFileSync(reviewSrcPath, 'utf8');
+    const cjkMatch = revSrc.match(HARDCODED_CJK_RE);
+    if (cjkMatch) {
+      errors.push(`Hardcoded Chinese character "${cjkMatch[0]}" found in ${reviewSrcPath}`);
     }
   }
 
@@ -635,6 +694,7 @@ export async function validateI18n(opts = {}) {
       langsChecked: targetLangs,
       countryLangsChecked: countryLangs.length,
       uiKeyCount,
+      reviewKeyCount,
       eventCount: Array.isArray(events) ? events.length : 0,
       endingCount: Array.isArray(endings) ? endings.length : 0,
       countryCount: Array.isArray(countries) ? countries.length : 0,
@@ -676,7 +736,7 @@ export async function main(argv = process.argv.slice(2)) {
   const res = await validateI18n({ stage: parsed.stage, langs: parsed.langs });
   if (res.ok) {
     console.log(
-      `[validate_i18n:${res.stage}] PASS — langs=[${res.stats.langsChecked.join(', ')}], ${res.stats.uiKeyCount} UI keys, ${res.stats.eventCount} events, ${res.stats.endingCount} endings, ${res.stats.countryLangsChecked}x${res.stats.countryCount} country names, ${res.warnings.length} warning(s).`,
+      `[validate_i18n:${res.stage}] PASS — langs=[${res.stats.langsChecked.join(', ')}], ${res.stats.uiKeyCount} UI keys, ${res.stats.reviewKeyCount} review keys, ${res.stats.eventCount} events, ${res.stats.endingCount} endings, ${res.stats.countryLangsChecked}x${res.stats.countryCount} country names, ${res.warnings.length} warning(s).`,
     );
     return 0;
   }

@@ -270,14 +270,15 @@ async function loadLocaleBundle(rawCode) {
   if (INFLIGHT_LOADS.has(code)) return INFLIGHT_LOADS.get(code);
 
   const promise = (async () => {
-    const [ui, events, endings] = await Promise.all([
+    const [ui, events, endings, review] = await Promise.all([
       importOptionalLocale('ui', 'UI_COPY', code),
       importOptionalLocale('events', 'EVENT_COPY', code),
       importOptionalLocale('endings', 'ENDING_COPY', code),
+      importOptionalLocale('review', 'REVIEW_COPY', code),
     ]);
-    const flat = { ...ui };
+    const flat = { ...ui, ...review };
     flattenEndingsIntoDict(endings, flat);
-    const bundle = { code, ui, events, endings, flat };
+    const bundle = { code, ui, events, endings, review, flat };
     LOCALE_CACHE.set(code, bundle);
     INFLIGHT_LOADS.delete(code);
     return bundle;

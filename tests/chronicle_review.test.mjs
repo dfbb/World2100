@@ -1,0 +1,509 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { makeRng } from '../js/rng.js';
+import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../js/data/countries_193.js';
+import { evaluateEnding } from '../js/data/endings.js';
+import { createCountryState, recordHighlight, updateRankTelemetry } from '../js/engine/sim.js';
+import { createWorldState, refreshRankings, syncCountryStateIntoNation } from '../js/engine/world_sim.js';
+import { createPeers } from '../js/engine/peers.js';
+import { setLang, t, countryName } from '../js/i18n/index.js';
+import {
+  buildCenturyReview,
+  buildDetailedRankings,
+  SORT_DIMENSIONS,
+  VERDICT_KEYS,
+} from '../js/engine/chronicle_review.js';
+import { validateI18n, validateLocale, extractPlaceholders } from '../scripts/validate_i18n.mjs';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VALID_GRADES = new Set(['S', 'A', 'B', 'C', 'D']);
+const EXPECTED_SECTIONS = ['origin', 'era_arc', 'turning_points', 'scorecard', 'peers', 'verdict'];
+const EXPECTED_GRADE_IDS = ['economy', 'welfare', 'tech', 'fiscal', 'diplomacy', 'integrity'];
+const UNREPLACED_RE = /\{[a-zA-Z0-9_]+\}/;
+const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+const COMPLIANCE_BLACKLIST = /\b(?:George\s+Bush|Obama|Trump|Biden|Putin|Xi\s+Jinping|Modi|Erdogan|Netanyahu|genocide|nigger|chink)\b|小布什|奥巴马|特朗普|川普|拜登|普京|习近平|莫迪|种族灭绝/i;
+
+function assertNoNaNDeep(value, label = 'root') {
+  if (typeof value === 'number') {
+    assert.ok(Number.isFinite(value), `Expected finite number at ${label}, got ${value}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, idx) => assertNoNaNDeep(item, `${label}[${idx}]`));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      assertNoNaNDeep(v, `${label}.${k}`);
+    }
+  }
+}
+
+async function assertReviewResolvesCleanly(review, langs = ['zh-CN', 'en']) {
+  for (const lang of langs) {
+    await setLang(lang);
+    const checkKey = (key, params, ctx) => {
+      const rendered = t(key, params);
+      assert.ok(typeof rendered === 'string' && rendered.trim().length > 0, `Empty text for ${ctx} (${key}) in ${lang}`);
+      assert.notEqual(rendered, key, `Unresolved raw key for ${ctx} (${key}) in ${lang}`);
+      assert.equal(UNREPLACED_RE.test(rendered), false, `Unreplaced placeholder in ${lang} ${ctx} (${key}): ${rendered}`);
+    };
+
+    checkKey(review.arcKey, {}, 'arcKey');
+    checkKey(review.verdictKey, review.verdictParams, 'verdictKey');
+    checkKey(review.posterOneLinerKey, review.posterOneLinerParams, 'posterOneLinerKey');
+
+    for (const sec of review.sections) {
+      checkKey(sec.titleKey, sec.params, `section.${sec.id}.title`);
+      checkKey(sec.bodyKey, sec.params, `section.${sec.id}.body`);
+    }
+    for (const g of review.grades) {
+      checkKey(g.labelKey, g.params, `grade.${g.id}.label`);
+      checkKey(g.commentKey, g.params, `grade.${g.id}.comment`);
+    }
+    for (const tp of review.turningPoints) {
+      checkKey(tp.labelKey, tp.params, `turningPoint.${tp.kind}`);
+    }
+  }
+}
+
+describe('chronicle_review.js — buildCenturyReview', () => {
+  it('returns 6 sections, 6 grades (S-D), valid verdict & poster line resolving cleanly in zh-CN and en for a full 100-year survived run', async () => {
+    const rng = makeRng(2100);
+    const world = createWorldState('KOR', rng);
+    const st = createCountryState('KOR', rng);
+    const peers = createPeers('KOR', world, rng, 4);
+
+    // Simulate a rich century run ending in 2100
+    st.year = 2100;
+    world.year = 2100;
+    st.gdp = st.initGdp * 4.8;
+    st.pop = st.initPop * 0.92;
+    st.gdpPpp = Math.round(st.gdp / st.pop);
+    st.economy = 84;
+    st.happiness = 76;
+    st.liberty = 79;
+    st.stability = 74;
+    st.tech = 148;
+    st.military = 72;
+    st.prestige = 86;
+    st.ecology = 70;
+    st.le = 92;
+    st.treasury = 165;
+    st.cumulativeDebt = 28;
+    st.swissFund = 12;
+    st.secretLedger = [];
+    st.lastScandalYear = null;
+    st.bankruptCount = 0;
+    st.warsFought = 0;
+    st.annexedCount = 0;
+    st.choiceCount = 31;
+    st.policySwitchCount = 9;
+    st.crisisSurvived = 4;
+    st.peakGdp = st.gdp;
+    st.peakGdpYear = 2098;
+    st.techLevels.ai = 4;
+    st.techLevels.fusion = 4;
+    st.wonders.add('space_elevator');
+    st.eraStamps.push(
+      { era: 2, year: 2026, gdp: st.initGdp * 1.9, pop: st.initPop * 1.05, tech: 78, regime: 'parliament' },
+      { era: 3, year: 2060, gdp: st.initGdp * 3.4, pop: st.initPop * 0.98, tech: 118, regime: 'technocracy' },
+    );
+    st.regimeChanges.push({ year: 2048, from: 'parliament', to: 'technocracy' });
+    recordHighlight(st, { year: 2048, kind: 'regime_change', from: 'parliament', to: 'technocracy' });
+    recordHighlight(st, { year: 2079, kind: 'wonder', wonderId: 'space_elevator' });
+
+    syncCountryStateIntoNation(world, st, world.nations.KOR, true);
+    refreshRankings(world);
+    st.powerRank = world.powerRankMap.KOR;
+    st.prosperityRank = world.prosperityRankMap.KOR;
+    updateRankTelemetry(st, st.powerRank, st.prosperityRank, 2095);
+
+    // Mark one peer as collapsed mid-century
+    peers[0].dead = true;
+    peers[0].deathYear = 2064;
+    peers[0].deathReason = 'dissolved';
+    peers[0].state.dead = true;
+    peers[0].state.year = 2064;
+    world.nations[peers[0].iso3].status = 'dissolved';
+    refreshRankings(world);
+
+    const ending = evaluateEnding(st, world);
+    const review = buildCenturyReview(st, world, peers, ending);
+
+    assertNoNaNDeep(review, 'fullRunReview');
+    assert.ok(VALID_GRADES.has(review.overallGrade), `Unexpected overallGrade: ${review.overallGrade}`);
+    assert.deepEqual(review.sections.map((s) => s.id), EXPECTED_SECTIONS);
+    assert.deepEqual(review.grades.map((g) => g.id), EXPECTED_GRADE_IDS);
+    for (const g of review.grades) {
+      assert.ok(VALID_GRADES.has(g.grade), `Invalid grade for ${g.id}: ${g.grade}`);
+      assert.ok(g.score >= 0 && g.score <= 100, `Out-of-range score for ${g.id}: ${g.score}`);
+    }
+    assert.ok(review.turningPoints.length >= 2, 'Expected turning points for 100-year run');
+    assert.equal(review.peerSummary.total, 4);
+    assert.equal(review.peerSummary.survived, 3);
+    assert.ok(review.peerSummary.aheadCount >= 1 && review.peerSummary.aheadCount <= 4);
+    assert.ok(VERDICT_KEYS.includes(review.verdictKey), `verdictKey ${review.verdictKey} missing from VERDICT_KEYS`);
+
+    await assertReviewResolvesCleanly(review, ['zh-CN', 'en']);
+  });
+
+  it('handles early death in year 2012 with 1 eraStamp and 0 peers without throwing or NaN across all 4 death reasons', async () => {
+    for (const reason of ['nuked', 'submerged', 'annexed', 'dissolved']) {
+      const rng = makeRng(42);
+      const world = createWorldState('TUV', rng);
+      const st = createCountryState('TUV', rng);
+      st.year = 2012;
+      world.year = 2012;
+      st.dead = true;
+      st.deathReason = reason;
+      assert.equal(st.eraStamps.length, 1);
+
+      const ending = evaluateEnding(st, world);
+      const review = buildCenturyReview(st, world, [], ending);
+
+      assertNoNaNDeep(review, `earlyDeath.${reason}`);
+      assert.equal(review.arcKey, 'review.arc.early_exit');
+      assert.deepEqual(review.sections.map((s) => s.id), EXPECTED_SECTIONS);
+      assert.deepEqual(review.grades.map((g) => g.id), EXPECTED_GRADE_IDS);
+      assert.deepEqual(review.peerSummary, { total: 0, survived: 0, aheadCount: 0, avgRankDelta: 0 });
+      assert.ok(VALID_GRADES.has(review.overallGrade));
+      assert.ok(review.turningPoints.some((tp) => tp.kind === 'death' && tp.year === 2012));
+
+      await assertReviewResolvesCleanly(review, ['zh-CN', 'en']);
+    }
+  });
+
+  it('penalizes integrity grade explicitly based on swissFund, secretLedger.length, and lastScandalYear', () => {
+    const world = createWorldState('SGP', makeRng(7));
+    const clean = createCountryState('SGP', makeRng(7));
+    clean.year = 2100;
+    clean.swissFund = 10;
+    clean.secretLedger = [];
+    clean.lastScandalYear = null;
+
+    const shady = createCountryState('SGP', makeRng(7));
+    shady.year = 2100;
+    shady.swissFund = 45;
+    shady.secretLedger = [{ year: 2040, reasonKey: 'secret.unknown', amount: 8 }, { year: 2055, reasonKey: 'secret.unknown', amount: 8 }];
+    shady.lastScandalYear = null;
+
+    const leaked = createCountryState('SGP', makeRng(7));
+    leaked.year = 2100;
+    leaked.swissFund = 85;
+    leaked.secretLedger = [1, 2, 3, 4].map((i) => ({ year: 2030 + i * 10, reasonKey: 'secret.unknown', amount: 8 }));
+    leaked.lastScandalYear = 2088;
+
+    const gClean = buildCenturyReview(clean, world).grades.find((g) => g.id === 'integrity');
+    const gShady = buildCenturyReview(shady, world).grades.find((g) => g.id === 'integrity');
+    const gLeaked = buildCenturyReview(leaked, world).grades.find((g) => g.id === 'integrity');
+
+    assert.ok(gClean.score > gShady.score, `Expected clean (${gClean.score}) > shady (${gShady.score})`);
+    assert.ok(gShady.score > gLeaked.score, `Expected shady (${gShady.score}) > leaked (${gLeaked.score})`);
+    assert.equal(gClean.grade, 'S');
+    assert.equal(gLeaked.grade, 'D');
+  });
+
+  it('provides at least 18 distinct satirical verdict templates with 100% zh-CN/en parity and compliance', async () => {
+    assert.ok(VERDICT_KEYS.length >= 18, `Expected >=18 verdict keys, got ${VERDICT_KEYS.length}`);
+    assert.equal(new Set(VERDICT_KEYS).size, VERDICT_KEYS.length, 'VERDICT_KEYS must be unique');
+
+    const zhMod = await import('../js/i18n/locales/zh-CN/review.js');
+    const enMod = await import('../js/i18n/locales/en/review.js');
+    const zh = zhMod.REVIEW_COPY;
+    const en = enMod.REVIEW_COPY;
+
+    assert.ok(zh && zhMod.default === zh);
+    assert.ok(en && enMod.default === en);
+    assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort(), 'REVIEW_COPY keys must match between zh-CN and en');
+
+    for (const vk of VERDICT_KEYS) {
+      assert.ok(vk in zh, `Missing ${vk} in zh-CN/review.js`);
+      assert.ok(vk in en, `Missing ${vk} in en/review.js`);
+    }
+
+    for (const k of Object.keys(zh)) {
+      assert.ok(typeof zh[k] === 'string' && zh[k].trim().length > 0, `Empty zh review key ${k}`);
+      assert.ok(typeof en[k] === 'string' && en[k].trim().length > 0, `Empty en review key ${k}`);
+      assert.deepEqual(extractPlaceholders(zh[k]), extractPlaceholders(en[k]), `Placeholder mismatch at ${k}`);
+      assert.equal(COMPLIANCE_BLACKLIST.test(zh[k]), false, `Compliance fail in zh review ${k}`);
+      assert.equal(COMPLIANCE_BLACKLIST.test(en[k]), false, `Compliance fail in en review ${k}`);
+    }
+
+    // Exercise distinct runtime scenarios to ensure verdicts branch dynamically
+    const seen = new Set();
+    const mk = (iso3, patch = {}, ending = null) => {
+      const w = createWorldState(iso3, makeRng(11));
+      const s = createCountryState(iso3, makeRng(11));
+      s.year = 2100;
+      w.year = 2100;
+      Object.assign(s, patch);
+      if (!s.dead) {
+        syncCountryStateIntoNation(w, s, w.nations[iso3], false);
+        refreshRankings(w);
+        s.powerRank = patch.powerRank ?? w.powerRankMap[iso3];
+        s.prosperityRank = patch.prosperityRank ?? w.prosperityRankMap[iso3];
+        if (patch.powerRank) w.powerRankMap[iso3] = patch.powerRank;
+      }
+      const rev = buildCenturyReview(s, w, [], ending);
+      seen.add(rev.verdictKey);
+      return rev;
+    };
+
+    mk('TUV', { year: 2012, dead: true, deathReason: 'nuked' });
+    mk('TUV', { year: 2052, dead: true, deathReason: 'submerged' });
+    mk('POL', { year: 2040, dead: true, deathReason: 'annexed' });
+    mk('ARG', { year: 2018, dead: true, deathReason: 'dissolved', swissFund: 10 });
+    mk('ARG', { year: 2055, dead: true, deathReason: 'dissolved', swissFund: 80, secretLedger: [1, 2, 3] });
+    mk('ARG', { year: 2055, dead: true, deathReason: 'dissolved', swissFund: 10 });
+    mk('USA', { swissFund: 10, secretLedger: [] }, { id: 'star_pioneer', tier: 'singularity' });
+    mk('JPN', { swissFund: 10, secretLedger: [], singularityTrack: 'agi' }, { id: 'agi_hegemon', tier: 'singularity' });
+    mk('JPN', { swissFund: 70, secretLedger: [1, 2, 3], singularityTrack: 'agi' }, { id: 'agi_hegemon', tier: 'singularity' });
+    mk('VNM', { initPowerRank: 65, powerRank: 20, swissFund: 10, bankruptCount: 0 });
+    mk('VNM', { initPowerRank: 65, powerRank: 20, swissFund: 65, secretLedger: [1, 2] });
+    mk('VNM', { initPowerRank: 65, powerRank: 20, swissFund: 10, bankruptCount: 1 });
+    mk('USA', { initPowerRank: 1, powerRank: 1, warsFought: 3, swissFund: 10 });
+    mk('USA', { initPowerRank: 1, powerRank: 1, warsFought: 0, liberty: 80, swissFund: 10 });
+    mk('USA', { initPowerRank: 1, powerRank: 3, swissFund: 85, secretLedger: [1, 2, 3, 4] });
+    mk('ARG', { bankruptCount: 3, swissFund: 10 });
+    mk('BRA', { swissFund: 80, secretLedger: [1, 2, 3], lastScandalYear: 2090 });
+    mk('THA', { regimeChanges: [{ year: 2014 }, { year: 2032 }, { year: 2058 }], swissFund: 10 });
+    mk('GBR', { initPowerRank: 5, powerRank: 45, swissFund: 10 });
+    mk('CHE', { initPowerRank: 24, powerRank: 24, prosperityRank: 2, happiness: 85, warsFought: 0, swissFund: 10 });
+
+    assert.ok(seen.size >= 18, `Expected >=18 distinct verdicts hit by scenarios, got ${seen.size}: ${[...seen].join(', ')}`);
+  });
+});
+
+describe('chronicle_review.js — buildDetailedRankings', () => {
+  it('returns exact 193 rows across all 7 sort tabs with active-first order, accurate rankDelta, filters, search, and player sync', () => {
+    const rng = makeRng(99);
+    const world = createWorldState('JPN', rng);
+    const st = createCountryState('JPN', rng);
+    const peers = createPeers('JPN', world, rng, 3);
+    world.year = 2070;
+    st.year = 2070;
+
+    // Mark 4 fallen nations with distinct inactive statuses
+    world.nations.TUV.status = 'submerged';
+    world.nations.NRU.status = 'nuked';
+    world.nations.MCO.status = 'fallen';
+    world.nations.MCO.fallenTo = 'FRA';
+    world.nations.AND.status = 'dissolved';
+    refreshRankings(world);
+
+    // Diverge player live state ahead of world.nations.JPN without mutating world directly
+    const worldJpnGdpBefore = world.nations.JPN.gdp;
+    st.gdp = worldJpnGdpBefore * 3.5;
+    st.tech = 175;
+    st.happiness = 94;
+    st.military = 91;
+    st.wonders.add('agi_dominance');
+    st.singularityTrack = 'agi';
+
+    const expectedDims = ['power', 'prosperity', 'gdp', 'tech', 'military', 'pop', 'happiness'];
+    assert.deepEqual(SORT_DIMENSIONS, expectedDims);
+
+    const requiredRowKeys = [
+      'iso3', 'iso2', 'continent', 'name', 'rank', 'globalRank', 'initRank', 'rankDelta',
+      'powerRank', 'prosperityRank', 'powerScore', 'prosperityScore',
+      'gdp', 'initGdp', 'gdpRatio', 'gdpPpp', 'pop', 'tech', 'military', 'happiness',
+      'regime', 'status', 'fallenTo', 'singularityTrack', 'wondersCount', 'isPlayer', 'isPeer',
+    ];
+
+    for (const sortBy of expectedDims) {
+      const res = buildDetailedRankings(world, st, peers, { sortBy, continent: 'all', status: 'all', query: '', lang: 'en' });
+      assert.equal(res.rows.length, 193, `Expected 193 rows for ${sortBy}`);
+      assert.equal(res.totalActive, 189);
+      assert.equal(res.totalFallen, 4);
+      assert.ok(res.playerIndex >= 0 && res.playerIndex < 193);
+      assert.equal(res.rows[res.playerIndex].iso3, 'JPN');
+      assert.equal(res.rows[res.playerIndex].isPlayer, true);
+      assert.equal(res.rows[res.playerIndex].wondersCount, 1);
+      assert.ok(res.continentRank >= 1 && res.continentRank <= res.continentTotal);
+      assert.ok(res.sizeGroupPercentile >= 1 && res.sizeGroupPercentile <= 100);
+
+      // Must not mutate world.nations.JPN
+      assert.equal(world.nations.JPN.gdp, worldJpnGdpBefore);
+
+      // Check active nations precede fallen nations and metric ordering is deterministic
+      let seenFallen = false;
+      for (let i = 0; i < res.rows.length; i++) {
+        const row = res.rows[i];
+        for (const k of requiredRowKeys) {
+          assert.ok(Object.hasOwn(row, k), `Missing row.${k} for ${sortBy}`);
+        }
+        assert.equal(row.rank, i + 1);
+        assert.equal(row.globalRank, i + 1);
+        assert.equal(row.rankDelta, row.initRank - row.globalRank, `rankDelta mismatch on ${sortBy} for ${row.iso3}`);
+        if (row.status !== 'active') {
+          seenFallen = true;
+          assert.equal(row.powerRank, 0);
+        } else {
+          assert.equal(seenFallen, false, `Active nation ${row.iso3} placed after fallen nation on ${sortBy}`);
+          if (sortBy === 'power') assert.equal(row.rankDelta, row.initRank - row.powerRank);
+          if (sortBy === 'prosperity') assert.equal(row.rankDelta, row.initRank - row.prosperityRank);
+          if (i > 0 && res.rows[i - 1].status === 'active') {
+            const metricField = sortBy === 'power' ? 'powerScore' : sortBy === 'prosperity' ? 'prosperityScore' : sortBy;
+            assert.ok(
+              res.rows[i - 1][metricField] >= row[metricField],
+              `Order broken on ${sortBy}: ${res.rows[i - 1].iso3} (${res.rows[i - 1][metricField]}) < ${row.iso3} (${row[metricField]})`,
+            );
+          }
+        }
+      }
+      // Verify all 3 peers tagged
+      assert.equal(res.rows.filter((r) => r.isPeer).length, 3);
+    }
+
+    // Continent filters sum to 193
+    const continents = ['asia', 'europe', 'africa', 'americas', 'oceania'];
+    let sumContinents = 0;
+    for (const continent of continents) {
+      const cRes = buildDetailedRankings(world, st, peers, { continent, lang: 'en' });
+      assert.ok(cRes.rows.length > 0, `Empty continent ${continent}`);
+      assert.ok(cRes.rows.every((r) => r.continent === continent));
+      // Global rank delta stays stable under continent filtering
+      for (const r of cRes.rows) {
+        assert.equal(r.rankDelta, r.initRank - r.globalRank);
+      }
+      sumContinents += cRes.rows.length;
+    }
+    assert.equal(sumContinents, 193);
+
+    // Status filter
+    const activeOnly = buildDetailedRankings(world, st, peers, { status: 'active' });
+    const fallenOnly = buildDetailedRankings(world, st, peers, { status: 'fallen' });
+    assert.equal(activeOnly.rows.length, 189);
+    assert.equal(fallenOnly.rows.length, 4);
+    assert.deepEqual(
+      fallenOnly.rows.map((r) => r.iso3).sort(),
+      ['AND', 'MCO', 'NRU', 'TUV'],
+    );
+
+    // Localized search (zh-CN name, ISO3, ISO2)
+    const zhName = countryName('JP', 'zh-CN');
+    const byZh = buildDetailedRankings(world, st, peers, { query: zhName, lang: 'zh-CN' });
+    assert.ok(byZh.rows.some((r) => r.iso3 === 'JPN'));
+    const byIso3 = buildDetailedRankings(world, st, peers, { query: 'jpn', lang: 'en' });
+    assert.ok(byIso3.rows.some((r) => r.iso3 === 'JPN'));
+    const byIso2 = buildDetailedRankings(world, st, peers, { query: 'jp', lang: 'en' });
+    assert.ok(byIso2.rows.some((r) => r.iso3 === 'JPN'));
+
+    // Dead player sync places player in fallen bucket without mutating world
+    st.dead = true;
+    st.deathReason = 'submerged';
+    const deadRes = buildDetailedRankings(world, st, peers, { status: 'fallen' });
+    assert.equal(deadRes.totalFallen, 5);
+    assert.equal(deadRes.totalActive, 188);
+    assert.ok(deadRes.rows.some((r) => r.iso3 === 'JPN' && r.status === 'submerged' && r.powerRank === 0));
+    assert.equal(world.nations.JPN.status, 'active');
+  });
+
+  it('computes sizeGroupPercentile within 1..100 for small, medium, and large initial-population buckets', () => {
+    for (const iso3 of ['TUV', 'POL', 'USA']) {
+      const world = createWorldState(iso3, makeRng(3));
+      const st = createCountryState(iso3, makeRng(3));
+      const res = buildDetailedRankings(world, st, [], { sortBy: 'power', lang: 'en' });
+      assert.ok(res.sizeGroupPercentile >= 1 && res.sizeGroupPercentile <= 100, `Bad percentile for ${iso3}: ${res.sizeGroupPercentile}`);
+      assert.equal(COUNTRIES_BY_ISO3[iso3].iso3, iso3);
+    }
+    const usa = buildDetailedRankings(createWorldState('USA', makeRng(1)), createCountryState('USA', makeRng(1)));
+    assert.equal(usa.sizeGroupPercentile, 100);
+    assert.equal(COUNTRIES_193.length, 193);
+  });
+});
+
+describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar fallback, and validate_i18n', () => {
+  it('contains zero hardcoded Chinese characters in js/engine/chronicle_review.js', () => {
+    const src = fs.readFileSync(path.join(ROOT_DIR, 'js/engine/chronicle_review.js'), 'utf8');
+    const match = src.match(CJK_RE);
+    assert.equal(match, null, `Found hardcoded Chinese character in chronicle_review.js: ${match?.[0]}`);
+  });
+
+  it('falls back cleanly to en REVIEW_COPY in ar locale without console errors or warnings', async () => {
+    const logged = [];
+    const origErr = console.error;
+    const origWarn = console.warn;
+    console.error = (...args) => logged.push(['error', ...args]);
+    console.warn = (...args) => logged.push(['warn', ...args]);
+    try {
+      await setLang('en');
+      const enTitle = t('review.section.origin.title');
+      const enVerdict = t('review.verdict.ascendant_clean', {
+        endYear: 2100,
+        yearsElapsed: 100,
+        initPowerRank: 60,
+        finalPowerRank: 14,
+        rankDeltaSigned: '+46',
+        gdpRatio: '5.10×',
+        bankruptCount: 0,
+        regimeChangeCount: 1,
+        swissFund: 10,
+        ledgerCount: 0,
+        warsFought: 0,
+        overallGrade: 'S',
+      });
+
+      await setLang('ar');
+      const arTitle = t('review.section.origin.title');
+      const arVerdict = t('review.verdict.ascendant_clean', {
+        endYear: 2100,
+        yearsElapsed: 100,
+        initPowerRank: 60,
+        finalPowerRank: 14,
+        rankDeltaSigned: '+46',
+        gdpRatio: '5.10×',
+        bankruptCount: 0,
+        regimeChangeCount: 1,
+        swissFund: 10,
+        ledgerCount: 0,
+        warsFought: 0,
+        overallGrade: 'S',
+      });
+
+      assert.equal(arTitle, enTitle);
+      assert.notEqual(arTitle, 'review.section.origin.title');
+      assert.equal(arVerdict, enVerdict);
+      assert.equal(UNREPLACED_RE.test(arVerdict), false);
+      assert.equal(logged.length, 0, `Expected 0 console errors/warnings in ar fallback, got: ${JSON.stringify(logged)}`);
+    } finally {
+      console.error = origErr;
+      console.warn = origWarn;
+      await setLang('en');
+    }
+  });
+
+  it('validates REVIEW_COPY with 0 errors & 0 warnings for zh-CN,en and detects missing/mismatched review keys', async () => {
+    const res = await validateI18n({ langs: ['zh-CN', 'en'] });
+    assert.equal(res.ok, true, `validateI18n failed: ${res.errors.join('; ')}`);
+    assert.equal(res.errors.length, 0);
+    assert.equal(res.warnings.length, 0, `Expected 0 warnings, got: ${res.warnings.join('; ')}`);
+    assert.ok(res.stats.reviewKeyCount >= 50, `Expected >=50 review keys, got ${res.stats.reviewKeyCount}`);
+
+    // Missing review key detection
+    const base = {
+      ui: { 'ui.ok': 'OK' },
+      events: {},
+      endings: {},
+      review: { 'review.test': 'Rank #{rank}' },
+    };
+    const badMissing = validateLocale('es', base, {
+      target: { ui: { 'ui.ok': 'Vale' }, events: {}, endings: {}, review: {} },
+      baseLang: 'en',
+    });
+    assert.equal(badMissing.ok, false);
+    assert.ok(badMissing.missingKeys.includes('review.review.test'));
+
+    const badPlaceholder = validateLocale('es', base, {
+      target: { ui: { 'ui.ok': 'Vale' }, events: {}, endings: {}, review: { 'review.test': 'Rango #{rango}' } },
+      baseLang: 'en',
+    });
+    assert.equal(badPlaceholder.ok, false);
+    assert.equal(badPlaceholder.placeholderMismatches.length, 1);
+  });
+});
