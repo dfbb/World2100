@@ -120,7 +120,7 @@ export function computeEventWeight(ev, st, world = {}) {
 
   const classroom = Boolean(st?.classroomMode || world?.classroomMode);
   if (classroom && isNuclearOrCollapseEvent(ev)) {
-    return Math.min(0.1, Math.max(0.01, Number((w * 0.02).toFixed(4))));
+    return Math.min(0.1, Math.max(0.01, Math.round(w * 200) / 10000));
   }
 
   const iso3 = st?.iso3;
@@ -139,7 +139,7 @@ export function computeEventWeight(ev, st, world = {}) {
     w *= 4.5;
   }
 
-  if (st?.activeUltimatums && Object.keys(st.activeUltimatums).length > 0 && ev.type === 'ultimatum') {
+  if (ev.type === 'ultimatum' && st?.activeUltimatums && Object.keys(st.activeUltimatums).length > 0) {
     w *= 3.0;
   }
 
@@ -153,7 +153,7 @@ export function computeEventWeight(ev, st, world = {}) {
     w *= 1.8;
   }
 
-  return Number(w.toFixed(6));
+  return Math.round(w * 1e6) / 1e6;
 }
 
 /**
@@ -371,6 +371,166 @@ export function applyAmbientLog(st, ev) {
   return { deltas };
 }
 
+const POOL_INDEX_CACHE = new WeakMap();
+const ALL_ERA_NUMS = Object.freeze([1, 2, 3]);
+
+function createEraBucket() {
+  return {
+    majorGlobal: [],
+    majorByCulture: Object.create(null),
+    majorByResource: Object.create(null),
+    majorByCountry: Object.create(null),
+    logGlobal: [],
+    logByCulture: Object.create(null),
+    logByResource: Object.create(null),
+    logByCountry: Object.create(null),
+  };
+}
+
+function pushBucketMap(map, key, ev) {
+  let list = map[key];
+  if (!list) {
+    list = [];
+    map[key] = list;
+  }
+  list.push(ev);
+}
+
+function resolveEventEras(ev) {
+  if (Array.isArray(ev.eras)) {
+    const out = [];
+    for (let i = 0; i < ev.eras.length; i += 1) {
+      const e = ev.eras[i];
+      if ((e === 1 || e === 2 || e === 3) && !out.includes(e)) {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+  if (ev.era === 1 || ev.era === 2 || ev.era === 3) return [ev.era];
+  if (ev.era == null) return ALL_ERA_NUMS;
+  return [];
+}
+
+function insertEventIntoBucket(bucket, ev) {
+  if (ev.chainOnly) return;
+  const isMajor = ev.presentation === 'newspaper' || ev.type !== 'log';
+  const isLog = ev.type === 'log' || ev.presentation === 'ticker';
+  if (!isMajor && !isLog) return;
+
+  if ((ev.packType === 'country' || ev.strictCountry === true) && typeof ev.countryIso3 === 'string' && ev.countryIso3) {
+    if (isMajor) pushBucketMap(bucket.majorByCountry, ev.countryIso3, ev);
+    if (isLog) pushBucketMap(bucket.logByCountry, ev.countryIso3, ev);
+    return;
+  }
+
+  if (ev.packType === 'culture' || ev.strictCulture === true) {
+    const cKey = typeof ev.cultureTag === 'string' && ev.cultureTag ? ev.cultureTag : ev.packId;
+    if (typeof cKey === 'string' && cKey) {
+      if (isMajor) pushBucketMap(bucket.majorByCulture, cKey, ev);
+      if (isLog) pushBucketMap(bucket.logByCulture, cKey, ev);
+      return;
+    }
+  }
+
+  if (ev.packType === 'resource' || ev.strictResource === true) {
+    const rawReq = ev.resourceReq ?? ev.packId;
+    if (Array.isArray(rawReq) && rawReq.length > 0) {
+      const seenTags = new Set();
+      let inserted = false;
+      for (let i = 0; i < rawReq.length; i += 1) {
+        const tag = rawReq[i];
+        if (typeof tag !== 'string' || !tag || seenTags.has(tag)) continue;
+        seenTags.add(tag);
+        if (isMajor) pushBucketMap(bucket.majorByResource, tag, ev);
+        if (isLog) pushBucketMap(bucket.logByResource, tag, ev);
+        inserted = true;
+      }
+      if (inserted) return;
+    } else if (typeof rawReq === 'string' && rawReq) {
+      if (isMajor) pushBucketMap(bucket.majorByResource, rawReq, ev);
+      if (isLog) pushBucketMap(bucket.logByResource, rawReq, ev);
+      return;
+    }
+  }
+
+  if (isMajor) bucket.majorGlobal.push(ev);
+  if (isLog) bucket.logGlobal.push(ev);
+}
+
+/**
+ * Return (and WeakMap-cache) a pre-bucketed era/culture/resource/country index for `eventPool`.
+ * Guards against in-place array length mutations and keeps legacy non-strict events in global buckets.
+ * @param {Array<object>} eventPool
+ * @returns {{ length: number, eras: Record<1|2|3, object> }}
+ */
+export function getPoolIndex(eventPool) {
+  if (!Array.isArray(eventPool)) {
+    return {
+      length: 0,
+      eras: { 1: createEraBucket(), 2: createEraBucket(), 3: createEraBucket() },
+    };
+  }
+  const cached = POOL_INDEX_CACHE.get(eventPool);
+  if (cached && cached.length === eventPool.length) {
+    return cached;
+  }
+  const eras = { 1: createEraBucket(), 2: createEraBucket(), 3: createEraBucket() };
+  for (let i = 0; i < eventPool.length; i += 1) {
+    const ev = eventPool[i];
+    if (!ev || typeof ev !== 'object') continue;
+    const evEras = resolveEventEras(ev);
+    for (let j = 0; j < evEras.length; j += 1) {
+      insertEventIntoBucket(eras[evEras[j]], ev);
+    }
+  }
+  const index = { length: eventPool.length, eras };
+  POOL_INDEX_CACHE.set(eventPool, index);
+  return index;
+}
+
+function forEachBucketCandidate(globalList, byCountry, byCulture, byResource, st, visit) {
+  for (let i = 0; i < globalList.length; i += 1) {
+    visit(globalList[i]);
+  }
+  const iso3 = st.iso3;
+  if (iso3) {
+    const cList = byCountry[iso3];
+    if (cList) {
+      for (let i = 0; i < cList.length; i += 1) visit(cList[i]);
+    }
+  }
+  const culture = st.culture;
+  if (culture) {
+    const culList = byCulture[culture];
+    if (culList) {
+      for (let i = 0; i < culList.length; i += 1) visit(culList[i]);
+    }
+  }
+  const resTags = st.resourceTag;
+  if (Array.isArray(resTags) && resTags.length > 0) {
+    if (resTags.length === 1) {
+      const rList = byResource[resTags[0]];
+      if (rList) {
+        for (let i = 0; i < rList.length; i += 1) visit(rList[i]);
+      }
+    } else {
+      const seenRes = new Set();
+      for (let t = 0; t < resTags.length; t += 1) {
+        const rList = byResource[resTags[t]];
+        if (!rList) continue;
+        for (let i = 0; i < rList.length; i += 1) {
+          const ev = rList[i];
+          const dedupKey = ev.id ?? ev;
+          if (seenRes.has(dedupKey)) continue;
+          seenRes.add(dedupKey);
+          visit(ev);
+        }
+      }
+    }
+  }
+}
+
 /**
  * Select this year's major event (using the one-in-8b pacing gate), non-blocking Era 1
  * worldHeadlines, and lightweight ambient ticker logs (0-1 on major years, 1-2 on quiet years).
@@ -397,6 +557,14 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
   const forceMajor = Boolean(opts?.forceMajor);
   const classroom = Boolean(st?.classroomMode || world?.classroomMode);
 
+  const era = getEra(year);
+  const eraBucket = getPoolIndex(eventPool).eras[era];
+  const activeUltimatumIds = st.activeUltimatums && typeof st.activeUltimatums === 'object'
+    ? Object.keys(st.activeUltimatums)
+    : [];
+  const needUltimatum = activeUltimatumIds.length > 0 && (year - st.lastUltimatumPopupYear >= 2);
+  const needMajorScan = era === 1 || forceMajor || gap >= 2 || needUltimatum;
+
   const majorCandidates = [];
   const ultimatumCandidates = [];
   const actorTargetExact = [];
@@ -404,36 +572,43 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
   const exactEra1Global = [];
   const intervalEra1Global = [];
 
-  for (let i = 0; i < eventPool.length; i++) {
-    const ev = eventPool[i];
-    if (ev.presentation !== 'newspaper' && ev.type === 'log') continue;
-    if (!isEventEligible(ev, st, world)) continue;
-    majorCandidates.push(ev);
+  if (needMajorScan) {
+    forEachBucketCandidate(
+      eraBucket.majorGlobal,
+      eraBucket.majorByCountry,
+      eraBucket.majorByCulture,
+      eraBucket.majorByResource,
+      st,
+      (ev) => {
+        if (!isEventEligible(ev, st, world)) return;
+        majorCandidates.push(ev);
 
-    if (ev.type === 'ultimatum' && !(classroom && isNuclearOrCollapseEvent(ev))) {
-      ultimatumCandidates.push(ev);
-    }
-
-    if (
-      ev.era === 1
-      && Array.isArray(ev.actors)
-      && Array.isArray(ev.targets)
-      && !(classroom && isNuclearOrCollapseEvent(ev))
-    ) {
-      const minY = Number(ev.minYear ?? 2000);
-      const maxY = Number(ev.maxYear ?? 2025);
-      if (year >= minY && year <= maxY) {
-        const isExact = minY === year && maxY === year;
-        const isDirectParty = (ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3));
-        if (isExact) {
-          exactEra1Global.push(ev);
-          if (isDirectParty) actorTargetExact.push(ev);
-        } else {
-          intervalEra1Global.push(ev);
-          if (isDirectParty) actorTargetInterval.push(ev);
+        if (ev.type === 'ultimatum' && !(classroom && isNuclearOrCollapseEvent(ev))) {
+          ultimatumCandidates.push(ev);
         }
-      }
-    }
+
+        if (
+          ev.era === 1
+          && Array.isArray(ev.actors)
+          && Array.isArray(ev.targets)
+          && !(classroom && isNuclearOrCollapseEvent(ev))
+        ) {
+          const minY = Number(ev.minYear ?? 2000);
+          const maxY = Number(ev.maxYear ?? 2025);
+          if (year >= minY && year <= maxY) {
+            const isExact = minY === year && maxY === year;
+            const isDirectParty = (ev.actors && ev.actors.includes(st.iso3)) || (ev.targets && ev.targets.includes(st.iso3));
+            if (isExact) {
+              exactEra1Global.push(ev);
+              if (isDirectParty) actorTargetExact.push(ev);
+            } else {
+              intervalEra1Global.push(ev);
+              if (isDirectParty) actorTargetInterval.push(ev);
+            }
+          }
+        }
+      },
+    );
   }
 
   let majorEvent = null;
@@ -465,13 +640,9 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
   }
 
   // Layer 1.3: Active faction ultimatums when >= 2 years since last ultimatum popup
-  const activeUltimatumIds = st.activeUltimatums && typeof st.activeUltimatums === 'object'
-    ? Object.keys(st.activeUltimatums)
-    : [];
   if (
     !majorEvent
-    && activeUltimatumIds.length > 0
-    && (year - st.lastUltimatumPopupYear >= 2)
+    && needUltimatum
     && ultimatumCandidates.length > 0
   ) {
     const matched = ultimatumCandidates.filter((ev) => activeUltimatumIds.some((fid) => ev.kind === `ultimatum_${fid}`));
@@ -540,13 +711,18 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
 
   // Layer 3: Lightweight ambient ticker logs (0-1 on major years, 1-2 on quiet years, 50/50 split)
   const logCandidates = [];
-  for (let i = 0; i < eventPool.length; i++) {
-    const ev = eventPool[i];
-    if (ev.type !== 'log' && ev.presentation !== 'ticker') continue;
-    if (majorEvent && ev.id === majorEvent.id) continue;
-    if (!isEventEligible(ev, st, world)) continue;
-    logCandidates.push(ev);
-  }
+  forEachBucketCandidate(
+    eraBucket.logGlobal,
+    eraBucket.logByCountry,
+    eraBucket.logByCulture,
+    eraBucket.logByResource,
+    st,
+    (ev) => {
+      if (majorEvent && ev.id === majorEvent.id) return;
+      if (!isEventEligible(ev, st, world)) return;
+      logCandidates.push(ev);
+    },
+  );
 
   const logs = [];
   const desiredLogCount = majorEvent

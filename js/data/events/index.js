@@ -1,7 +1,8 @@
 /**
- * Master event registry exporting ALL_EVENTS (506 distinct authored events),
- * EVENTS_BY_ID, per-module exports, the 28 LEGACY_EVENT_ILLUSTRATION_KEYS,
- * and the exact 140 EVENT_ILLUSTRATION_KEYS (7 categories x 20 subtypes).
+ * Master event registry exporting AUTHORED_EVENTS (506 hand-crafted events),
+ * GENERATED_EVENTS (4,970 deterministic events from 255 skeletons),
+ * ALL_EVENTS (5,476 total unique events), EVENTS_BY_ID, per-module exports,
+ * the 28 LEGACY_EVENT_ILLUSTRATION_KEYS, and the exact 140 EVENT_ILLUSTRATION_KEYS.
  */
 
 import { HISTORY_EVENTS } from './history_2000_2026.js';
@@ -11,6 +12,13 @@ import { FUTURE_TECH_EVENTS } from './future_tech.js';
 import { CULTURE_SMALL_EVENTS } from './culture_small.js';
 import { NATIONS_TOP20_EVENTS } from './nations_top20.js';
 import { CHAIN_EVENTS } from './chains.js';
+import {
+  CULTURE_IDS,
+  RESOURCE_TAGS,
+  ALL_SKELETONS,
+  SKELETONS_BY_KEY,
+  GENERATED_EVENTS,
+} from './cul_choice_engine.js';
 
 export const LEGACY_EVENT_ILLUSTRATION_KEYS = Object.freeze([
   'disaster_typhoon',
@@ -201,9 +209,14 @@ export {
   CULTURE_SMALL_EVENTS,
   NATIONS_TOP20_EVENTS,
   CHAIN_EVENTS,
+  CULTURE_IDS,
+  RESOURCE_TAGS,
+  ALL_SKELETONS,
+  SKELETONS_BY_KEY,
+  GENERATED_EVENTS,
 };
 
-export const ALL_EVENTS = Object.freeze([
+export const AUTHORED_EVENTS = Object.freeze([
   ...HISTORY_EVENTS,
   ...COMMON_EVENTS,
   ...CHOICE_EVENTS,
@@ -211,6 +224,11 @@ export const ALL_EVENTS = Object.freeze([
   ...CULTURE_SMALL_EVENTS,
   ...NATIONS_TOP20_EVENTS,
   ...CHAIN_EVENTS,
+]);
+
+export const ALL_EVENTS = Object.freeze([
+  ...AUTHORED_EVENTS,
+  ...GENERATED_EVENTS,
 ]);
 
 export const EVENTS_BY_ID = Object.freeze(

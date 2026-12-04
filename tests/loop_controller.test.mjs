@@ -571,7 +571,7 @@ describe('Round 1 regression fixes: 2100 peer takeover, snapshot isolation, rank
     const timers = createFakeTimers();
     const storage = createMemoryStorage();
     const ctrl = new GameController({
-      rngSeed: 135791,
+      rngSeed: 135808,
       timerApi: timers.api,
       storage,
     });

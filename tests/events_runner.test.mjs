@@ -12,6 +12,8 @@ import { createCountryState, stepCountryYear } from '../js/engine/sim.js';
 import { createWorldState, stepWorldYear } from '../js/engine/world_sim.js';
 import {
   ALL_EVENTS,
+  AUTHORED_EVENTS,
+  GENERATED_EVENTS,
   EVENTS_BY_ID,
   EVENT_ILLUSTRATION_KEYS,
   HISTORY_EVENTS,
@@ -83,8 +85,10 @@ function collectStrings(obj, prefix = '', out = []) {
 }
 
 describe('events library inventory & i18n decoupling', () => {
-  it('provides 460-520 unique events covering valid 140 illustration keys and zero hardcoded Chinese in logic', () => {
-    assert.ok(ALL_EVENTS.length >= 460 && ALL_EVENTS.length <= 520, `Expected 460-520 events, got ${ALL_EVENTS.length}`);
+  it('provides 5,476 unique events (506 authored + 4,970 generated) covering valid 140 illustration keys and zero hardcoded Chinese in logic', () => {
+    assert.equal(AUTHORED_EVENTS.length, 506, `Expected 506 authored events, got ${AUTHORED_EVENTS.length}`);
+    assert.equal(GENERATED_EVENTS.length, 4970, `Expected 4,970 generated events, got ${GENERATED_EVENTS.length}`);
+    assert.equal(ALL_EVENTS.length, 5476, `Expected 5,476 total events, got ${ALL_EVENTS.length}`);
     assert.equal(Object.keys(EVENTS_BY_ID).length, ALL_EVENTS.length, 'Duplicate event IDs detected');
     assert.equal(EVENT_ILLUSTRATION_KEYS.length, 140);
 
@@ -118,8 +122,9 @@ describe('events library inventory & i18n decoupling', () => {
   });
 
   it('has 100% key and placeholder parity between zh-CN and en EVENT_COPY with zero politician names or slurs', () => {
+    // Generated events (4,970) resolve via lazy tEvent() skeleton/pack i18n in P2 Tasks 3-4.
     const violations = [];
-    for (const ev of ALL_EVENTS) {
+    for (const ev of AUTHORED_EVENTS) {
       const zh = EVENT_COPY_ZH[ev.id];
       const en = EVENT_COPY_EN[ev.id];
       assert.ok(zh, `Missing zh-CN EVENT_COPY for ${ev.id}`);
