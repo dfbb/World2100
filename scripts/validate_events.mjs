@@ -1261,7 +1261,7 @@ function validateEventArtManifest(assetsDir, errors) {
   return keys;
 }
 
-function validateEventBannerFiles(assetsDir, keys, errors, label = 'M2') {
+function validateEventBannerFiles(assetsDir, keys, errors, label = 'M2', { allowV6Height = false } = {}) {
   for (const key of keys) {
     const rel = path.join('events', `${key}.png`);
     const fullPath = path.join(assetsDir, rel);
@@ -1276,8 +1276,12 @@ function validateEventBannerFiles(assetsDir, keys, errors, label = 'M2') {
     const png = inspectPngFile(fullPath);
     if (png.error) {
       errors.push(png.error);
-    } else if (png.width !== 1024 || png.height !== 640) {
-      errors.push(`${label} event illustration assets/${rel} must be 1024x640, got ${png.width}x${png.height}`);
+    } else {
+      const validHeight = png.height === 640 || (allowV6Height && png.height === 576);
+      if (png.width !== 1024 || !validHeight) {
+        const expected = allowV6Height ? '1024x640 or 1024x576' : '1024x640';
+        errors.push(`${label} event illustration assets/${rel} must be ${expected}, got ${png.width}x${png.height}`);
+      }
     }
   }
 }
@@ -1299,7 +1303,7 @@ function validateP2EventAssets(assetsDir, errors) {
   const keysToCheck = manifestKeys
     ? [...new Set([...LEGACY_EVENT_ILLUSTRATION_KEYS, ...manifestKeys])]
     : LEGACY_EVENT_ILLUSTRATION_KEYS;
-  validateEventBannerFiles(assetsDir, keysToCheck, errors, 'P2');
+  validateEventBannerFiles(assetsDir, keysToCheck, errors, 'P2', { allowV6Height: true });
   return manifestKeys ? manifestKeys.length : 0;
 }
 
