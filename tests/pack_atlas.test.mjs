@@ -1092,6 +1092,51 @@ describe('scripts/pack_atlas.mjs', () => {
       assert.ok(badOff.failures.some((f) => f.file.includes('finance_east_asia.png')));
       assert.ok(badOff.warnings.some((w) => w.file.includes('finance_western.png')));
 
+      // Transparent RGBA corners (0,0,0,0) and (255,0,255,0) and tRNS palette transparency must fail auditOfficials
+      const transpZeroRaw = Buffer.alloc(480 * 640 * 4);
+      for (let i = 0; i < 480 * 640; i += 1) {
+        transpZeroRaw[i * 4] = offBase[i * 3];
+        transpZeroRaw[i * 4 + 1] = offBase[i * 3 + 1];
+        transpZeroRaw[i * 4 + 2] = offBase[i * 3 + 2];
+        transpZeroRaw[i * 4 + 3] = 255;
+      }
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 4;
+          transpZeroRaw[o] = 0;
+          transpZeroRaw[o + 1] = 0;
+          transpZeroRaw[o + 2] = 0;
+          transpZeroRaw[o + 3] = 0;
+        }
+      }
+      await sharp(transpZeroRaw, { raw: { width: 480, height: 640, channels: 4 } })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'officials', 'military_east_asia.png'));
+
+      const transpMagRaw = Buffer.from(transpZeroRaw);
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 4;
+          transpMagRaw[o] = 255;
+          transpMagRaw[o + 1] = 0;
+          transpMagRaw[o + 2] = 255;
+          transpMagRaw[o + 3] = 0;
+        }
+      }
+      await sharp(transpMagRaw, { raw: { width: 480, height: 640, channels: 4 } })
+        .png({ palette: true, dither: 0, compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'officials', 'military_western.png'));
+
+      const transpAudit = await auditMod.auditOfficials({ assetsDir: tmpDir });
+      assert.ok(
+        transpAudit.failures.some((f) => f.file.includes('military_east_asia.png') && /transparen|alpha/i.test(f.reason)),
+        `Expected transparent rgba(0,0,0,0) corner failure, got: ${JSON.stringify(transpAudit.failures)}`,
+      );
+      assert.ok(
+        transpAudit.failures.some((f) => f.file.includes('military_western.png') && /transparen|alpha/i.test(f.reason)),
+        `Expected transparent tRNS palette corner failure, got: ${JSON.stringify(transpAudit.failures)}`,
+      );
+
       // Inject duplicate event SHA-256 + pitch-black event + white border strip + near-duplicate aHash
       fs.copyFileSync(
         path.join(tmpDir, 'events', disasterKeys[0] + '.png'),
@@ -1139,6 +1184,84 @@ describe('scripts/pack_atlas.mjs', () => {
       assert.ok(badDis.failures.some((f) => f.file.includes(disasterKeys[3]) && /border/i.test(f.reason)));
       assert.ok(badDis.failures.some((f) => f.file.includes(disasterKeys[5]) && /hamming=1/i.test(f.reason)));
       assert.equal(await auditMod.main(['--only', 'events', '--batch', 'disaster', '--assets-dir', tmpDir]), 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('packEventBanner pixelArt quality cascade actually reduces PNG bytes below q=100 palette output to meet maxBytes', async () => {
+    const tmpDir = makeTempDir('world2100-palette-cascade-');
+    try {
+      const w = 1024;
+      const h = 576;
+      const raw = Buffer.alloc(w * h * 3);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const o = (y * w + x) * 3;
+          const band = Math.floor(y / 36);
+          const jitter = ((x * 13 + y * 7) ^ (x >> 1)) % 16;
+          raw[o] = Math.min(255, 40 + band * 12 + jitter);
+          raw[o + 1] = Math.min(255, 60 + ((band * 37) % 140) + ((jitter * 3) >> 2));
+          raw[o + 2] = Math.min(255, 90 + ((band * 53) % 130) + (jitter >> 1));
+        }
+      }
+      const inPath = path.join(tmpDir, 'banded.png');
+      const outPath = path.join(tmpDir, 'banded_out.png');
+      await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).png({ compressionLevel: 1 }).toFile(inPath);
+
+      const q100Bytes = (
+        await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+          .png({ compressionLevel: 9, palette: true, dither: 0, effort: 9, quality: 100 })
+          .toBuffer()
+      ).length;
+      const q20Bytes = (
+        await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+          .png({ compressionLevel: 9, palette: true, dither: 0, effort: 9, quality: 20 })
+          .toBuffer()
+      ).length;
+      assert.ok(q20Bytes < q100Bytes, `Expected q20 (${q20Bytes}) < q100 (${q100Bytes})`);
+
+      const midBudget = Math.floor((q100Bytes + q20Bytes) / 2);
+      const res = await packEventBanner({ inputPath: inPath, outputPng: outPath, maxBytes: midBudget });
+      assert.equal(res.width, 1024);
+      assert.equal(res.height, 576);
+      assert.ok(res.bytes <= midBudget, `Expected cascade bytes (${res.bytes}) <= midBudget (${midBudget})`);
+      assert.ok(res.bytes < q100Bytes, `Expected cascade bytes (${res.bytes}) < q100 (${q100Bytes})`);
+      assert.equal(fs.statSync(outPath).size, res.bytes);
+
+      // Still throws strictly when budget sits below even the lowest cascade step
+      await assert.rejects(
+        packEventBanner({ inputPath: inPath, outputPng: path.join(tmpDir, 'too_tight.png'), maxBytes: Math.max(1, q20Bytes - 500) }),
+        /exceeds byte budget/i,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects --batch officials when packing events instead of silently expanding to all 140 events', async () => {
+    const tmpDir = makeTempDir('world2100-bad-batch-');
+    try {
+      const rawDir = path.join(tmpDir, 'raw');
+      const outDir = path.join(tmpDir, 'assets');
+      fs.mkdirSync(path.join(rawDir, 'events'), { recursive: true });
+
+      const sample = await sharp({
+        create: { width: 160, height: 90, channels: 3, background: { r: 80, g: 120, b: 160 } },
+      }).png().toBuffer();
+      fs.writeFileSync(path.join(rawDir, 'events', 'disaster_typhoon.png'), sample);
+
+      const badCases = [
+        ['--only', 'events', '--batch', 'officials', '--raw-dir', rawDir, '--out-dir', outDir],
+        ['--batch', 'officials', '--only', 'events', '--raw-dir', rawDir, '--out-dir', outDir],
+        ['--only', 'events', '--batch', 'officials,disaster', '--raw-dir', rawDir, '--out-dir', outDir],
+        ['--only', 'officials,events', '--batch', 'officials', '--raw-dir', rawDir, '--out-dir', outDir],
+      ];
+      for (const argv of badCases) {
+        const code = await packAtlasMain(argv);
+        assert.equal(code, 1, `Expected CLI rejection for: ${argv.join(' ')}`);
+      }
+      assert.equal(fs.existsSync(path.join(outDir, 'events', 'disaster_typhoon.png')), false, 'Rejected CLI call must not pack any event files');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

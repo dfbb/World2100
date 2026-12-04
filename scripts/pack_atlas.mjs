@@ -824,22 +824,24 @@ function blitRgba(src, srcW, srcH, dst, dstW, dstH, dstX, dstY) {
   }
 }
 
+const DEFAULT_PIXEL_ART_QUALITY_CASCADE = Object.freeze([100, 92, 84, 76, 66, 55, 42, 30, 20]);
+
 async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = null, options = {}) {
   fs.mkdirSync(path.dirname(outputPng), { recursive: true });
   const {
     preferPalette = true,
     pixelArt = false,
-    coloursCascade = [256, 224, 192, 160, 128],
+    qualityCascade = DEFAULT_PIXEL_ART_QUALITY_CASCADE,
   } = options;
   const attempts = pixelArt
     ? [
         { compressionLevel: 9, palette: false, effort: 8 },
-        ...coloursCascade.map((colours) => ({
+        ...qualityCascade.map((quality) => ({
           compressionLevel: 9,
           palette: true,
           dither: 0,
           effort: 9,
-          colours,
+          quality,
         })),
       ]
     : preferPalette
@@ -860,16 +862,16 @@ async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = 
           { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
         ];
 
-  let lastBuf = null;
+  let smallestBytes = Infinity;
   for (const cfg of attempts) {
     const buf = await sharpInstanceFactory().png(cfg).toBuffer();
-    lastBuf = buf;
+    if (buf.length < smallestBytes) smallestBytes = buf.length;
     if (!maxBytes || buf.length <= maxBytes) {
       fs.writeFileSync(outputPng, buf);
       return buf.length;
     }
   }
-  throw new Error(`PNG output ${outputPng} exceeds byte budget (${lastBuf.length} > ${maxBytes} bytes)`);
+  throw new Error(`PNG output ${outputPng} exceeds byte budget (${smallestBytes} > ${maxBytes} bytes)`);
 }
 
 function isExactIntegerScale(srcW, srcH, dstW, dstH) {
@@ -1162,7 +1164,7 @@ export async function cleanPortrait(opts) {
       () => sharp(rawRgb, { raw: { width: outW, height: outH, channels: 3 } }),
       outputPng,
       maxBytes,
-      { pixelArt: true, coloursCascade: [256, 224, 192, 160] },
+      { pixelArt: true, qualityCascade: DEFAULT_PIXEL_ART_QUALITY_CASCADE },
     );
     return { width: outW, height: outH, bytes, mode: 'charcoal-frame' };
   }
@@ -1483,7 +1485,7 @@ export async function packEventBanner(opts) {
     () => sharp(rawRgb, { raw: { width, height, channels: 3 } }),
     outputPng,
     maxBytes,
-    { pixelArt: true, coloursCascade: [256, 224, 192, 160, 128] },
+    { pixelArt: true, qualityCascade: DEFAULT_PIXEL_ART_QUALITY_CASCADE },
   );
   return { width, height, bytes };
 }
@@ -1552,7 +1554,10 @@ async function runEventsBatch(rawDir, outDir, { batches = null, manifestOut = nu
   const missing = [];
   let count = 0;
 
-  const batchSet = batches && batches.length > 0 ? new Set(batches) : null;
+  if (Array.isArray(batches) && batches.length === 0) {
+    throw new Error('runEventsBatch received empty --batch filter (expected event categories)');
+  }
+  const batchSet = batches ? new Set(batches) : null;
   const targetKeys = batchSet
     ? EVENT_ILLUSTRATION_KEYS.filter((key) => batchSet.has(key.slice(0, key.indexOf('_'))))
     : EVENT_ILLUSTRATION_KEYS;
@@ -1690,6 +1695,8 @@ function parseCliArgs(argv) {
     manifestOut: null,
     promptsPath: null,
   };
+  let sawBatchFlag = false;
+  let sawOfficialsBatch = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--events') opts.events = true;
@@ -1723,9 +1730,13 @@ function parseCliArgs(argv) {
       if (tokens.length === 0) {
         return { error: `Empty --batch filter (expected ${EVENT_CATEGORIES.join(', ')})` };
       }
+      sawBatchFlag = true;
       const eventCats = [];
       for (const tok of tokens) {
-        if (tok === 'officials') continue;
+        if (tok === 'officials') {
+          sawOfficialsBatch = true;
+          continue;
+        }
         if (!VALID_EVENT_CATEGORY_SET.has(tok)) {
           return { error: `Unsupported --batch category "${tok}" (expected ${EVENT_CATEGORIES.join(', ')})` };
         }
@@ -1767,6 +1778,16 @@ function parseCliArgs(argv) {
   }
   if (!opts.events && !opts.map && !opts.officials && !opts.atlases) {
     return { error: 'Specify at least one target: --only, --events, --map, --officials, --atlases, or --all' };
+  }
+  if (sawOfficialsBatch && !opts.officials) {
+    return {
+      error: `Invalid --batch "officials" without officials target (expected event categories: ${EVENT_CATEGORIES.join(', ')})`,
+    };
+  }
+  if (opts.events && sawBatchFlag && (!opts.batches || opts.batches.length === 0)) {
+    return {
+      error: `Invalid --batch filter for events target: contains no event categories (expected ${EVENT_CATEGORIES.join(', ')})`,
+    };
   }
   return opts;
 }

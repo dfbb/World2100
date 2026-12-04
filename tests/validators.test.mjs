@@ -776,6 +776,53 @@ describe('validate_events.mjs', () => {
       const blankOff = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
       assert.equal(blankOff.ok, false);
       assert.ok(blankOff.errors.some((e) => /blank|stddev|variance/i.test(e)));
+
+      // 4b. Transparent RGBA corners (0,0,0,0) and (255,0,255,0) and tRNS palette transparency must fail
+      const transpRgba = Buffer.alloc(480 * 640 * 4);
+      for (let i = 0; i < 480 * 640; i += 1) {
+        transpRgba[i * 4] = offRaw[i * 3];
+        transpRgba[i * 4 + 1] = offRaw[i * 3 + 1];
+        transpRgba[i * 4 + 2] = offRaw[i * 3 + 2];
+        transpRgba[i * 4 + 3] = 255;
+      }
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 4;
+          transpRgba[o] = 0;
+          transpRgba[o + 1] = 0;
+          transpRgba[o + 2] = 0;
+          transpRgba[o + 3] = 0;
+        }
+      }
+      await sharp(transpRgba, { raw: { width: 480, height: 640, channels: 4 } })
+        .png({ compressionLevel: 1 })
+        .toFile(offTarget);
+      const transpZeroRes = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(transpZeroRes.ok, false, 'Expected rgba(0,0,0,0) portrait corner to fail v6 validation');
+      assert.ok(transpZeroRes.errors.some((e) => /opaque|alpha|transparen/i.test(e)));
+
+      // Indexed colorType=3 with tRNS alpha=0 corner
+      await sharp(transpRgba, { raw: { width: 480, height: 640, channels: 4 } })
+        .png({ palette: true, dither: 0, compressionLevel: 1 })
+        .toFile(offTarget);
+      const transpTrnsRes = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(transpTrnsRes.ok, false, 'Expected tRNS-indexed transparent portrait corner to fail v6 validation');
+      assert.ok(transpTrnsRes.errors.some((e) => /opaque|alpha|transparen/i.test(e)));
+
+      // Semi-transparent gray+alpha (colorType=4) corner
+      const transpGa = Buffer.alloc(480 * 640 * 2);
+      for (let i = 0; i < 480 * 640; i += 1) {
+        transpGa[i * 2] = offRaw[i * 3];
+        transpGa[i * 2 + 1] = 255;
+      }
+      transpGa[1] = 0;
+      await sharp(transpGa, { raw: { width: 480, height: 640, channels: 2 } })
+        .toColorspace('b-w')
+        .png({ compressionLevel: 1 })
+        .toFile(offTarget);
+      const transpGaRes = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(transpGaRes.ok, false, 'Expected GA transparent portrait corner to fail v6 validation');
+      assert.ok(transpGaRes.errors.some((e) => /opaque|alpha|transparen/i.test(e)));
       fs.writeFileSync(offTarget, offPalBuf);
 
       // 5. Wrong event dimension (1024x640)

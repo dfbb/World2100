@@ -962,7 +962,13 @@ export function inspectPngFile(filePath, { decodeCorners = false, decodePixels =
   const cornerPatch = Math.min(8, w, h);
   const edgeStrip = Math.min(2, w, h);
   const cornerSums = decodeMetrics ? new Float64Array(12) : null;
+  const cornerAlphaSums = decodeMetrics ? new Float64Array(4) : null;
+  const cornerMinAlpha = decodeMetrics ? new Uint8Array([255, 255, 255, 255]) : null;
   const cornerCounts = decodeMetrics ? new Uint32Array(4) : null;
+  const trnsGrayKey = trnsBuf && colorType === 0 && trnsBuf.length >= 2 ? trnsBuf.readUInt16BE(0) : -1;
+  const trnsRgbKeyR = trnsBuf && colorType === 2 && trnsBuf.length >= 6 ? trnsBuf.readUInt16BE(0) : -1;
+  const trnsRgbKeyG = trnsBuf && colorType === 2 && trnsBuf.length >= 6 ? trnsBuf.readUInt16BE(2) : -1;
+  const trnsRgbKeyB = trnsBuf && colorType === 2 && trnsBuf.length >= 6 ? trnsBuf.readUInt16BE(4) : -1;
   const cellSums = decodeMetrics ? new Float64Array(64) : null;
   const cellCounts = decodeMetrics ? new Uint32Array(64) : null;
   const edgeSums = decodeMetrics ? new Float64Array(4) : null;
@@ -1012,17 +1018,29 @@ export function inspectPngFile(filePath, { decodeCorners = false, decodePixels =
         let r = 0;
         let g = 0;
         let b = 0;
+        let a = 255;
         if (colorType === 2) {
           if (bitDepth === 8) {
             const p = x * 3;
             r = curRow[p];
             g = curRow[p + 1];
             b = curRow[p + 2];
+            if (trnsRgbKeyR >= 0 && r === trnsRgbKeyR && g === trnsRgbKeyG && b === trnsRgbKeyB) {
+              a = 0;
+            }
           } else {
             const p = x * 6;
             r = curRow[p];
             g = curRow[p + 2];
             b = curRow[p + 4];
+            if (
+              trnsRgbKeyR >= 0
+              && ((r << 8) | curRow[p + 1]) === trnsRgbKeyR
+              && ((g << 8) | curRow[p + 3]) === trnsRgbKeyG
+              && ((b << 8) | curRow[p + 5]) === trnsRgbKeyB
+            ) {
+              a = 0;
+            }
           }
         } else if (colorType === 6) {
           if (bitDepth === 8) {
@@ -1030,33 +1048,54 @@ export function inspectPngFile(filePath, { decodeCorners = false, decodePixels =
             r = curRow[p];
             g = curRow[p + 1];
             b = curRow[p + 2];
+            a = curRow[p + 3];
           } else {
             const p = x * 8;
             r = curRow[p];
             g = curRow[p + 2];
             b = curRow[p + 4];
+            a = curRow[p + 6];
           }
         } else if (colorType === 3) {
-          const idx = unpackSubByteSample(curRow, x, bitDepth) * 3;
+          const palIdx = unpackSubByteSample(curRow, x, bitDepth);
+          const idx = palIdx * 3;
           if (idx + 2 < plteBuf.length) {
             r = plteBuf[idx];
             g = plteBuf[idx + 1];
             b = plteBuf[idx + 2];
           }
+          if (trnsBuf && palIdx < trnsBuf.length) {
+            a = trnsBuf[palIdx];
+          }
         } else if (colorType === 0) {
+          const rawSample = bitDepth === 16
+            ? ((curRow[x * 2] << 8) | curRow[x * 2 + 1])
+            : unpackSubByteSample(curRow, x, bitDepth);
           const v = bitDepth === 16
             ? curRow[x * 2]
             : bitDepth === 8
-              ? curRow[x]
-              : Math.round(unpackSubByteSample(curRow, x, bitDepth) * grayScale);
+              ? rawSample
+              : Math.round(rawSample * grayScale);
           r = v;
           g = v;
           b = v;
+          if (trnsGrayKey >= 0 && rawSample === trnsGrayKey) {
+            a = 0;
+          }
         } else if (colorType === 4) {
-          const v = bitDepth === 16 ? curRow[x * 4] : curRow[x * 2];
-          r = v;
-          g = v;
-          b = v;
+          if (bitDepth === 16) {
+            const v = curRow[x * 4];
+            r = v;
+            g = v;
+            b = v;
+            a = curRow[x * 4 + 2];
+          } else {
+            const v = curRow[x * 2];
+            r = v;
+            g = v;
+            b = v;
+            a = curRow[x * 2 + 1];
+          }
         }
 
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -1072,12 +1111,16 @@ export function inspectPngFile(filePath, { decodeCorners = false, decodePixels =
             cornerSums[0] += r;
             cornerSums[1] += g;
             cornerSums[2] += b;
+            cornerAlphaSums[0] += a;
+            if (a < cornerMinAlpha[0]) cornerMinAlpha[0] = a;
             cornerCounts[0] += 1;
           }
           if (x >= rightPatchStart) {
             cornerSums[3] += r;
             cornerSums[4] += g;
             cornerSums[5] += b;
+            cornerAlphaSums[1] += a;
+            if (a < cornerMinAlpha[1]) cornerMinAlpha[1] = a;
             cornerCounts[1] += 1;
           }
         }
@@ -1086,12 +1129,16 @@ export function inspectPngFile(filePath, { decodeCorners = false, decodePixels =
             cornerSums[6] += r;
             cornerSums[7] += g;
             cornerSums[8] += b;
+            cornerAlphaSums[2] += a;
+            if (a < cornerMinAlpha[2]) cornerMinAlpha[2] = a;
             cornerCounts[2] += 1;
           }
           if (x >= rightPatchStart) {
             cornerSums[9] += r;
             cornerSums[10] += g;
             cornerSums[11] += b;
+            cornerAlphaSums[3] += a;
+            if (a < cornerMinAlpha[3]) cornerMinAlpha[3] = a;
             cornerCounts[3] += 1;
           }
         }
@@ -1139,7 +1186,17 @@ export function inspectPngFile(filePath, { decodeCorners = false, decodePixels =
       const b = cornerSums[idx * 3 + 2] / cnt;
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
-      return { label, r, g, b, max, min, spread: max - min };
+      return {
+        label,
+        r,
+        g,
+        b,
+        max,
+        min,
+        spread: max - min,
+        minAlpha: cornerMinAlpha[idx],
+        meanAlpha: cornerAlphaSums[idx] / cnt,
+      };
     });
     const cellMeans = new Float64Array(64);
     let cellTotal = 0;
@@ -1448,7 +1505,11 @@ function validateV6Officials(assetsDir, errors) {
       }
       const { cornerMeans, lumaStddev } = png.metrics;
       for (const c of cornerMeans) {
-        if (c.max > V6_CORNER_MAX_CHANNEL || c.spread > V6_CORNER_MAX_SPREAD) {
+        if (c.minAlpha < 255) {
+          errors.push(
+            `v6 official portrait assets/${rel} corner ${c.label} must be opaque (alpha=255), got transparent pixel minAlpha=${c.minAlpha} meanAlpha=${c.meanAlpha.toFixed(1)}`,
+          );
+        } else if (c.max > V6_CORNER_MAX_CHANNEL || c.spread > V6_CORNER_MAX_SPREAD) {
           errors.push(
             `v6 official portrait assets/${rel} corner ${c.label} failed charcoal check: rgb(${c.r.toFixed(0)},${c.g.toFixed(0)},${c.b.toFixed(0)}) max=${c.max.toFixed(1)} spread=${c.spread.toFixed(1)} (expected max<=${V6_CORNER_MAX_CHANNEL}, spread<=${V6_CORNER_MAX_SPREAD})`,
           );

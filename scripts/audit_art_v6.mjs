@@ -40,10 +40,12 @@ export { hammingDistance64, formatAHashHex };
  * @param {number} width
  * @param {number} height
  */
-export function computeRgbMetrics(rgb, width, height) {
+export function computeRgbMetrics(pixels, width, height, channels = 3) {
   const cornerPatch = Math.min(8, width, height);
   const edgeStrip = Math.min(2, width, height);
   const cornerSums = new Float64Array(12);
+  const cornerAlphaSums = new Float64Array(4);
+  const cornerMinAlpha = new Uint8Array([255, 255, 255, 255]);
   const cornerCounts = new Uint32Array(4);
   const cellSums = new Float64Array(64);
   const cellCounts = new Uint32Array(64);
@@ -58,6 +60,7 @@ export function computeRgbMetrics(rgb, width, height) {
   let lumaSqSum = 0;
   const rightPatchStart = width - cornerPatch;
   const rightEdgeStart = width - edgeStrip;
+  const stride = channels === 4 ? 4 : 3;
 
   for (let y = 0; y < height; y += 1) {
     const yBinBase = Math.min(7, Math.floor((y * 8) / height)) * 8;
@@ -65,13 +68,14 @@ export function computeRgbMetrics(rgb, width, height) {
     const inBotPatch = y >= height - cornerPatch;
     const inTopEdge = y < edgeStrip;
     const inBotEdge = y >= height - edgeStrip;
-    const rowBase = y * width * 3;
+    const rowBase = y * width * stride;
 
     for (let x = 0; x < width; x += 1) {
-      const p = rowBase + x * 3;
-      const r = rgb[p];
-      const g = rgb[p + 1];
-      const b = rgb[p + 2];
+      const p = rowBase + x * stride;
+      const r = pixels[p];
+      const g = pixels[p + 1];
+      const b = pixels[p + 2];
+      const a = stride === 4 ? pixels[p + 3] : 255;
       const luma = 0.299 * r + 0.587 * g + 0.114 * b;
       lumaSum += luma;
       lumaSqSum += luma * luma;
@@ -85,12 +89,16 @@ export function computeRgbMetrics(rgb, width, height) {
           cornerSums[0] += r;
           cornerSums[1] += g;
           cornerSums[2] += b;
+          cornerAlphaSums[0] += a;
+          if (a < cornerMinAlpha[0]) cornerMinAlpha[0] = a;
           cornerCounts[0] += 1;
         }
         if (x >= rightPatchStart) {
           cornerSums[3] += r;
           cornerSums[4] += g;
           cornerSums[5] += b;
+          cornerAlphaSums[1] += a;
+          if (a < cornerMinAlpha[1]) cornerMinAlpha[1] = a;
           cornerCounts[1] += 1;
         }
       }
@@ -99,12 +107,16 @@ export function computeRgbMetrics(rgb, width, height) {
           cornerSums[6] += r;
           cornerSums[7] += g;
           cornerSums[8] += b;
+          cornerAlphaSums[2] += a;
+          if (a < cornerMinAlpha[2]) cornerMinAlpha[2] = a;
           cornerCounts[2] += 1;
         }
         if (x >= rightPatchStart) {
           cornerSums[9] += r;
           cornerSums[10] += g;
           cornerSums[11] += b;
+          cornerAlphaSums[3] += a;
+          if (a < cornerMinAlpha[3]) cornerMinAlpha[3] = a;
           cornerCounts[3] += 1;
         }
       }
@@ -138,7 +150,17 @@ export function computeRgbMetrics(rgb, width, height) {
     const b = cornerSums[idx * 3 + 2] / cnt;
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
-    return { label, r, g, b, max, min, spread: max - min };
+    return {
+      label,
+      r,
+      g,
+      b,
+      max,
+      min,
+      spread: max - min,
+      minAlpha: cornerMinAlpha[idx],
+      meanAlpha: cornerAlphaSums[idx] / cnt,
+    };
   });
 
   const cellMeans = new Float64Array(64);
@@ -159,31 +181,61 @@ export function computeRgbMetrics(rgb, width, height) {
   return { cornerMeans, lumaMean, lumaStddev, aHash, edgeMeans };
 }
 
-async function decodeImageWithSharp(filePath, flattenBg) {
+async function decodeImageWithSharp(filePath, flattenBg = null) {
   const fileBuf = fs.readFileSync(filePath);
   const sha256 = crypto.createHash('sha256').update(fileBuf).digest('hex');
   const meta = await sharp(fileBuf).metadata();
-  let pipe = sharp(fileBuf);
-  if (meta.hasAlpha) {
-    pipe = pipe.flatten({ background: flattenBg });
+
+  if (flattenBg) {
+    let pipe = sharp(fileBuf);
+    if (meta.hasAlpha) {
+      pipe = pipe.flatten({ background: flattenBg });
+    }
+    const { data, info } = await pipe
+      .toColorspace('srgb')
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    let rgb = data;
+    if (info.channels === 1) {
+      rgb = Buffer.alloc(info.width * info.height * 3);
+      for (let i = 0; i < info.width * info.height; i += 1) {
+        const v = data[i];
+        rgb[i * 3] = v;
+        rgb[i * 3 + 1] = v;
+        rgb[i * 3 + 2] = v;
+      }
+    }
+    const metrics = computeRgbMetrics(rgb, info.width, info.height, 3);
+    return {
+      bytes: fileBuf.length,
+      width: meta.width ?? info.width,
+      height: meta.height ?? info.height,
+      sha256,
+      ...metrics,
+    };
   }
-  const { data, info } = await pipe
+
+  // Preserve raw alpha without flattening so transparent portrait corners are caught explicitly
+  const { data, info } = await sharp(fileBuf)
     .toColorspace('srgb')
-    .removeAlpha()
+    .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
 
-  let rgb = data;
-  if (info.channels === 1) {
-    rgb = Buffer.alloc(info.width * info.height * 3);
+  let rgba = data;
+  if (info.channels === 2) {
+    rgba = Buffer.alloc(info.width * info.height * 4);
     for (let i = 0; i < info.width * info.height; i += 1) {
-      const v = data[i];
-      rgb[i * 3] = v;
-      rgb[i * 3 + 1] = v;
-      rgb[i * 3 + 2] = v;
+      const v = data[i * 2];
+      rgba[i * 4] = v;
+      rgba[i * 4 + 1] = v;
+      rgba[i * 4 + 2] = v;
+      rgba[i * 4 + 3] = data[i * 2 + 1];
     }
   }
-  const metrics = computeRgbMetrics(rgb, info.width, info.height);
+  const metrics = computeRgbMetrics(rgba, info.width, info.height, 4);
   return {
     bytes: fileBuf.length,
     width: meta.width ?? info.width,
@@ -218,7 +270,7 @@ export async function auditOfficials({ assetsDir = DEFAULT_ASSETS_DIR } = {}) {
     }
     let img;
     try {
-      img = await decodeImageWithSharp(fullPath, { r: 38, g: 40, b: 46 });
+      img = await decodeImageWithSharp(fullPath, null);
     } catch (err) {
       failures.push({ file: rel, reason: `decode error: ${err.message}` });
       failedFiles.add(rel);
@@ -237,7 +289,13 @@ export async function auditOfficials({ assetsDir = DEFAULT_ASSETS_DIR } = {}) {
       failedFiles.add(rel);
     }
     for (const c of img.cornerMeans) {
-      if (c.max > OFFICIAL_CORNER_MAX || c.spread > OFFICIAL_CORNER_SPREAD) {
+      if (c.minAlpha < 255) {
+        failures.push({
+          file: rel,
+          reason: `corner ${c.label} transparent (minAlpha=${c.minAlpha}, meanAlpha=${c.meanAlpha.toFixed(1)}, expected 255)`,
+        });
+        failedFiles.add(rel);
+      } else if (c.max > OFFICIAL_CORNER_MAX || c.spread > OFFICIAL_CORNER_SPREAD) {
         failures.push({
           file: rel,
           reason: `corner ${c.label} non-charcoal rgb(${c.r.toFixed(0)},${c.g.toFixed(0)},${c.b.toFixed(0)}) max=${c.max.toFixed(1)} spread=${c.spread.toFixed(1)}`,
