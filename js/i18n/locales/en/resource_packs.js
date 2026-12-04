@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (en).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'outer reef headlands',
+    asset: 'deep-water berth rights',
+    chokePoint: 'weekly supply sea-lanes',
+    localLobby: 'shipowner hotel leagues',
+    exportPartner: 'mainland cold-chain hubs',
+    crisisTrigger: 'storm-halted ship calls',
+    megaproject: 'floating breakwater grid',
+    folkSaying: 'wind shifts faster than budgets',
+    globalNiche: 'blue-carbon shipping',
+    era3Dream: 'self-powered reef atolls',
+  },
+  landlocked: {
+    geoFeature: 'inland watershed passes',
+    asset: 'bonded dry-port yards',
+    chokePoint: 'border rail gauge shifts',
+    localLobby: 'transit trucking guilds',
+    exportPartner: 'treaty coastal partner',
+    crisisTrigger: 'customs gate toll hikes',
+    megaproject: 'all-weather base tunnel',
+    folkSaying: 'no coast, so rail is our sea',
+    globalNiche: 'dry-port freight relays',
+    era3Dream: 'cargo airship sky-ports',
+  },
+  microstate: {
+    geoFeature: 'compact steep terraces',
+    asset: 'nimble registry charters',
+    chokePoint: 'scarce municipal acreage',
+    localLobby: 'boutique vault owners',
+    exportPartner: 'nearby weekend visitors',
+    crisisTrigger: 'foreign tax rule shifts',
+    megaproject: 'stacked cavern district',
+    folkSaying: 'one sneeze moves parliament',
+    globalNiche: 'boutique escrow forums',
+    era3Dream: 'vertical garden city-state',
+  },
+  minerals: {
+    geoFeature: 'ore-rich highland basins',
+    asset: 'rare-metal refining lines',
+    chokePoint: 'tailings pond haul rails',
+    localLobby: 'mining syndicate unions',
+    exportPartner: 'global cell-pack buyers',
+    crisisTrigger: 'spot-metal price plunges',
+    megaproject: 'zero-runoff smelter park',
+    folkSaying: 'when stone booms, cranes rise',
+    globalNiche: 'traceable alloy refining',
+    era3Dream: 'orbital ore clearinghouse',
+  },
+  oil: {
+    geoFeature: 'crude sedimentary basins',
+    asset: 'sovereign hydrocarbon fund',
+    chokePoint: 'trunk pipeline manifolds',
+    localLobby: 'petrochemical consortia',
+    exportPartner: 'overseas refinery fleets',
+    crisisTrigger: 'barrel price flash-drops',
+    megaproject: 'green-hydrogen carbon hub',
+    folkSaying: 'plant tomorrow while pumps run',
+    globalNiche: 'low-vent fuel feedstock',
+    era3Dream: 'repurposed geothermal wells',
+  },
+  populous: {
+    geoFeature: 'dense alluvial plains',
+    asset: 'vast domestic consumer base',
+    chokePoint: 'mega-metro water mains',
+    localLobby: 'factory and labor blocs',
+    exportPartner: 'global retail chain buyers',
+    crisisTrigger: 'peak grain-and-grid strain',
+    megaproject: 'cross-basin aqueduct mesh',
+    folkSaying: 'one saved cup fills a river',
+    globalNiche: 'full-stack scale factories',
+    era3Dream: 'zero-jam ecological megacity',
+  },
+};
+
+export default RESOURCE_PACKS;

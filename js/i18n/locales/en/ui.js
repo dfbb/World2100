@@ -408,7 +408,7 @@ export const UI_COPY = {
   'subtype.disaster_typhoon': 'Typhoon',
   'subtype.disaster_flood': 'Flood',
   'subtype.disaster_fire': 'Wildfire',
-  'subtype.disaster_other': 'Hazard',
+  'subtype.disaster_other': 'Anomaly',
   'subtype.disaster_quake': 'Quake',
   'subtype.disaster_drought': 'Drought',
   'subtype.disaster_heatwave': 'Heatwave',

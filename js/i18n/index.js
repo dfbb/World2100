@@ -4,6 +4,7 @@
  */
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { EVENTS_BY_ID } from '../data/events/index.js';
 
 export const SUPPORTED_LANGS = Object.freeze([
   Object.freeze({ code: 'zh-CN', label: '简体中文', nativeLabel: '简体中文', dir: 'ltr', m1Ready: true, m3Ready: true }),
@@ -29,6 +30,9 @@ const LOCALE_CACHE = new Map();
 const INFLIGHT_LOADS = new Map();
 const WARNED_LOCALES = new Set();
 const DISPLAY_NAME_CACHE = new Map();
+const EVENT_LRU_MAX = 256;
+const EVENT_LRU_CACHE = new Map();
+const ABSENT_VAR = '\x01';
 
 const ISO2_TO_ENGLISH_FALLBACK = Object.freeze(
   Object.fromEntries(COUNTRIES_193.map((c) => [c.iso2.toUpperCase(), c.iso3])),
@@ -270,15 +274,18 @@ async function loadLocaleBundle(rawCode) {
   if (INFLIGHT_LOADS.has(code)) return INFLIGHT_LOADS.get(code);
 
   const promise = (async () => {
-    const [ui, events, endings, review] = await Promise.all([
+    const [ui, events, endings, review, eventSkeletons, culturePacks, resourcePacks] = await Promise.all([
       importOptionalLocale('ui', 'UI_COPY', code),
       importOptionalLocale('events', 'EVENT_COPY', code),
       importOptionalLocale('endings', 'ENDING_COPY', code),
       importOptionalLocale('review', 'REVIEW_COPY', code),
+      importOptionalLocale('event_skeletons', 'EVENT_SKELETONS', code),
+      importOptionalLocale('culture_packs', 'CULTURE_PACKS', code),
+      importOptionalLocale('resource_packs', 'RESOURCE_PACKS', code),
     ]);
     const flat = { ...ui, ...review };
     flattenEndingsIntoDict(endings, flat);
-    const bundle = { code, ui, events, endings, review, flat };
+    const bundle = { code, ui, events, endings, review, eventSkeletons, culturePacks, resourcePacks, flat };
     LOCALE_CACHE.set(code, bundle);
     INFLIGHT_LOADS.delete(code);
     return bundle;
@@ -312,6 +319,30 @@ function interpolateDeep(node, vars) {
   return node;
 }
 
+function mergeStringMap(fallbackMap, primaryMap) {
+  const out = { ...(fallbackMap || {}) };
+  if (primaryMap && typeof primaryMap === 'object') {
+    for (const [k, v] of Object.entries(primaryMap)) {
+      if (typeof v === 'string' && v.length > 0) {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+function mergeDefinedFields(baseObj, topObj) {
+  const out = { ...(baseObj || {}) };
+  if (topObj && typeof topObj === 'object') {
+    for (const [k, v] of Object.entries(topObj)) {
+      if (v !== undefined && v !== null && (typeof v !== 'string' || v.length > 0)) {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
 function mergeEventObjects(fallbackObj, primaryObj) {
   if (!fallbackObj && !primaryObj) return null;
   const base = fallbackObj || {};
@@ -322,20 +353,50 @@ function mergeEventObjects(fallbackObj, primaryObj) {
     ...Object.keys(top.options || {}),
   ]);
   for (const key of optKeys) {
-    mergedOptions[key] = {
-      ...(base.options?.[key] || {}),
-      ...(top.options?.[key] || {}),
-    };
+    mergedOptions[key] = mergeDefinedFields(base.options?.[key], top.options?.[key]);
   }
   return {
-    ...base,
-    ...top,
-    media: {
-      ...(base.media || {}),
-      ...(top.media || {}),
-    },
+    ...mergeDefinedFields(base, top),
+    media: mergeStringMap(base.media, top.media),
     options: mergedOptions,
   };
+}
+
+function deepFreeze(node) {
+  if (node && typeof node === 'object' && !Object.isFrozen(node)) {
+    Object.freeze(node);
+    for (const v of Object.values(node)) {
+      deepFreeze(v);
+    }
+  }
+  return node;
+}
+
+function hasOnlyStandardEventVars(vars) {
+  if (vars === undefined || vars === null) return true;
+  if (typeof vars !== 'object') return false;
+  for (const k of Object.keys(vars)) {
+    if (k !== 'country' && k !== 'year') return false;
+  }
+  return true;
+}
+
+function lruGet(key) {
+  if (!EVENT_LRU_CACHE.has(key)) return undefined;
+  const val = EVENT_LRU_CACHE.get(key);
+  EVENT_LRU_CACHE.delete(key);
+  EVENT_LRU_CACHE.set(key, val);
+  return val;
+}
+
+function lruSet(key, val) {
+  if (EVENT_LRU_CACHE.has(key)) {
+    EVENT_LRU_CACHE.delete(key);
+  } else if (EVENT_LRU_CACHE.size >= EVENT_LRU_MAX) {
+    const oldestKey = EVENT_LRU_CACHE.keys().next().value;
+    EVENT_LRU_CACHE.delete(oldestKey);
+  }
+  EVENT_LRU_CACHE.set(key, val);
 }
 
 /**
@@ -424,6 +485,18 @@ export function t(key, vars) {
     raw = resolveEventKeyFromDict(enBundle?.events, key);
   }
   if (typeof raw !== 'string' || raw.length === 0) {
+    const dotIdx = key.indexOf('.');
+    const head = dotIdx > 0 ? key.slice(0, dotIdx) : '';
+    if (head && EVENTS_BY_ID[head]?.templateKey) {
+      const evCopy = tEvent(head, vars);
+      const resolved = resolveEventKeyFromDict({ [head]: evCopy }, key);
+      if (typeof resolved === 'string' && resolved.length > 0) return resolved;
+      const parts = key.split('.');
+      if (parts.length === 4 && parts[1] === 'options' && parts[3] === 'originTitle') {
+        const fallbackLabel = evCopy.options?.[parts[2]]?.label || evCopy.title;
+        if (typeof fallbackLabel === 'string' && fallbackLabel.length > 0) return fallbackLabel;
+      }
+    }
     return key;
   }
   return interpolate(raw, vars);
@@ -438,18 +511,59 @@ export function t(key, vars) {
 export function tEvent(id, vars) {
   const activeBundle = LOCALE_CACHE.get(currentLang);
   const enBundle = LOCALE_CACHE.get('en');
-  const merged = mergeEventObjects(enBundle?.events?.[id], activeBundle?.events?.[id]);
-  if (!merged) {
-    return {
-      id: String(id || ''),
-      title: String(id || ''),
-      text: '',
-      media: {},
-      options: {},
-    };
+  const staticBase = enBundle?.events?.[id];
+  const staticTop = activeBundle?.events?.[id];
+  if (staticBase || staticTop) {
+    const merged = mergeEventObjects(staticBase, staticTop);
+    const withId = { id, ...merged };
+    return vars ? interpolateDeep(withId, vars) : withId;
   }
-  const withId = { id, ...merged };
-  return vars ? interpolateDeep(withId, vars) : withId;
+
+  const evMeta = id ? EVENTS_BY_ID[id] : null;
+  if (evMeta && evMeta.templateKey) {
+    const cacheable = hasOnlyStandardEventVars(vars);
+    let cacheKey = '';
+    if (cacheable) {
+      const cPart = vars && Object.hasOwn(vars, 'country') && vars.country !== undefined && vars.country !== null
+        ? String(vars.country)
+        : ABSENT_VAR;
+      const yPart = vars && Object.hasOwn(vars, 'year') && vars.year !== undefined && vars.year !== null
+        ? String(vars.year)
+        : ABSENT_VAR;
+      cacheKey = `${currentLang}\0${id}\0${cPart}\0${yPart}`;
+      const cached = lruGet(cacheKey);
+      if (cached) return cached;
+    }
+
+    const skel = mergeEventObjects(
+      enBundle?.eventSkeletons?.[evMeta.templateKey],
+      activeBundle?.eventSkeletons?.[evMeta.templateKey],
+    );
+    if (skel) {
+      const packField = evMeta.packType === 'resource' ? 'resourcePacks' : 'culturePacks';
+      const mergedPack = mergeStringMap(
+        enBundle?.[packField]?.[evMeta.packId],
+        activeBundle?.[packField]?.[evMeta.packId],
+      );
+      const mergedVars = vars && typeof vars === 'object'
+        ? { ...mergedPack, ...vars }
+        : mergedPack;
+      const expanded = interpolateDeep({ id, ...skel }, mergedVars);
+      if (cacheable) {
+        deepFreeze(expanded);
+        lruSet(cacheKey, expanded);
+      }
+      return expanded;
+    }
+  }
+
+  return {
+    id: String(id || ''),
+    title: String(id || ''),
+    text: '',
+    media: {},
+    options: {},
+  };
 }
 
 /**

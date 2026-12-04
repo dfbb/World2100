@@ -32,6 +32,7 @@ import {
   applyAmbientLog,
 } from '../js/engine/event_runner.js';
 import { validateOptionBalance } from '../scripts/validate_events.mjs';
+import { initI18n, setLang, t, tEvent, biDiIsolate } from '../js/i18n/index.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VALID_ROLES = new Set(['finance', 'military', 'tech', 'diplomacy', 'interior', 'broker']);
@@ -439,5 +440,265 @@ describe('event_runner WeakMap pre-bucketed pool index', () => {
     }
     const meanMs = totalMs / runs;
     assert.ok(meanMs < 15, `Expected 100-year pickYearlyEvents mean < 15ms, got ${meanMs.toFixed(2)}ms`);
+  });
+});
+
+const REQUIRED_CULTURE_SLOTS = [
+  'metroHub', 'civicLandmark', 'flagshipIndustry', 'exportGood', 'foodRitual',
+  'festival', 'civicDrink', 'bureaucracyProp', 'mediaTrope', 'youthTrend',
+  'infraBottleneck', 'energySource', 'climateStress', 'heritageGuild', 'marketHub',
+  'transitMode', 'sportObsession', 'satireTitle', 'sciFiTwist', 'transitCorridor',
+];
+
+const REQUIRED_RESOURCE_SLOTS = [
+  'geoFeature', 'asset', 'chokePoint', 'localLobby', 'exportPartner',
+  'crisisTrigger', 'megaproject', 'folkSaying', 'globalNiche', 'era3Dream',
+];
+
+const BANNED_CITIES_EN = /\b(Paris|London|Tokyo|Beijing|Shanghai|Seoul|Moscow|New York|Washington|Delhi|Mumbai|Cairo|Riyadh|Nairobi|Lagos|Sydney|Melbourne|Rio|S[aã]o Paulo|Berlin|Munich|Rome|Milan|Madrid|Barcelona|Istanbul|Ankara|Tehran|Jakarta|Bangkok|Singapore|Manila|Warsaw|Prague|Vienna|Zurich|Geneva|Lisbon|Dublin|Athens|Belgrade|Zagreb|Sofia|Bucharest|Budapest|Kyiv|Kiev|Minsk|Stockholm|Oslo|Copenhagen|Helsinki|Amsterdam|Brussels|Ottawa|Toronto|Auckland|Buenos Aires|Lima|Bogot[aá]|Santiago|Mexico City|Havana|Caracas|Pretoria|Johannesburg|Cape Town|Addis Ababa|Algiers|Rabat|Casablanca|Tunis|Tripoli|Dhaka|Karachi|Islamabad|Kathmandu|Colombo|Hanoi|Saigon|Yangon|Phnom Penh|Vientiane|Kuala Lumpur|Doha|Dubai|Abu Dhabi|Baghdad|Damascus|Amman|Beirut|Muscat|Sanaa|Kabul|Baku|Tbilisi|Yerevan|Astana|Almaty|Tashkent|Accra|Dakar|Abidjan|Kinshasa|Luanda|Maputo|Harare|Lusaka|Kampala|Kigali|Dar es Salaam|Suva|Kingston|Nassau|Pyongyang|Ulaanbaatar|Hong Kong|Taipei|Shenzhen|Guangzhou|Osaka|Kyoto|Busan|Jerusalem|Tel Aviv|Los Angeles|Chicago|San Francisco|Silicon Valley|Hollywood|Wall Street|Broadway|Akihabara|Shibuya|Gangnam|Bollywood|Nollywood|Kremlin|Pentagon|Westminster|White House)\b/i;
+
+const BANNED_CITIES_ZH = [
+  '巴黎', '伦敦', '东京', '北京', '上海', '首尔', '莫斯科', '纽约', '华盛顿', '德里', '孟买',
+  '开罗', '利雅得', '内罗毕', '拉各斯', '悉尼', '墨尔本', '里约', '圣保罗', '柏林', '慕尼黑',
+  '罗马', '米兰', '马德里', '巴塞罗那', '伊斯坦布尔', '安卡拉', '德黑兰', '雅加达', '曼谷',
+  '新加坡', '马尼拉', '华沙', '布拉格', '维也纳', '苏黎世', '日内瓦', '里斯本', '都柏林',
+  '雅典', '贝尔格莱德', '萨格勒布', '索非亚', '布加勒斯特', '布达佩斯', '基辅', '明斯克',
+  '斯德哥尔摩', '奥斯陆', '哥本哈根', '赫尔辛基', '阿姆斯特丹', '布鲁塞尔', '渥太华', '多伦多',
+  '奥克兰', '布宜诺斯艾利斯', '利马', '波哥大', '圣地亚哥', '墨西哥城', '哈瓦那', '加拉加斯',
+  '比勒陀利亚', '约翰内斯堡', '开普敦', '亚的斯亚贝巴', '阿尔及尔', '拉巴特', '卡萨布兰卡',
+  '突尼斯市', '的黎波里', '达卡', '卡拉奇', '伊斯兰堡', '加德满都', '科伦坡', '河内', '西贡',
+  '仰光', '金边', '万象', '吉隆坡', '多哈', '迪拜', '阿布扎比', '巴格达', '大马士革', '安曼',
+  '贝鲁特', '马斯喀特', '萨那', '喀布尔', '巴库', '第比利斯', '埃里温', '阿斯塔纳', '阿拉木图',
+  '塔什干', '阿克拉', '达喀尔', '阿比让', '金沙萨', '罗安达', '马普托', '哈拉雷', '卢萨卡',
+  '坎帕拉', '基加利', '达累斯萨拉姆', '苏瓦', '金斯敦', '拿骚', '平壤', '乌兰巴托', '香港',
+  '台北', '深圳', '广州', '大阪', '京都', '釜山', '耶路撒冷', '特拉维夫', '洛杉矶', '芝加哥',
+  '旧金山', '硅谷', '好莱坞', '华尔街', '百老汇', '秋叶原', '涩谷', '宝莱坞', '诺莱坞',
+  '克里姆林', '五角大楼', '威斯敏斯特', '白宫', '故宫',
+];
+
+function collectStrings(node, pathPrefix = '', out = []) {
+  if (typeof node === 'string') {
+    out.push([pathPrefix, node]);
+  } else if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      collectStrings(v, pathPrefix ? `${pathPrefix}.${k}` : k, out);
+    }
+  }
+  return out;
+}
+
+function normalizePrefix40(str) {
+  return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 40);
+}
+
+describe('tEvent lazy runtime interpolation, LRU-256 cache, and zh-CN/en expansion packs', () => {
+  it('expands sample culture choice, log, resource, and fallback events cleanly in zh-CN and en', async () => {
+    await initI18n('en');
+    assert.equal(t('subtype.disaster_other'), 'Anomaly');
+
+    for (const lang of ['zh-CN', 'en']) {
+      await setLang(lang);
+      const choiceCopy = tEvent('gen_c_dis_flood_levee__sinic', { country: lang === 'zh-CN' ? '日本' : 'Japan', year: 2032 });
+      assert.equal(choiceCopy.id, 'gen_c_dis_flood_levee__sinic');
+      assert.ok(choiceCopy.title.trim().length > 0, `${lang} choice missing title`);
+      assert.ok(choiceCopy.text.trim().length > 0, `${lang} choice missing text`);
+      assert.ok(choiceCopy.media?.state?.trim().length > 0, `${lang} choice missing media.state`);
+      assert.ok(choiceCopy.media?.market?.trim().length > 0, `${lang} choice missing media.market`);
+      assert.ok(choiceCopy.media?.tabloid?.trim().length > 0, `${lang} choice missing media.tabloid`);
+      assert.ok(choiceCopy.options?.opt_a?.label?.trim().length > 0, `${lang} opt_a.label missing`);
+      assert.ok(choiceCopy.options?.opt_a?.outcome?.trim().length > 0, `${lang} opt_a.outcome missing`);
+      assert.ok(choiceCopy.options?.opt_b?.label?.trim().length > 0, `${lang} opt_b.label missing`);
+      assert.ok(choiceCopy.options?.opt_b?.outcome?.trim().length > 0, `${lang} opt_b.outcome missing`);
+      for (const [field, val] of collectStrings(choiceCopy)) {
+        assert.equal(/\{[^}]+\}/.test(val), false, `${lang} choice leftover token in ${field}: ${val}`);
+      }
+
+      const sampleLog = GENERATED_EVENTS.find((e) => e.packType === 'culture' && e.type === 'log' && e.packId === 'sinic');
+      const logCopy = tEvent(sampleLog.id, { country: 'Testland', year: 2038 });
+      assert.ok(logCopy.title.trim().length > 0 && logCopy.text.trim().length > 0);
+      assert.ok(logCopy.media?.state && logCopy.media?.market && logCopy.media?.tabloid);
+      for (const [field, val] of collectStrings(logCopy)) {
+        assert.equal(/\{[^}]+\}/.test(val), false, `${lang} log leftover token in ${field}: ${val}`);
+      }
+
+      const sampleRes = GENERATED_EVENTS.find((e) => e.packType === 'resource' && e.type === 'choice' && e.packId === 'landlocked');
+      const resCopy = tEvent(sampleRes.id, { country: 'Testland', year: 2045 });
+      assert.ok(resCopy.title.trim().length > 0 && resCopy.text.trim().length > 0);
+      assert.ok(resCopy.options?.opt_a?.label && resCopy.options?.opt_b?.outcome);
+
+      // All 6 fallbackOption skeletons must carry non-empty fallbackOutcome
+      const fbPairs = [
+        ['pol_parliament_filibuster', 'opt_a'],
+        ['pol_scandal_invoice', 'opt_b'],
+        ['pol_coup_rumor', 'opt_a'],
+        ['war_spy_cipher', 'opt_a'],
+        ['dip_spy_swap_bridge', 'opt_a'],
+        ['tech_bci_license', 'opt_b'],
+      ];
+      for (const [key, optKey] of fbPairs) {
+        const copy = tEvent(`gen_c_${key}__anglo`, { country: 'Testland', year: 2040 });
+        const fbOut = copy.options?.[optKey]?.fallbackOutcome || '';
+        assert.ok(fbOut.trim().length > 0, `${lang} missing fallbackOutcome on ${key}.${optKey}`);
+        assert.equal(/\{[^}]+\}/.test(fbOut), false, `${lang} leftover token in fallbackOutcome ${key}.${optKey}: ${fbOut}`);
+      }
+
+      // Boomerang originTitle lookup through t() resolves generated inertia options cleanly
+      const originKey = 'gen_c_dis_flood_levee__sinic.options.opt_a.originTitle';
+      const resolvedOrigin = t(originKey);
+      assert.notEqual(resolvedOrigin, originKey, `${lang} t() failed to resolve generated originTitle`);
+      assert.equal(/\{[^}]+\}/.test(resolvedOrigin), false, `${lang} leftover token in originTitle: ${resolvedOrigin}`);
+
+      // biDiIsolate compatibility inside interpolated vars
+      const isolatedYear = biDiIsolate(2042);
+      const isoCopy = tEvent('gen_c_dis_flood_levee__sinic', { country: 'Testland', year: isolatedYear });
+      assert.ok(isoCopy.text.length > 0);
+      assert.equal(/\{[^}]+\}/.test(isoCopy.text), false);
+    }
+  });
+
+  it('falls back cleanly to en when active locale lacks event_skeletons/packs', async () => {
+    await initI18n('en');
+    const enChoice = tEvent('gen_c_dis_flood_levee__sinic', { country: 'France', year: 2035 });
+    const enRes = tEvent('gen_r_res_econ_mining_royalty__oil', { country: 'France', year: 2041 });
+    assert.ok(enChoice.text.length > 0);
+    assert.ok(enRes.text.length > 0);
+
+    await setLang('fr');
+    const frChoice = tEvent('gen_c_dis_flood_levee__sinic', { country: 'France', year: 2035 });
+    const frRes = tEvent('gen_r_res_econ_mining_royalty__oil', { country: 'France', year: 2041 });
+    assert.deepEqual(frChoice, enChoice);
+    assert.deepEqual(frRes, enRes);
+    for (const [, val] of collectStrings(frChoice)) {
+      assert.equal(/\{[^}]+\}/.test(val), false, `fr fallback leftover token: ${val}`);
+    }
+  });
+
+  it('maintains bounded LRU-256 cache hits, eviction ordering, and extra-var isolation', async () => {
+    await setLang('en');
+    const vars = { country: 'Testland', year: 2040 };
+    const e0 = GENERATED_EVENTS[0].id;
+    const e1 = GENERATED_EVENTS[1].id;
+
+    const ref0 = tEvent(e0, vars);
+    assert.equal(tEvent(e0, vars), ref0, 'Repeated call should hit LRU cache');
+    assert.ok(Object.isFrozen(ref0), 'Cached tEvent object should be frozen against mutation');
+
+    const ref1 = tEvent(e1, vars);
+    // Fill 254 more entries (total 256: e0, e1, 2..255)
+    for (let i = 2; i < 256; i += 1) {
+      tEvent(GENERATED_EVENTS[i].id, vars);
+    }
+    // Touch e0 to promote it as most-recently-used; e1 is now least-recently-used
+    assert.equal(tEvent(e0, vars), ref0, 'e0 should still be in LRU-256');
+    // Insert 1 more event -> must evict e1, NOT e0
+    tEvent(GENERATED_EVENTS[256].id, vars);
+    assert.equal(tEvent(e0, vars), ref0, 'Promoted e0 must survive eviction');
+    const ref1After = tEvent(e1, vars);
+    assert.notEqual(ref1After, ref1, 'Evicted e1 should be recomputed');
+    assert.deepEqual(ref1After, ref1, 'Recomputed e1 must match original output');
+
+    // Different year / country / extra vars must never collide with cached entry
+    const diffCountry = tEvent(e0, { country: 'Otherland', year: 2040 });
+    assert.notEqual(diffCountry, ref0);
+    const extraVars = tEvent(e0, { country: 'Testland', year: 2040, customTag: 'extra' });
+    assert.notEqual(extraVars, ref0);
+    assert.equal(tEvent(e0, vars), ref0);
+  });
+
+  it('validates pack schemas and bans single-country city names in zh-CN & en packs', async () => {
+    for (const lang of ['zh-CN', 'en']) {
+      const [{ CULTURE_PACKS }, { RESOURCE_PACKS }, { EVENT_SKELETONS }] = await Promise.all([
+        import(`../js/i18n/locales/${lang}/culture_packs.js`),
+        import(`../js/i18n/locales/${lang}/resource_packs.js`),
+        import(`../js/i18n/locales/${lang}/event_skeletons.js`),
+      ]);
+      assert.deepEqual(Object.keys(CULTURE_PACKS).sort(), [...CULTURE_IDS].sort(), `${lang} CULTURE_PACKS key mismatch`);
+      assert.deepEqual(Object.keys(RESOURCE_PACKS).sort(), [...RESOURCE_TAGS].sort(), `${lang} RESOURCE_PACKS key mismatch`);
+      assert.equal(Object.keys(EVENT_SKELETONS).length, 255, `${lang} EVENT_SKELETONS count must be 255`);
+
+      for (const cid of CULTURE_IDS) {
+        const pack = CULTURE_PACKS[cid];
+        assert.deepEqual(Object.keys(pack).sort(), [...REQUIRED_CULTURE_SLOTS].sort(), `${lang} ${cid} slot mismatch`);
+        for (const [slot, val] of Object.entries(pack)) {
+          assert.ok(typeof val === 'string' && val.trim().length > 0, `${lang} ${cid}.${slot} empty`);
+          assert.equal(/\{[^}]+\}/.test(val), false, `${lang} ${cid}.${slot} must not contain placeholders`);
+          if (lang === 'en') {
+            const m = val.match(BANNED_CITIES_EN);
+            assert.equal(m, null, `en CULTURE_PACKS.${cid}.${slot} contains banned city "${m?.[0]}": ${val}`);
+          } else {
+            for (const city of BANNED_CITIES_ZH) {
+              assert.equal(val.includes(city), false, `zh-CN CULTURE_PACKS.${cid}.${slot} contains banned city "${city}": ${val}`);
+            }
+          }
+        }
+      }
+
+      for (const rid of RESOURCE_TAGS) {
+        const pack = RESOURCE_PACKS[rid];
+        assert.deepEqual(Object.keys(pack).sort(), [...REQUIRED_RESOURCE_SLOTS].sort(), `${lang} ${rid} slot mismatch`);
+        for (const [slot, val] of Object.entries(pack)) {
+          assert.ok(typeof val === 'string' && val.trim().length > 0, `${lang} ${rid}.${slot} empty`);
+          assert.equal(/\{[^}]+\}/.test(val), false, `${lang} ${rid}.${slot} must not contain placeholders`);
+          if (lang === 'en') {
+            const m = val.match(BANNED_CITIES_EN);
+            assert.equal(m, null, `en RESOURCE_PACKS.${rid}.${slot} contains banned city "${m?.[0]}": ${val}`);
+          } else {
+            for (const city of BANNED_CITIES_ZH) {
+              assert.equal(val.includes(city), false, `zh-CN RESOURCE_PACKS.${rid}.${slot} contains banned city "${city}": ${val}`);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('has 0 leftover placeholders and 100% unique 40-char text prefixes across all 5,476 events in zh-CN & en', async () => {
+    for (const lang of ['zh-CN', 'en']) {
+      await setLang(lang);
+      const renderedPrefixes = new Map();
+      const rawPrefixes = new Map();
+      const dupsRendered = [];
+      const dupsRaw = [];
+      const tokenErrors = [];
+
+      for (const ev of ALL_EVENTS) {
+        const copy = tEvent(ev.id, { country: 'Testland', year: 2040 });
+        assert.ok(copy.title && copy.title.trim().length > 0, `${lang} empty title: ${ev.id}`);
+        assert.ok(copy.text && copy.text.trim().length > 0, `${lang} empty text: ${ev.id}`);
+        assert.ok(copy.media?.state && copy.media?.market && copy.media?.tabloid, `${lang} incomplete media: ${ev.id}`);
+
+        if (ev.type === 'choice' && ev.templateKey) {
+          for (const optKey of ['opt_a', 'opt_b']) {
+            assert.ok(copy.options?.[optKey]?.label?.trim().length > 0, `${lang} missing ${optKey}.label on ${ev.id}`);
+            assert.ok(copy.options?.[optKey]?.outcome?.trim().length > 0, `${lang} missing ${optKey}.outcome on ${ev.id}`);
+          }
+        }
+
+        for (const [field, val] of collectStrings(copy)) {
+          if (/\{[^}]+\}/.test(val)) {
+            tokenErrors.push(`${ev.id}.${field}: ${val}`);
+          }
+        }
+
+        const pRen = normalizePrefix40(copy.text);
+        if (renderedPrefixes.has(pRen)) {
+          dupsRendered.push(`${ev.id} == ${renderedPrefixes.get(pRen)} ("${pRen}")`);
+        } else {
+          renderedPrefixes.set(pRen, ev.id);
+        }
+
+        const rawCopy = tEvent(ev.id);
+        const pRaw = normalizePrefix40(rawCopy.text);
+        if (rawPrefixes.has(pRaw)) {
+          dupsRaw.push(`${ev.id} == ${rawPrefixes.get(pRaw)} ("${pRaw}")`);
+        } else {
+          rawPrefixes.set(pRaw, ev.id);
+        }
+      }
+
+      assert.deepEqual(tokenErrors.slice(0, 10), [], `${lang} leftover tokens (${tokenErrors.length}): ${tokenErrors.slice(0, 5).join(' | ')}`);
+      assert.equal(renderedPrefixes.size, 5476, `${lang} rendered 40-char collisions (${dupsRendered.length}): ${dupsRendered.slice(0, 8).join(' | ')}`);
+      assert.equal(rawPrefixes.size, 5476, `${lang} raw 40-char collisions (${dupsRaw.length}): ${dupsRaw.slice(0, 8).join(' | ')}`);
+    }
   });
 });
