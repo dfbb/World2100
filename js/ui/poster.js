@@ -28,6 +28,8 @@ const PALETTE = Object.freeze({
   gold: '#E8B04B',
   red: '#B3352C',
   mid: '#C9BFA8',
+  charcoal: '#26282e',
+  frameDark: '#1a2130',
 });
 
 const FONT_SANS_STACK = [
@@ -394,17 +396,21 @@ function loadSafeImage(url, timeoutMs = 2000) {
   return new Promise((resolve) => {
     const img = new Image();
     let settled = false;
+    let timer = null;
     const finish = (val) => {
       if (!settled) {
         settled = true;
+        if (timer !== null && typeof clearTimeout === 'function') {
+          clearTimeout(timer);
+        }
         resolve(val);
       }
     };
     img.onload = () => finish(isDrawableImage(img) ? img : null);
     img.onerror = () => finish(null);
     img.src = url;
-    if (typeof setTimeout === 'function') {
-      setTimeout(() => finish(null), timeoutMs);
+    if (!settled && typeof setTimeout === 'function') {
+      timer = setTimeout(() => finish(null), timeoutMs);
     }
   });
 }
@@ -450,11 +456,50 @@ function formatPop(pop) {
 
 function safeDrawImage(ctx, img, ...args) {
   if (!isDrawableImage(img) || typeof ctx.drawImage !== 'function') return false;
+  let opts = null;
+  const drawArgs = args.slice();
+  if (drawArgs.length === 5 && drawArgs[4] && typeof drawArgs[4] === 'object') {
+    opts = drawArgs.pop();
+  }
+  const usePixelArt = Boolean(opts?.pixelArt);
   try {
-    ctx.drawImage(img, ...args);
+    if (usePixelArt) {
+      ctx.imageSmoothingEnabled = false;
+    }
+    if (opts?.fit === 'cover' && drawArgs.length === 4) {
+      const [dx, dy, dw, dh] = drawArgs;
+      const srcW = Number(img.naturalWidth || img.width || 0);
+      const srcH = Number(img.naturalHeight || img.height || 0);
+      if (srcW > 0 && srcH > 0 && dw > 0 && dh > 0) {
+        const hBias = Math.max(0, Math.min(1, Number(opts.horizontalBias ?? 0.5)));
+        const vBias = Math.max(0, Math.min(1, Number(opts.verticalBias ?? 0.5)));
+        const srcRatio = srcW / srcH;
+        const dstRatio = dw / dh;
+        let sx = 0;
+        let sy = 0;
+        let sw = srcW;
+        let sh = srcH;
+        if (Math.abs(srcRatio - dstRatio) > 1e-4) {
+          if (srcRatio > dstRatio) {
+            sw = srcH * dstRatio;
+            sx = (srcW - sw) * hBias;
+          } else {
+            sh = srcW / dstRatio;
+            sy = (srcH - sh) * vBias;
+          }
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+        return true;
+      }
+    }
+    ctx.drawImage(img, ...drawArgs);
     return true;
   } catch {
     return false;
+  } finally {
+    if (usePixelArt) {
+      ctx.imageSmoothingEnabled = true;
+    }
   }
 }
 
@@ -565,25 +610,31 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   fitFontToWidth(x, subText, { maxSize: 18, minSize: 13, maxWidth: innerW, weight: '400', family: FONT_SANS_STACK });
   x.fillText(subText, W / 2, 146, innerW);
 
-  // Flanking M2 Event Vignette & Official Portrait (mirrored horizontally under RTL)
-  const vx = isRtl ? W - 104 - 248 : 104;
+  // Flanking v6 16:9 Event Pixel Banner & 3:4 Charcoal Official Portrait (mirrored under RTL)
+  const vw = 288;
+  const vh = 162; // exact 16:9
+  const vx = isRtl ? W - 104 - vw : 104;
   if (isDrawableImage(eventImg)) {
-    const vy = 182;
-    const vw = 248;
-    const vh = 155;
+    const vy = 179;
     x.save();
-    roundRect(x, vx, vy, vw, vh, 12);
+    x.beginPath();
+    x.rect(vx, vy, vw, vh);
     x.clip();
-    safeDrawImage(x, eventImg, vx, vy, vw, vh);
+    x.fillStyle = PALETTE.charcoal;
+    x.fillRect(vx, vy, vw, vh);
+    safeDrawImage(x, eventImg, vx, vy, vw, vh, {
+      fit: 'cover',
+      verticalBias: 0.5,
+      pixelArt: true,
+    });
     x.restore();
-    x.strokeStyle = PALETTE.ink;
-    x.lineWidth = 3;
-    roundRect(x, vx, vy, vw, vh, 12);
-    x.stroke();
+    x.imageSmoothingEnabled = true;
+    x.strokeStyle = PALETTE.frameDark;
+    x.lineWidth = 4;
+    x.strokeRect(vx, vy, vw, vh);
     x.strokeStyle = PALETTE.gold;
-    x.lineWidth = 1.5;
-    roundRect(x, vx + 4, vy + 4, vw - 8, vh - 8, 9);
-    x.stroke();
+    x.lineWidth = 2;
+    x.strokeRect(vx + 3, vy + 3, vw - 6, vh - 6);
   }
 
   // Circular Flag Crest (center)
@@ -612,29 +663,36 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   x.lineWidth = 5;
   x.stroke();
 
-  // Flanking M2 Cabinet Official Portrait Medallion + Sliced Mood Sprite
+  // Flanking v6 3:4 Charcoal Official Portrait Frame + Sliced Mood Sprite
   if (isDrawableImage(portraitImg)) {
-    const px = isRtl ? 228 : 852;
-    const py = 260;
-    const pr = 74;
+    const pw = 132;
+    const ph = 176; // exact 3:4
+    const px = isRtl ? 182 : W - 182 - pw;
+    const py = 172;
     x.save();
     x.beginPath();
-    x.arc(px, py, pr, 0, Math.PI * 2);
+    x.rect(px, py, pw, ph);
     x.clip();
-    x.fillStyle = '#efe2c4';
-    x.fillRect(px - pr, py - pr, pr * 2, pr * 2);
-    safeDrawImage(x, portraitImg, px - pr, py - pr, pr * 2, pr * 2);
+    x.fillStyle = PALETTE.charcoal;
+    x.fillRect(px, py, pw, ph);
+    safeDrawImage(x, portraitImg, px, py, pw, ph, {
+      fit: 'cover',
+      verticalBias: 0.15,
+      pixelArt: true,
+    });
     x.restore();
-    x.beginPath();
-    x.arc(px, py, pr, 0, Math.PI * 2);
-    x.strokeStyle = PALETTE.ink;
+    x.imageSmoothingEnabled = true;
+    x.strokeStyle = PALETTE.frameDark;
     x.lineWidth = 4;
-    x.stroke();
+    x.strokeRect(px, py, pw, ph);
+    x.strokeStyle = PALETTE.gold;
+    x.lineWidth = 2;
+    x.strokeRect(px + 3, py + 3, pw - 6, ph - 6);
 
     if (isDrawableImage(moodsImg) && moodFrame) {
-      const br = 22;
-      const bx = isRtl ? px - pr + 20 : px + pr - 20;
-      const by = py + pr - 20;
+      const br = 20;
+      const bx = isRtl ? px + 14 : px + pw - 14;
+      const by = py + ph - 14;
       x.save();
       x.beginPath();
       x.arc(bx, by, br, 0, Math.PI * 2);

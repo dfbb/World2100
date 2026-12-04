@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { createCountryState } from '../js/engine/sim.js';
+import { MOOD_KEYS } from '../js/engine/mood.js';
 import { SUPPORTED_LANGS, countryName, biDiNum, biDiIsolate, initI18n, setLang } from '../js/i18n/index.js';
+import { initAtlasManifests } from '../js/ui/atlas.js';
 import { buildPosterCanvas } from '../js/ui/poster.js';
 import { UI_COPY as UI_ZH } from '../js/i18n/locales/zh-CN/ui.js';
 import { UI_COPY as UI_EN } from '../js/i18n/locales/en/ui.js';
@@ -375,6 +377,231 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
         assert.ok(syncFx.draws.every((d) => d.width <= 940 || d.maxW <= 940), `Overflow in ${code}`);
       }
     } finally {
+      await setLang('zh-CN');
+    }
+  });
+
+  it('draws v6 16:9 event banner & 3:4 charcoal portrait with top-biased cover crop, imageSmoothingEnabled restore, and RTL mirror', async () => {
+    const createTrackingCanvasFactory = () => {
+      const imageDraws = [];
+      const fillRects = [];
+      const strokeRects = [];
+      const textDraws = [];
+      const contexts = [];
+      const createCtx = () => {
+        const ctx = {
+          direction: 'ltr',
+          fillStyle: '#000',
+          strokeStyle: '#000',
+          lineWidth: 1,
+          font: '16px sans-serif',
+          textAlign: 'left',
+          textBaseline: 'alphabetic',
+          globalAlpha: 1,
+          imageSmoothingEnabled: true,
+          save: () => {},
+          restore: () => {},
+          translate: () => {},
+          rotate: () => {},
+          beginPath: () => {},
+          closePath: () => {},
+          moveTo: () => {},
+          lineTo: () => {},
+          arc: () => {},
+          arcTo: () => {},
+          fill: () => {},
+          stroke: () => {},
+          clip: () => {},
+          rect: () => {},
+          fillRect: (x, y, w, h) => {
+            fillRects.push({ x, y, w, h, fillStyle: ctx.fillStyle });
+          },
+          strokeRect: (x, y, w, h) => {
+            strokeRects.push({ x, y, w, h, strokeStyle: ctx.strokeStyle, lineWidth: ctx.lineWidth });
+          },
+          drawImage: (img, ...args) => {
+            const entry = {
+              src: img.src,
+              smoothing: ctx.imageSmoothingEnabled,
+              args,
+            };
+            if (args.length === 8) {
+              const [sx, sy, sw, sh, dx, dy, dw, dh] = args;
+              Object.assign(entry, { sx, sy, sw, sh, dx, dy, dw, dh });
+            } else if (args.length === 4) {
+              const [dx, dy, dw, dh] = args;
+              Object.assign(entry, { dx, dy, dw, dh });
+            }
+            imageDraws.push(entry);
+          },
+          measureText: (txt) => {
+            const m = String(ctx.font || '').match(/(\d+(?:\.\d+)?)px/);
+            const px = m ? Number(m[1]) : 16;
+            return { width: String(txt || '').length * px * 0.62 };
+          },
+          fillText: (text, x, y, maxW) => {
+            const m = String(ctx.font || '').match(/(\d+(?:\.\d+)?)px/);
+            const px = m ? Number(m[1]) : 16;
+            textDraws.push({
+              text: String(text),
+              x,
+              y,
+              maxW,
+              smoothing: ctx.imageSmoothingEnabled,
+              width: String(text || '').length * px * 0.62,
+            });
+          },
+        };
+        contexts.push(ctx);
+        return ctx;
+      };
+      return {
+        imageDraws,
+        fillRects,
+        strokeRects,
+        textDraws,
+        contexts,
+        canvasFactory: (w, h) => ({
+          width: w,
+          height: h,
+          getContext: (kind) => (kind === '2d' ? createCtx() : null),
+        }),
+      };
+    };
+
+    const origImage = globalThis.Image;
+    let dims = { event: [1024, 576], portrait: [480, 640] };
+    class MockImage {
+      constructor() {
+        this.complete = false;
+        this.naturalWidth = 0;
+        this.naturalHeight = 0;
+        this._src = '';
+      }
+      set src(val) {
+        this._src = String(val);
+        if (this._src.includes('assets/events/')) {
+          [this.naturalWidth, this.naturalHeight] = dims.event;
+        } else if (this._src.includes('assets/officials/')) {
+          [this.naturalWidth, this.naturalHeight] = dims.portrait;
+        } else if (this._src.includes('assets/atlases/')) {
+          this.naturalWidth = 1024;
+          this.naturalHeight = 1024;
+        } else {
+          this.naturalWidth = 300;
+          this.naturalHeight = 200;
+        }
+        this.complete = true;
+        if (typeof this.onload === 'function') this.onload();
+      }
+      get src() {
+        return this._src;
+      }
+    }
+
+    const st = createCountryState('DEU', makeRng(29));
+    st.year = 2088;
+    const world = {
+      year: 2088,
+      getWorldCtx: () => ({ year: 2088, powerRank: 5, prosperityRank: 4 }),
+    };
+
+    try {
+      globalThis.Image = MockImage;
+      const moodFrames = Object.fromEntries(
+        MOOD_KEYS.map((key, idx) => [
+          key,
+          { x: (idx % 4) * 256, y: Math.floor(idx / 4) * 256, w: 256, h: 256 },
+        ]),
+      );
+      await initAtlasManifests({
+        sliceUiAtlas: false,
+        manifests: {
+          icons_moods: {
+            image: 'assets/atlases/icons_moods.png',
+            width: 1024,
+            height: 1024,
+            frames: moodFrames,
+          },
+        },
+      });
+
+      const runForLang = async (lang) => {
+        await setLang(lang);
+        const fx = createTrackingCanvasFactory();
+        await buildPosterCanvas(st, world, [], { canvasFactory: fx.canvasFactory });
+        return fx;
+      };
+
+      const ltrFx = await runForLang('en');
+      const rtlFx = await runForLang('ar');
+
+      for (const [label, fx] of [['en', ltrFx], ['ar', rtlFx]]) {
+        const evDraw = fx.imageDraws.find((d) => d.src.includes('assets/events/'));
+        const porDraw = fx.imageDraws.find((d) => d.src.includes('assets/officials/'));
+        assert.ok(evDraw, `${label}: expected event banner drawImage`);
+        assert.ok(porDraw, `${label}: expected official portrait drawImage`);
+        assert.equal(evDraw.smoothing, false, `${label}: event banner must draw with imageSmoothingEnabled=false`);
+        assert.equal(porDraw.smoothing, false, `${label}: portrait must draw with imageSmoothingEnabled=false`);
+        assert.ok(Math.abs(evDraw.dw / evDraw.dh - 16 / 9) < 1e-6, `${label}: event box must be exact 16:9`);
+        assert.ok(Math.abs(porDraw.dw / porDraw.dh - 3 / 4) < 1e-6, `${label}: portrait box must be exact 3:4`);
+        assert.equal(fx.contexts[0].imageSmoothingEnabled, true, `${label}: must restore imageSmoothingEnabled=true`);
+        assert.ok(fx.textDraws.every((tDraw) => tDraw.smoothing === true), `${label}: all typography must draw smoothed`);
+        assert.ok(fx.textDraws.every((tDraw) => tDraw.width <= 940 || tDraw.maxW <= 940), `${label}: text overflow`);
+
+        // Charcoal #26282e backing + double navy/brass pixel frame for portrait
+        assert.ok(
+          fx.fillRects.some((r) => r.fillStyle === '#26282e' && r.x === porDraw.dx && r.y === porDraw.dy && r.w === porDraw.dw && r.h === porDraw.dh),
+          `${label}: portrait must have #26282e charcoal backing`,
+        );
+        assert.ok(
+          fx.strokeRects.some((r) => r.x === porDraw.dx && r.y === porDraw.dy && r.w === porDraw.dw && r.h === porDraw.dh && r.strokeStyle === '#1a2130'),
+          `${label}: portrait missing outer dark pixel frame`,
+        );
+        assert.ok(
+          fx.strokeRects.some((r) => r.x === porDraw.dx + 3 && r.y === porDraw.dy + 3 && r.w === porDraw.dw - 6 && r.h === porDraw.dh - 6 && r.strokeStyle === '#E8B04B'),
+          `${label}: portrait missing inner brass pixel frame`,
+        );
+
+        // Inside inner frame [56..1024, 152..368] and non-overlapping with center flag crest [453.5..626.5]
+        for (const box of [evDraw, porDraw]) {
+          assert.ok(box.dx >= 58 && box.dx + box.dw <= 1022, `${label}: flanking box outside inner horizontal border`);
+          assert.ok(box.dy >= 156 && box.dy + box.dh <= 362, `${label}: flanking box overlaps subtitle or country title`);
+          assert.ok(box.dx + box.dw < 452 || box.dx > 628, `${label}: flanking box overlaps center flag crest`);
+        }
+      }
+
+      // Exact RTL horizontal mirroring around W / 2 = 540
+      const ltrEv = ltrFx.imageDraws.find((d) => d.src.includes('assets/events/'));
+      const rtlEv = rtlFx.imageDraws.find((d) => d.src.includes('assets/events/'));
+      const ltrPor = ltrFx.imageDraws.find((d) => d.src.includes('assets/officials/'));
+      const rtlPor = rtlFx.imageDraws.find((d) => d.src.includes('assets/officials/'));
+      assert.equal(ltrEv.dx + ltrEv.dw + rtlEv.dx, 1080);
+      assert.equal(ltrPor.dx + ltrPor.dw + rtlPor.dx, 1080);
+      assert.ok(rtlPor.dx < 452 && rtlEv.dx > 628, 'RTL must mirror portrait to left and event banner to right');
+
+      const ltrBadge = ltrFx.imageDraws.find((d) => d.src.includes('icons_moods.png'));
+      const rtlBadge = rtlFx.imageDraws.find((d) => d.src.includes('icons_moods.png'));
+      assert.ok(ltrBadge && rtlBadge, 'Expected mood badge sprite draw in both LTR and RTL posters');
+      assert.equal(ltrBadge.dx + ltrBadge.dw + rtlBadge.dx, 1080);
+      assert.ok(ltrBadge.dy >= ltrPor.dy + ltrPor.dh * 0.7 && ltrBadge.dy + ltrBadge.dh <= 362);
+
+      // Cover-crop math: taller 480x800 portrait top-biased by 0.15 (sy=24), legacy 1024x640 event center-cropped (sy=32),
+      // and legacy square 512x512 portrait center-cropped horizontally to 3:4 (sx=64, sw=384)
+      dims = { event: [1024, 640], portrait: [480, 800] };
+      const cropFx = await runForLang('en');
+      const cropEv = cropFx.imageDraws.find((d) => d.src.includes('assets/events/'));
+      const cropPor = cropFx.imageDraws.find((d) => d.src.includes('assets/officials/'));
+      assert.deepEqual([cropPor.sx, cropPor.sy, cropPor.sw, cropPor.sh], [0, 24, 480, 640]);
+      assert.deepEqual([cropEv.sx, cropEv.sy, cropEv.sw, cropEv.sh], [0, 32, 1024, 576]);
+
+      dims = { event: [1024, 576], portrait: [512, 512] };
+      const sqFx = await runForLang('en');
+      const sqPor = sqFx.imageDraws.find((d) => d.src.includes('assets/officials/'));
+      assert.deepEqual([sqPor.sx, sqPor.sy, sqPor.sw, sqPor.sh], [64, 0, 384, 512]);
+    } finally {
+      globalThis.Image = origImage;
+      await initAtlasManifests({ reset: true });
       await setLang('zh-CN');
     }
   });

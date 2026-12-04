@@ -65,7 +65,7 @@ function normalizeMoodObj(role, moodObj) {
 }
 
 /**
- * Render an official's 512x512 scaled portrait card with a bottom-end JS-sliced mood badge.
+ * Render an official's 3:4 (480x640) portrait card with a bottom-end JS-sliced mood badge.
  * @param {string} role
  * @param {string|object} [culture]
  * @param {{ mood: string, reasonKey?: string }|string} [moodObj]
@@ -89,7 +89,7 @@ export function renderOfficialWithMood(role, culture = 'western', moodObj = null
   return (
     `<div class="official-card" data-role="${escapeHtml(safeRole)}" data-mood="${escapeHtml(resolvedMood.mood)}">`
     + '<div class="official-portrait-wrap">'
-    + `<img class="official-portrait-img" src="${escapeHtml(portraitUrl)}" width="512" height="512" alt="${escapeHtml(roleLabel)}" />`
+    + `<img class="official-portrait-img" src="${escapeHtml(portraitUrl)}" width="480" height="640" alt="${escapeHtml(roleLabel)}" />`
     + badgeHtml
     + '</div>'
     + '<div class="official-meta">'

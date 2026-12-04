@@ -179,9 +179,11 @@
 
 .newspaper-art-slot {
   inline-size: 100%;
-  aspect-ratio: 16 / 10;
-  border: 2px solid #3c2e1f;
-  background: #e5d8b8;
+  aspect-ratio: 16 / 9;
+  padding: 2px;
+  border: 2px solid #1a2130;
+  box-shadow: inset 0 0 0 2px #d8a648;
+  background: #26282e;
   overflow: hidden;
   border-radius: 2px;
 }
@@ -190,6 +192,7 @@
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  image-rendering: pixelated;
   display: block;
 }
 
@@ -220,11 +223,14 @@
 
 .newspaper-official-portrait {
   position: relative;
-  inline-size: 86px;
-  block-size: 86px;
-  border: 2px solid #4d3d29;
-  border-radius: 6px;
-  background: #e7dbc1;
+  inline-size: 78px;
+  aspect-ratio: 3 / 4;
+  block-size: auto;
+  padding: 2px;
+  border: 2px solid #1a2130;
+  box-shadow: inset 0 0 0 2px #d8a648, 0 2px 0 rgba(14, 18, 28, 0.36);
+  border-radius: 3px;
+  background: #26282e;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -233,6 +239,9 @@
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  object-position: 50% 15%;
+  image-rendering: pixelated;
+  filter: none;
   display: block;
 }
 
@@ -240,6 +249,7 @@
   position: absolute;
   inset-inline-end: 4px;
   inset-block-end: 4px;
+  z-index: 2;
 }
 
 .newspaper-official-role {

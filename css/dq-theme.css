@@ -174,26 +174,44 @@
   image-rendering: pixelated;
 }
 
-/* M2 Q-style Portrait & Newspaper Seal Accents */
+/* v6 3:4 Charcoal Pixel Portrait Frames & Newspaper Seal Accents */
 .official-portrait-wrap,
 .newspaper-official-portrait {
-  background: radial-gradient(circle at 50% 40%, rgba(255, 250, 236, 0.92), rgba(223, 206, 170, 0.65));
+  aspect-ratio: 3 / 4;
+  block-size: auto;
+  padding: 2px;
+  background: #26282e;
+  border: 2px solid #1a2130;
+  box-shadow: inset 0 0 0 2px #d8a648, 0 2px 0 rgba(14, 18, 28, 0.42);
+  border-radius: 3px;
+  overflow: hidden;
 }
 
 .official-portrait-wrap img,
 .newspaper-official-portrait img {
-  object-fit: contain;
-  object-position: center;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 50% 15%;
+  image-rendering: pixelated;
+  filter: none;
+  display: block;
 }
 
 .official-card .official-portrait-wrap {
-  inline-size: 66px;
-  block-size: 66px;
+  inline-size: 63px;
+  aspect-ratio: 3 / 4;
+  block-size: auto;
 }
 
 .game-col--right .official-card .official-portrait-wrap {
-  inline-size: 62px;
-  block-size: 62px;
+  inline-size: 60px;
+  aspect-ratio: 3 / 4;
+  block-size: auto;
+}
+
+.game-col--right .official-card .official-mood-badge {
+  padding: 1px;
 }
 
 .newspaper-seal-accent {

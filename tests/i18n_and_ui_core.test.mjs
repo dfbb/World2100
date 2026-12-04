@@ -388,11 +388,27 @@ describe('Pure RTL logical CSS static audit', () => {
     assert.ok(mainCss.includes('era-1') && mainCss.includes('era-2') && mainCss.includes('era-3') && mainCss.includes('era-nuclear'));
     assert.ok(mainCss.includes('Noto Sans Arabic') && mainCss.includes('Noto Sans Devanagari'));
 
+    const dqCss = fs.readFileSync(path.join(ROOT_DIR, 'css/dq-theme.css'), 'utf8');
     const newsCss = fs.readFileSync(path.join(ROOT_DIR, 'css/newspaper.css'), 'utf8');
     assert.ok(newsCss.includes('@keyframes newspaperSpinIn'));
     assert.ok(newsCss.includes('prefers-reduced-motion'));
     assert.ok(newsCss.includes('.reduced-motion'));
     assert.ok(newsCss.includes('inset-inline-end'));
+
+    // v6 3:4 charcoal pixel portrait frames & 16:9 pixel event art slots
+    for (const [label, cssText] of [['main.css', mainCss], ['dq-theme.css', dqCss], ['newspaper.css', newsCss]]) {
+      assert.match(cssText, /aspect-ratio:\s*3\s*\/\s*4\b/, `${label} missing 3:4 portrait aspect-ratio`);
+      assert.match(cssText, /background:\s*#26282e\b/i, `${label} missing #26282e charcoal backdrop`);
+      assert.match(cssText, /object-fit:\s*cover\b/, `${label} missing object-fit: cover`);
+      assert.match(cssText, /object-position:\s*50%\s+15%/, `${label} missing top-biased 50% 15% portrait crop`);
+      assert.match(cssText, /image-rendering:\s*pixelated\b/, `${label} missing image-rendering: pixelated`);
+      assert.match(cssText, /box-shadow:\s*inset\s+0\s+0\s+0\s+2px\b/, `${label} missing double-pixel inset brass border`);
+      assert.equal(/drop-shadow\s*\(/i.test(cssText), false, `${label} must not retain legacy portrait drop-shadow`);
+    }
+    assert.equal(/object-fit:\s*contain\b/.test(dqCss), false, 'dq-theme.css must not override portraits to object-fit: contain');
+    assert.match(mainCss, /\.scene-banner-art\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*9\b/s);
+    assert.match(newsCss, /\.newspaper-art-slot\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*9\b/s);
+    assert.equal(/aspect-ratio:\s*16\s*\/\s*10\b/.test(newsCss), false, 'newspaper.css must upgrade 16:10 art slot to 16:9');
   });
 });
 
@@ -413,11 +429,16 @@ describe('atlas.js M1 placeholder / M2 upgrade contract and era_themes.js', () =
       const subtype = rest.join('_');
       const url = atlas.getEventArtUrl(category, subtype);
       assert.ok(typeof url === 'string' && url.startsWith('data:image/svg+xml'), `Expected inline SVG in M1 for ${key}`);
+      const decoded = decodeURIComponent(url.slice(url.indexOf(',') + 1));
+      assert.ok(decoded.includes('viewBox="0 0 640 360"'), `Expected 16:9 640x360 SVG viewBox for ${key}`);
     }
 
     for (const role of ['finance', 'military', 'tech', 'diplomacy', 'interior', 'broker']) {
       const pUrl = atlas.getOfficialPortraitUrl(role, 'east_asia');
       assert.ok(typeof pUrl === 'string' && pUrl.startsWith('data:image/svg+xml'));
+      const decoded = decodeURIComponent(pUrl.slice(pUrl.indexOf(',') + 1));
+      assert.ok(decoded.includes('viewBox="0 0 240 320"'), `Expected 3:4 240x320 SVG viewBox for ${role}`);
+      assert.ok(decoded.includes('fill="#26282e"'), `Expected #26282e charcoal backdrop for ${role}`);
     }
     assert.ok(atlas.getWorldMapUrl().startsWith('data:image/svg+xml'));
 
@@ -441,6 +462,10 @@ describe('atlas.js M1 placeholder / M2 upgrade contract and era_themes.js', () =
     atlas.setAvailableEventArt([...LEGACY_EVENT_ILLUSTRATION_KEYS, 'economy_chips']);
     assert.equal(atlas.getEventArtUrl('economy', 'chips'), 'assets/events/economy_chips.png');
     assert.equal(atlas.getEventArtUrl('tech', 'quantum'), 'assets/events/tech_other.png');
+    // String iterables must be rejected and safely fall back to the 28 legacy baseline keys
+    atlas.setAvailableEventArt('economy_chips');
+    assert.equal(atlas.getEventArtUrl('tech', 'ai_robot'), 'assets/events/tech_ai_robot.png');
+    assert.equal(atlas.getEventArtUrl('economy', 'chips'), 'assets/events/economy_other.png');
     assert.equal(atlas.getOfficialPortraitUrl('tech', 'east_asia'), 'assets/officials/tech_east_asia.png');
     assert.equal(atlas.getWorldMapUrl(), 'assets/map/world_blur_dq.png');
     const m2Sprite = atlas.renderSpriteHtml('icons_moods', 'ecstatic', 32);
@@ -540,7 +565,14 @@ describe('newspaper.js vintage EXTRA! modal', () => {
     assert.ok(headless.html.includes('assets/flags/cn.svg'));
     assert.ok(headless.html.includes('official-mood-badge'));
     assert.ok(headless.html.includes('newspaper-media-strip'));
+    assert.ok(headless.html.includes('width="1024" height="576"'), 'Expected 16:9 event img attributes in newspaper modal');
+    assert.ok(headless.html.includes('width="480" height="640"'), 'Expected 3:4 portrait img attributes in newspaper modal');
     assert.ok(headless.html.includes('S$'));
+
+    const moodView = await import('../js/ui/mood_view.js');
+    const cardHtml = moodView.renderOfficialWithMood('tech', st.culture, officialMoods.tech);
+    assert.ok(cardHtml.includes('width="480" height="640"'), 'Expected 3:4 portrait img attributes in mood_view');
+    assert.equal(cardHtml.includes('width="512" height="512"'), false, 'Legacy 512x512 square attributes must be removed');
 
     // 1b. Era 1 event with failed cond triggers contextual fallback badge + treasury $ badge
     const histEv = EVENTS_BY_ID.hist_2000_dotcom_bust;

@@ -159,7 +159,7 @@ let availableEventArt = new Set(DEFAULT_AVAILABLE_EVENT_KEYS);
  * @param {Iterable<string>|null|undefined} keys
  */
 export function setAvailableEventArt(keys) {
-  if (keys == null || typeof keys[Symbol.iterator] !== 'function') {
+  if (keys == null || typeof keys === 'string' || typeof keys[Symbol.iterator] !== 'function') {
     availableEventArt = new Set(DEFAULT_AVAILABLE_EVENT_KEYS);
     return;
   }
@@ -521,20 +521,20 @@ export function getEventArtUrl(category, subtype) {
   const vis = CATEGORY_VISUALS[safeCat];
   const subLabel = escapeXml(String(subtype || 'other').replace(/_/g, ' ').toUpperCase());
   const svg = [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">',
-    `<rect width="640" height="400" fill="${vis.bg}"/>`,
-    `<rect x="14" y="14" width="612" height="372" fill="none" stroke="${vis.fg}" stroke-width="4" stroke-dasharray="10 4"/>`,
-    `<circle cx="320" cy="175" r="92" fill="none" stroke="${vis.fg}" stroke-width="3" opacity="0.32"/>`,
-    `<circle cx="320" cy="175" r="68" fill="${vis.fg}" opacity="0.12"/>`,
-    `<text x="320" y="196" text-anchor="middle" font-size="76">${vis.badge}</text>`,
-    `<text x="320" y="316" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="${vis.fg}">${vis.label} · ${subLabel}</text>`,
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">',
+    `<rect width="640" height="360" fill="${vis.bg}"/>`,
+    `<rect x="14" y="14" width="612" height="332" fill="none" stroke="${vis.fg}" stroke-width="4" stroke-dasharray="10 4"/>`,
+    `<circle cx="320" cy="156" r="84" fill="none" stroke="${vis.fg}" stroke-width="3" opacity="0.32"/>`,
+    `<circle cx="320" cy="156" r="62" fill="${vis.fg}" opacity="0.12"/>`,
+    `<text x="320" y="178" text-anchor="middle" font-size="72">${vis.badge}</text>`,
+    `<text x="320" y="294" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="${vis.fg}">${vis.label} · ${subLabel}</text>`,
     '</svg>',
   ].join('');
   return encodeSvgDataUri(svg);
 }
 
 /**
- * Get Q-style official bust portrait URL (M1 inline SVG or M2 PNG path).
+ * Get 3:4 vertical official portrait URL (M1 charcoal inline SVG or M2/v6 PNG path).
  * @param {string} role
  * @param {string} [variant='western']
  * @returns {string}
@@ -550,16 +550,17 @@ export function getOfficialPortraitUrl(role, variant = 'western') {
   const style = ROLE_STYLES[safeRole];
   const skin = VARIANT_SKIN[safeVariant];
   const svg = [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">',
-    '<rect width="256" height="256" rx="20" fill="#e9dec3"/>',
-    `<path d="M44 256 C44 188 212 188 212 256 Z" fill="${style.coat}" stroke="#1c1917" stroke-width="5"/>`,
-    `<circle cx="128" cy="112" r="56" fill="${skin}" stroke="#1c1917" stroke-width="5"/>`,
-    '<path d="M74 96 C80 48 176 48 182 96 C158 76 98 76 74 96 Z" fill="#292524"/>',
-    '<circle cx="108" cy="116" r="5" fill="#1c1917"/>',
-    '<circle cx="148" cy="116" r="5" fill="#1c1917"/>',
-    '<path d="M114 138 Q128 148 142 138" fill="none" stroke="#1c1917" stroke-width="4" stroke-linecap="round"/>',
-    `<text x="54" y="218" font-size="34">${style.prop}</text>`,
-    `<text x="206" y="42" text-anchor="end" font-family="monospace" font-size="20" font-weight="700" fill="${style.coat}">${style.label}</text>`,
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 320">',
+    '<rect width="240" height="320" fill="#26282e"/>',
+    `<path d="M32 320 C32 222 208 222 208 320 Z" fill="${style.coat}" stroke="#12141a" stroke-width="5"/>`,
+    '<path d="M96 226 L120 264 L144 226 Z" fill="#ebe3cf" stroke="#12141a" stroke-width="3"/>',
+    `<circle cx="120" cy="128" r="56" fill="${skin}" stroke="#12141a" stroke-width="5"/>`,
+    '<path d="M66 112 C72 62 168 62 174 112 C150 92 90 92 66 112 Z" fill="#1b1c22"/>',
+    '<circle cx="100" cy="132" r="5" fill="#12141a"/>',
+    '<circle cx="140" cy="132" r="5" fill="#12141a"/>',
+    '<path d="M106 154 Q120 164 134 154" fill="none" stroke="#12141a" stroke-width="4" stroke-linecap="round"/>',
+    `<text x="44" y="286" font-size="34">${style.prop}</text>`,
+    `<text x="218" y="34" text-anchor="end" font-family="monospace" font-size="18" font-weight="700" fill="#e8b04b">${style.label}</text>`,
     '</svg>',
   ].join('');
   return encodeSvgDataUri(svg);

@@ -205,13 +205,13 @@ function buildHeaderAndBodyHtml(m) {
     + `<h2 class="newspaper-headline">${escapeHtml(m.headline)}</h2>`
     + '<div class="newspaper-body-grid">'
     + '<div class="newspaper-story-col">'
-    + `<div class="newspaper-art-slot"><img src="${escapeHtml(m.artUrl)}" alt="${escapeHtml(m.headline)}" /></div>`
+    + `<div class="newspaper-art-slot"><img src="${escapeHtml(m.artUrl)}" width="1024" height="576" alt="${escapeHtml(m.headline)}" /></div>`
     + `<p class="newspaper-text">${escapeHtml(m.text)}</p>`
     + '</div>'
     + '<aside class="newspaper-official-panel">'
     + '<div class="newspaper-official-head">'
     + '<div class="newspaper-official-portrait">'
-    + `<img src="${escapeHtml(m.portraitUrl)}" alt="${escapeHtml(m.roleLabel)}" />`
+    + `<img src="${escapeHtml(m.portraitUrl)}" width="480" height="640" alt="${escapeHtml(m.roleLabel)}" />`
     + m.moodBadgeHtml
     + '</div>'
     + `<div class="newspaper-official-role">${escapeHtml(t('newspaper.official_brief', { role: m.roleLabel }))}</div>`
