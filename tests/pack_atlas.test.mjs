@@ -1229,9 +1229,14 @@ describe('scripts/pack_atlas.mjs', () => {
       assert.ok(res.bytes < q100Bytes, `Expected cascade bytes (${res.bytes}) < q100 (${q100Bytes})`);
       assert.equal(fs.statSync(outPath).size, res.bytes);
 
-      // Still throws strictly when budget sits below even the lowest cascade step
+      // Still throws strictly when budget sits below even the lowest cascade step (quality: 1)
+      const q1Bytes = (
+        await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+          .png({ compressionLevel: 9, palette: true, dither: 0, effort: 9, quality: 1 })
+          .toBuffer()
+      ).length;
       await assert.rejects(
-        packEventBanner({ inputPath: inPath, outputPng: path.join(tmpDir, 'too_tight.png'), maxBytes: Math.max(1, q20Bytes - 500) }),
+        packEventBanner({ inputPath: inPath, outputPng: path.join(tmpDir, 'too_tight.png'), maxBytes: Math.max(1, q1Bytes - 500) }),
         /exceeds byte budget/i,
       );
     } finally {

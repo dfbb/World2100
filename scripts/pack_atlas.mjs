@@ -824,7 +824,7 @@ function blitRgba(src, srcW, srcH, dst, dstW, dstH, dstX, dstY) {
   }
 }
 
-const DEFAULT_PIXEL_ART_QUALITY_CASCADE = Object.freeze([100, 92, 84, 76, 66, 55, 42, 30, 20]);
+const DEFAULT_PIXEL_ART_QUALITY_CASCADE = Object.freeze([100, 92, 84, 76, 66, 55, 42, 30, 20, 14, 10, 6, 4, 3, 2, 1]);
 
 async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = null, options = {}) {
   fs.mkdirSync(path.dirname(outputPng), { recursive: true });

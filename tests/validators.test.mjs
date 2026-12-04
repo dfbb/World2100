@@ -49,8 +49,20 @@ describe('validate_events.mjs', () => {
     assert.equal(res.errors.length, 0);
     assert.equal(res.stats.countryCount, 193);
     assert.equal(res.stats.flagCount, 193);
-    assert.ok(res.stats.eventCount >= 460);
+    assert.ok(res.stats.eventCount >= 5060);
     assert.equal(res.stats.illustrationKeyCount, 140);
+  });
+
+  it('passes cleanly on the full repository v6 asset baseline (24 officials + 140 events + map + atlases)', () => {
+    const res = validateEvents({ stage: 'v6' });
+    assert.equal(res.ok, true, `Expected repo v6 validateEvents pass, got errors: ${res.errors.join('; ')}`);
+    assert.equal(res.errors.length, 0);
+    assert.equal(res.stats.countryCount, 193);
+    assert.equal(res.stats.flagCount, 193);
+    assert.equal(res.stats.eventCount, 5476);
+    assert.equal(res.stats.illustrationKeyCount, 140);
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'assets/events/manifest.json'), 'utf8'));
+    assert.equal(manifest.available.length, 140);
   });
 
   it('exports 140 frozen EVENT_ILLUSTRATION_KEYS (7x20) preserving all 28 legacy keys and zh-CN/en subtype UI labels', () => {
