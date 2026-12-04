@@ -83,10 +83,10 @@ function collectStrings(obj, prefix = '', out = []) {
 }
 
 describe('events library inventory & i18n decoupling', () => {
-  it('provides 460-520 unique events covering all 28 illustration keys and zero hardcoded Chinese in logic', () => {
+  it('provides 460-520 unique events covering valid 140 illustration keys and zero hardcoded Chinese in logic', () => {
     assert.ok(ALL_EVENTS.length >= 460 && ALL_EVENTS.length <= 520, `Expected 460-520 events, got ${ALL_EVENTS.length}`);
     assert.equal(Object.keys(EVENTS_BY_ID).length, ALL_EVENTS.length, 'Duplicate event IDs detected');
-    assert.equal(EVENT_ILLUSTRATION_KEYS.length, 28);
+    assert.equal(EVENT_ILLUSTRATION_KEYS.length, 140);
 
     const validIllust = new Set(EVENT_ILLUSTRATION_KEYS);
     const seenIds = new Set();

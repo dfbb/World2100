@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 
-import { EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
+import { EVENT_ILLUSTRATION_KEYS, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
 import {
   removeChromaKeyBfs,
@@ -346,7 +346,7 @@ describe('scripts/pack_atlas.mjs', () => {
 
   it('art_prompts.json aligns 100% with 28 event keys, 24 official role_variants, 64 icon/mood keys, and 10 UI keys', () => {
     const prompts = JSON.parse(fs.readFileSync(path.resolve('scripts/art_prompts.json'), 'utf8'));
-    assert.deepEqual(Object.keys(prompts.events), [...EVENT_ILLUSTRATION_KEYS]);
+    assert.deepEqual(Object.keys(prompts.events), [...LEGACY_EVENT_ILLUSTRATION_KEYS]);
     assert.deepEqual(Object.keys(prompts.map), ['world_blur_dq']);
 
     const expectedOfficials = [];

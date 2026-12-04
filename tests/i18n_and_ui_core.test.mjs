@@ -10,7 +10,7 @@ import { ENDINGS } from '../js/data/endings.js';
 import { POLICY_SLOTS, FACTION_PAIRS, FACTIONS_BY_ID } from '../js/data/factions.js';
 import { TECH_TRACKS, SINGULARITY_WONDERS } from '../js/data/techs.js';
 import { SYNERGY_RULES } from '../js/data/causal_graph.js';
-import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, EVENTS_BY_ID } from '../js/data/events/index.js';
+import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, EVENTS_BY_ID, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
 import { createCountryState } from '../js/engine/sim.js';
 import { MOOD_KEYS, computeOfficialMoods } from '../js/engine/mood.js';
 
@@ -437,6 +437,10 @@ describe('atlas.js M1 placeholder / M2 upgrade contract and era_themes.js', () =
     assert.equal(loadedM2, true);
     assert.equal(atlas.isM2ArtLoaded(), true);
     assert.equal(atlas.getEventArtUrl('tech', 'ai_robot'), 'assets/events/tech_ai_robot.png');
+    assert.equal(atlas.getEventArtUrl('economy', 'chips'), 'assets/events/economy_other.png');
+    atlas.setAvailableEventArt([...LEGACY_EVENT_ILLUSTRATION_KEYS, 'economy_chips']);
+    assert.equal(atlas.getEventArtUrl('economy', 'chips'), 'assets/events/economy_chips.png');
+    assert.equal(atlas.getEventArtUrl('tech', 'quantum'), 'assets/events/tech_other.png');
     assert.equal(atlas.getOfficialPortraitUrl('tech', 'east_asia'), 'assets/officials/tech_east_asia.png');
     assert.equal(atlas.getWorldMapUrl(), 'assets/map/world_blur_dq.png');
     const m2Sprite = atlas.renderSpriteHtml('icons_moods', 'ecstatic', 32);
@@ -452,6 +456,49 @@ describe('atlas.js M1 placeholder / M2 upgrade contract and era_themes.js', () =
     // Reset back to M1 clean state for subsequent tests
     await atlas.initAtlasManifests({ reset: true });
     assert.equal(atlas.isM2ArtLoaded(), false);
+
+    // Fetch path populates availableEventArt from events/manifest.json and defaults safely to 28 legacy keys on failure
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url) => {
+        if (String(url).endsWith('events/manifest.json')) {
+          return {
+            ok: true,
+            async json() {
+              return { version: 6, available: [...LEGACY_EVENT_ILLUSTRATION_KEYS, 'economy_chips'] };
+            },
+          };
+        }
+        return {
+          ok: true,
+          async json() {
+            return { image: 'assets/atlases/icons_moods.png', width: 1024, height: 1024, frames: { ecstatic: { x: 0, y: 0, w: 256, h: 256 } } };
+          },
+        };
+      };
+      const fetchedOk = await atlas.initAtlasManifests({ fetchManifests: true, sliceUiAtlas: false });
+      assert.equal(fetchedOk, true);
+      assert.equal(atlas.getEventArtUrl('economy', 'chips'), 'assets/events/economy_chips.png');
+      assert.equal(atlas.getEventArtUrl('tech', 'quantum'), 'assets/events/tech_other.png');
+
+      globalThis.fetch = async (url) => {
+        if (String(url).endsWith('events/manifest.json')) {
+          return { ok: false, status: 404, async json() { return {}; } };
+        }
+        return {
+          ok: true,
+          async json() {
+            return { image: 'assets/atlases/icons_moods.png', width: 1024, height: 1024, frames: { ecstatic: { x: 0, y: 0, w: 256, h: 256 } } };
+          },
+        };
+      };
+      await atlas.initAtlasManifests({ fetchManifests: true, sliceUiAtlas: false });
+      assert.equal(atlas.getEventArtUrl('economy', 'chips'), 'assets/events/economy_other.png');
+      assert.equal(atlas.getEventArtUrl('tech', 'ai_robot'), 'assets/events/tech_ai_robot.png');
+    } finally {
+      globalThis.fetch = origFetch;
+      await atlas.initAtlasManifests({ reset: true });
+    }
   });
 
   it('switches 3 era themes and nuclear winter on DOM and runs safely without DOM', async () => {
@@ -692,6 +739,8 @@ describe('v6-P1 three-column game screen & detailed end screen rendering', () =>
     assert.ok(html.includes('chronicle-item--headline'));
     assert.ok(html.includes('chronicle-item--ambient'));
     assert.ok(html.includes('chronicle-cat-pill'));
+    assert.ok(html.includes('<span class="chronicle-subtype">AI 机器</span>'), 'Known subtype should render localized label');
+    assert.match(html, /<span class="chronicle-subtype">[^<]*(?:<bdi[^>]*>)?market(?:<\/bdi>)?<\/span>/, 'Unknown subtype should gracefully fall back to raw token');
     assert.ok(html.includes('data-delta-key="economy"'));
     assert.ok(html.includes('data-delta-key="treasury"'));
     assert.equal(html.includes('data-delta-key="happiness"'), false, 'Zero delta must be omitted');

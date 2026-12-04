@@ -4,9 +4,10 @@
  * M2 mode loads assets/atlases/*.json manifests, slices ui_dq_atlas 9-slice tokens, and swaps cleanly to packed PNG assets.
  */
 
-import { EVENT_ILLUSTRATION_KEYS } from '../data/events/index.js';
+import { EVENT_ILLUSTRATION_KEYS, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../data/events/index.js';
 
 const VALID_EVENT_KEYS = new Set(EVENT_ILLUSTRATION_KEYS);
+const DEFAULT_AVAILABLE_EVENT_KEYS = new Set(LEGACY_EVENT_ILLUSTRATION_KEYS);
 
 const SPRITE_GLYPHS = {
   icons_moods: {
@@ -150,6 +151,26 @@ const ATLAS_NAMES = ['icons_metrics', 'icons_actions', 'icons_tech_status', 'ico
 const atlasManifests = new Map();
 const uiSliceDataUrls = new Map();
 let m2ArtLoaded = false;
+let availableEventArt = new Set(DEFAULT_AVAILABLE_EVENT_KEYS);
+
+/**
+ * Override the set of available event banner PNG keys (filtered to valid 140 keys).
+ * Pass null/undefined to reset to the 28 legacy baseline keys.
+ * @param {Iterable<string>|null|undefined} keys
+ */
+export function setAvailableEventArt(keys) {
+  if (keys == null || typeof keys[Symbol.iterator] !== 'function') {
+    availableEventArt = new Set(DEFAULT_AVAILABLE_EVENT_KEYS);
+    return;
+  }
+  const next = new Set();
+  for (const k of keys) {
+    if (typeof k === 'string' && VALID_EVENT_KEYS.has(k)) {
+      next.add(k);
+    }
+  }
+  availableEventArt = next;
+}
 
 function escapeXml(str) {
   return String(str)
@@ -270,6 +291,7 @@ export async function initAtlasManifests(options = {}) {
   if (options?.reset) {
     atlasManifests.clear();
     m2ArtLoaded = false;
+    availableEventArt = new Set(DEFAULT_AVAILABLE_EVENT_KEYS);
     clearUiThemeVars();
     return false;
   }
@@ -277,6 +299,9 @@ export async function initAtlasManifests(options = {}) {
   if (options?.manifests && typeof options.manifests === 'object') {
     atlasManifests.clear();
     clearUiThemeVars();
+    if (options.eventArtAvailable !== undefined) {
+      setAvailableEventArt(options.eventArtAvailable);
+    }
     for (const [name, manifest] of Object.entries(options.manifests)) {
       if (manifest && typeof manifest === 'object') {
         atlasManifests.set(name, manifest);
@@ -295,14 +320,30 @@ export async function initAtlasManifests(options = {}) {
   }
 
   const basePath = (options.basePath || 'assets/atlases').replace(/\/+$/, '');
-  const results = await Promise.allSettled(
-    ATLAS_NAMES.map(async (name) => {
-      const res = await fetch(`${basePath}/${name}.json`);
-      if (!res.ok) return null;
-      const json = await res.json();
-      return [name, json];
-    }),
+  const eventsManifestUrl = options.eventsManifestUrl || (
+    basePath.endsWith('/atlases')
+      ? `${basePath.slice(0, -'/atlases'.length)}/events/manifest.json`
+      : 'assets/events/manifest.json'
   );
+  const [results, evManifestResult] = await Promise.all([
+    Promise.allSettled(
+      ATLAS_NAMES.map(async (name) => {
+        const res = await fetch(`${basePath}/${name}.json`);
+        if (!res.ok) return null;
+        const json = await res.json();
+        return [name, json];
+      }),
+    ),
+    fetch(eventsManifestUrl)
+      .then(async (res) => (res && res.ok ? res.json() : null))
+      .catch(() => null),
+  ]);
+
+  if (Array.isArray(evManifestResult?.available)) {
+    setAvailableEventArt(evManifestResult.available);
+  } else {
+    availableEventArt = new Set(DEFAULT_AVAILABLE_EVENT_KEYS);
+  }
 
   atlasManifests.clear();
   clearUiThemeVars();
@@ -473,7 +514,8 @@ export function getEventArtUrl(category, subtype) {
   const resolvedKey = VALID_EVENT_KEYS.has(candidate) ? candidate : `${safeCat}_other`;
 
   if (m2ArtLoaded) {
-    return `assets/events/${resolvedKey}.png`;
+    const finalKey = availableEventArt.has(resolvedKey) ? resolvedKey : `${safeCat}_other`;
+    return `assets/events/${finalKey}.png`;
   }
 
   const vis = CATEGORY_VISUALS[safeCat];

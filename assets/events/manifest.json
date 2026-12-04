@@ -1,0 +1,33 @@
+{
+  "version": 6,
+  "available": [
+    "disaster_typhoon",
+    "disaster_flood",
+    "disaster_fire",
+    "disaster_other",
+    "economy_crash",
+    "economy_inflation",
+    "economy_boom",
+    "economy_other",
+    "politics_parliament",
+    "politics_protest",
+    "politics_scandal",
+    "politics_other",
+    "war_skirmish",
+    "war_worldwar",
+    "war_nuke",
+    "war_other",
+    "diplomacy_summit",
+    "diplomacy_sanction",
+    "diplomacy_banter",
+    "diplomacy_other",
+    "tech_ai_robot",
+    "tech_fusion",
+    "tech_space",
+    "tech_other",
+    "weird_collapse",
+    "weird_interstellar",
+    "weird_pandemic",
+    "weird_other"
+  ]
+}

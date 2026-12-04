@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
-import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
+import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
 import { createCountryState } from '../js/engine/sim.js';
 import { makeRng } from '../js/rng.js';
@@ -613,10 +613,18 @@ function validateEventsCollection(events, errors, opts = {}) {
     errors.push('ALL_EVENTS must be a non-empty array');
     return;
   }
-  if (EVENT_ILLUSTRATION_KEYS.length !== 28) {
-    errors.push(`Expected exactly 28 EVENT_ILLUSTRATION_KEYS, got ${EVENT_ILLUSTRATION_KEYS.length}`);
+  if (EVENT_ILLUSTRATION_KEYS.length !== 140) {
+    errors.push(`Expected exactly 140 EVENT_ILLUSTRATION_KEYS, got ${EVENT_ILLUSTRATION_KEYS.length}`);
   }
   const validIllust = new Set(EVENT_ILLUSTRATION_KEYS);
+  if (validIllust.size !== EVENT_ILLUSTRATION_KEYS.length) {
+    errors.push('EVENT_ILLUSTRATION_KEYS contains duplicate entries');
+  }
+  for (const legacyKey of LEGACY_EVENT_ILLUSTRATION_KEYS) {
+    if (!validIllust.has(legacyKey)) {
+      errors.push(`EVENT_ILLUSTRATION_KEYS missing legacy key "${legacyKey}"`);
+    }
+  }
   const seenIds = new Set();
   const byId = new Map();
 
@@ -635,7 +643,7 @@ function validateEventsCollection(events, errors, opts = {}) {
     if (![1, 2, 3].includes(ev.era)) errors.push(`${ev.id}: invalid era ${ev.era}`);
     const illustKey = `${ev.category}_${ev.subtype}`;
     if (!validIllust.has(illustKey)) {
-      errors.push(`${ev.id}: invalid category_subtype "${illustKey}" (not in 28 EVENT_ILLUSTRATION_KEYS)`);
+      errors.push(`${ev.id}: invalid category_subtype "${illustKey}" (not in 140 EVENT_ILLUSTRATION_KEYS)`);
     }
     if (!VALID_TYPES.has(ev.type)) errors.push(`${ev.id}: invalid type "${ev.type}"`);
     if (!VALID_PRESENTATIONS.has(ev.presentation)) errors.push(`${ev.id}: invalid presentation "${ev.presentation}"`);
@@ -902,25 +910,87 @@ function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false 
   return { ...ihdr, hasAlpha, corners: [tl, tr, bl, br], alphaGrid };
 }
 
-function validateM2EventBanners(assetsDir, errors) {
-  for (const key of EVENT_ILLUSTRATION_KEYS) {
+function validateEventArtManifest(assetsDir, errors) {
+  const manifestRel = path.join('events', 'manifest.json');
+  const manifestPath = path.join(assetsDir, manifestRel);
+  if (!fs.existsSync(manifestPath)) {
+    errors.push(`Missing event art manifest: assets/${manifestRel}`);
+    return null;
+  }
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    errors.push(`Invalid JSON in assets/${manifestRel}: ${err.message}`);
+    return null;
+  }
+  if (!data || typeof data !== 'object' || !Array.isArray(data.available)) {
+    errors.push(`Invalid assets/${manifestRel}: expected object with "available" array`);
+    return null;
+  }
+  const validIllust = new Set(EVENT_ILLUSTRATION_KEYS);
+  const seen = new Set();
+  const keys = [];
+  for (const entry of data.available) {
+    if (typeof entry !== 'string' || !validIllust.has(entry)) {
+      errors.push(`Invalid key "${String(entry)}" in assets/${manifestRel} (not in 140 EVENT_ILLUSTRATION_KEYS)`);
+      continue;
+    }
+    if (seen.has(entry)) {
+      errors.push(`Duplicate key "${entry}" in assets/${manifestRel}`);
+      continue;
+    }
+    seen.add(entry);
+    keys.push(entry);
+  }
+  for (const legacyKey of LEGACY_EVENT_ILLUSTRATION_KEYS) {
+    if (!seen.has(legacyKey)) {
+      errors.push(`assets/${manifestRel} missing required legacy key "${legacyKey}"`);
+    }
+  }
+  return keys;
+}
+
+function validateEventBannerFiles(assetsDir, keys, errors, label = 'M2') {
+  for (const key of keys) {
     const rel = path.join('events', `${key}.png`);
     const fullPath = path.join(assetsDir, rel);
     if (!fs.existsSync(fullPath)) {
-      errors.push(`Missing M2 event illustration: assets/${rel}`);
+      errors.push(`Missing ${label} event illustration: assets/${rel}`);
       continue;
     }
     const size = fs.statSync(fullPath).size;
     if (size > MAX_EVENT_BYTES) {
-      errors.push(`M2 event illustration assets/${rel} exceeds 450 KB (${size} bytes)`);
+      errors.push(`${label} event illustration assets/${rel} exceeds 450 KB (${size} bytes)`);
     }
     const png = inspectPngFile(fullPath);
     if (png.error) {
       errors.push(png.error);
     } else if (png.width !== 1024 || png.height !== 640) {
-      errors.push(`M2 event illustration assets/${rel} must be 1024x640, got ${png.width}x${png.height}`);
+      errors.push(`${label} event illustration assets/${rel} must be 1024x640, got ${png.width}x${png.height}`);
     }
   }
+}
+
+function validateM2EventBanners(assetsDir, errors) {
+  const manifestPath = path.join(assetsDir, 'events', 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
+    const manifestKeys = validateEventArtManifest(assetsDir, errors);
+    if (manifestKeys) {
+      validateEventBannerFiles(assetsDir, manifestKeys, errors, 'M2');
+    }
+    return;
+  }
+  validateEventBannerFiles(assetsDir, LEGACY_EVENT_ILLUSTRATION_KEYS, errors, 'M2');
+}
+
+function validateP2EventAssets(assetsDir, errors) {
+  const manifestKeys = validateEventArtManifest(assetsDir, errors);
+  const keysToCheck = manifestKeys
+    ? [...new Set([...LEGACY_EVENT_ILLUSTRATION_KEYS, ...manifestKeys])]
+    : LEGACY_EVENT_ILLUSTRATION_KEYS;
+  validateEventBannerFiles(assetsDir, keysToCheck, errors, 'P2');
+  return manifestKeys ? manifestKeys.length : 0;
 }
 
 function validateM2WorldMap(assetsDir, errors) {
@@ -1143,8 +1213,8 @@ export function validateEvents(opts = {}) {
   const errors = [];
   const warnings = [];
 
-  if (stage !== 'm1' && stage !== 'm2') {
-    errors.push(`Unsupported stage "${stage}" (expected "m1" or "m2")`);
+  if (stage !== 'm1' && stage !== 'm2' && stage !== 'p2') {
+    errors.push(`Unsupported stage "${stage}" (expected "m1", "m2", or "p2")`);
   }
 
   const onlySet = resolveOnlyTargets(opts.only ?? null, errors);
@@ -1156,6 +1226,8 @@ export function validateEvents(opts = {}) {
 
   if (stage === 'm2') {
     validateM2ArtAssets(assetsDir, onlySet, errors);
+  } else if (stage === 'p2') {
+    validateP2EventAssets(assetsDir, errors);
   }
 
   return {

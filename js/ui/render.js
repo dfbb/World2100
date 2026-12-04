@@ -769,8 +769,10 @@ function renderCategorySubtypePill(rawCategory, rawSubtype) {
   } else if (cat) {
     catLabel = cat;
   }
+  const subKey = cat && sub ? `subtype.${cat}_${sub}` : '';
+  const subTranslated = subKey ? t(subKey) : '';
   const subPart = sub
-    ? `<span class="chronicle-subtype">${biDiNum(sub.replace(/_/g, ' '))}</span>`
+    ? `<span class="chronicle-subtype">${subTranslated && subTranslated !== subKey ? escapeHtml(subTranslated) : biDiNum(sub.replace(/_/g, ' '))}</span>`
     : '';
   const sep = catLabel && subPart ? '<span class="chronicle-cat-sep">·</span>' : '';
   return (

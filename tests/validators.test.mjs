@@ -10,7 +10,7 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { ENDINGS } from '../js/data/endings.js';
-import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, HISTORY_EVENTS } from '../js/data/events/index.js';
+import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, HISTORY_EVENTS, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
 import { ATLAS_KEY_SETS, OFFICIAL_ROLES, OFFICIAL_VARIANTS, UI_SLICE_KEYS } from '../scripts/pack_atlas.mjs';
 import { UI_COPY as UI_ZH } from '../js/i18n/locales/zh-CN/ui.js';
@@ -50,7 +50,85 @@ describe('validate_events.mjs', () => {
     assert.equal(res.stats.countryCount, 193);
     assert.equal(res.stats.flagCount, 193);
     assert.ok(res.stats.eventCount >= 460);
-    assert.equal(res.stats.illustrationKeyCount, 28);
+    assert.equal(res.stats.illustrationKeyCount, 140);
+  });
+
+  it('exports 140 frozen EVENT_ILLUSTRATION_KEYS (7x20) preserving all 28 legacy keys and zh-CN/en subtype UI labels', () => {
+    assert.equal(Object.isFrozen(EVENT_ILLUSTRATION_KEYS), true);
+    assert.equal(EVENT_ILLUSTRATION_KEYS.length, 140);
+    assert.equal(new Set(EVENT_ILLUSTRATION_KEYS).size, 140);
+    assert.equal(LEGACY_EVENT_ILLUSTRATION_KEYS.length, 28);
+
+    const categories = ['disaster', 'economy', 'politics', 'war', 'diplomacy', 'tech', 'weird'];
+    for (const cat of categories) {
+      const catKeys = EVENT_ILLUSTRATION_KEYS.filter((k) => k.startsWith(`${cat}_`));
+      assert.equal(catKeys.length, 20, `Expected 20 subtypes for ${cat}, got ${catKeys.length}`);
+      const legacyCatKeys = LEGACY_EVENT_ILLUSTRATION_KEYS.filter((k) => k.startsWith(`${cat}_`));
+      assert.equal(legacyCatKeys.length, 4);
+      assert.deepEqual(catKeys.slice(0, 4), legacyCatKeys, `${cat} must keep legacy 4 keys first`);
+    }
+
+    for (const key of EVENT_ILLUSTRATION_KEYS) {
+      assert.equal(typeof UI_ZH[`subtype.${key}`], 'string', `Missing zh-CN subtype.${key}`);
+      assert.ok(UI_ZH[`subtype.${key}`].trim().length > 0, `Empty zh-CN subtype.${key}`);
+      assert.equal(typeof UI_EN[`subtype.${key}`], 'string', `Missing en subtype.${key}`);
+      assert.ok(UI_EN[`subtype.${key}`].trim().length > 0, `Empty en subtype.${key}`);
+    }
+  });
+
+  it('validates --stage p2 manifest contract and rejects missing, invalid, duplicate, incomplete, or dangling entries', async () => {
+    const repoP2 = validateEvents({ stage: 'p2' });
+    assert.equal(repoP2.ok, true, `Expected P2 validateEvents pass, got: ${repoP2.errors.join('; ')}`);
+    assert.equal(repoP2.stats.illustrationKeyCount, 140);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'world2100-p2-manifest-'));
+    try {
+      const evDir = path.join(tmpDir, 'events');
+      fs.mkdirSync(evDir, { recursive: true });
+      const evBuf = await sharp({
+        create: { width: 1024, height: 640, channels: 3, background: { r: 210, g: 190, b: 145 } },
+      }).png().toBuffer();
+      for (const key of LEGACY_EVENT_ILLUSTRATION_KEYS) {
+        fs.writeFileSync(path.join(evDir, `${key}.png`), evBuf);
+      }
+
+      // Missing manifest.json
+      const noManifest = validateEvents({ stage: 'p2', assetsDir: tmpDir });
+      assert.equal(noManifest.ok, false);
+      assert.ok(noManifest.errors.some((e) => e.includes('manifest.json')));
+
+      // Unknown key in manifest
+      const manifestPath = path.join(evDir, 'manifest.json');
+      fs.writeFileSync(manifestPath, JSON.stringify({ version: 6, available: [...LEGACY_EVENT_ILLUSTRATION_KEYS, 'economy_bogus'] }));
+      const badKey = validateEvents({ stage: 'p2', assetsDir: tmpDir });
+      assert.equal(badKey.ok, false);
+      assert.ok(badKey.errors.some((e) => e.includes('economy_bogus')));
+
+      // Duplicate key in manifest
+      fs.writeFileSync(manifestPath, JSON.stringify({ version: 6, available: [...LEGACY_EVENT_ILLUSTRATION_KEYS, 'economy_boom'] }));
+      const dupKey = validateEvents({ stage: 'p2', assetsDir: tmpDir });
+      assert.equal(dupKey.ok, false);
+      assert.ok(dupKey.errors.some((e) => /duplicate/i.test(e) && e.includes('economy_boom')));
+
+      // Missing legacy key in manifest
+      fs.writeFileSync(manifestPath, JSON.stringify({ version: 6, available: LEGACY_EVENT_ILLUSTRATION_KEYS.slice(1) }));
+      const missingLegacy = validateEvents({ stage: 'p2', assetsDir: tmpDir });
+      assert.equal(missingLegacy.ok, false);
+      assert.ok(missingLegacy.errors.some((e) => e.includes(LEGACY_EVENT_ILLUSTRATION_KEYS[0])));
+
+      // Valid new key listed but PNG missing on disk
+      fs.writeFileSync(manifestPath, JSON.stringify({ version: 6, available: [...LEGACY_EVENT_ILLUSTRATION_KEYS, 'economy_chips'] }));
+      const dangling = validateEvents({ stage: 'p2', assetsDir: tmpDir });
+      assert.equal(dangling.ok, false);
+      assert.ok(dangling.errors.some((e) => e.includes('economy_chips.png')));
+
+      // Adding the PNG makes it pass
+      fs.writeFileSync(path.join(evDir, 'economy_chips.png'), evBuf);
+      const okExtra = validateEvents({ stage: 'p2', assetsDir: tmpDir });
+      assert.equal(okExtra.ok, true, `Expected pass with economy_chips.png present, got: ${okExtra.errors.join('; ')}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('detects duplicate event IDs', () => {
