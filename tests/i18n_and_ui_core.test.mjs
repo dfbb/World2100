@@ -520,7 +520,18 @@ describe('newspaper.js vintage EXTRA! modal', () => {
     assert.equal(mockDoc.body.children.length, 1);
     assert.equal(mounted.element.classList.contains('reduced-motion'), true);
     assert.ok(mounted.choiceButtons.length >= 2);
-    assert.equal(mounted.choiceButtons[0].disabled, true, 'Unaffordable swissFund option should be disabled');
+    assert.equal(mounted.choiceButtons[0].disabled, false, 'Unaffordable swissFund option with fallbackOption remains clickable');
+    assert.equal(mounted.model.options[0].willFallback, true);
+    assert.equal(mounted.model.options[0].raw.fallbackReason, 'swissFund');
+
+    // Without fallbackOption, unaffordable swissFund option stays disabled
+    const noFbEv = {
+      ...ev,
+      options: ev.options.map((o, idx) => (idx === 0 ? { ...o, fallbackOption: undefined } : o)),
+    };
+    const noFbHeadless = newspaper.showNewspaperModal(noFbEv, st, officialMoods, () => {});
+    assert.equal(noFbHeadless.model.options[0].enabled, false);
+    assert.equal(noFbHeadless.model.options[0].willFallback, false);
 
     // Escape must be ignored on multi-option choice modals (must not fire disabled options[0] or any option)
     for (const fn of [...(mockDoc.listeners.keydown || [])]) {

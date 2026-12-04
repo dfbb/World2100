@@ -236,6 +236,17 @@ export function adaptHistoricalEvent(ev, st) {
   };
 }
 
+function hasFallbackOption(opt) {
+  const fb = opt?.fallbackOption;
+  if (typeof fb === 'string') return fb.trim().length > 0;
+  return Boolean(fb && typeof fb === 'object');
+}
+
+function readNonNegCost(raw) {
+  const n = Number(raw ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /**
  * Return annotated options for UI / auto_agent consumption.
  * @param {object} st
@@ -247,18 +258,26 @@ export function getAvailableOptions(st, world, ev) {
   const opts = Array.isArray(ev?.options) ? ev.options : [];
   return opts.map((opt) => {
     const condPassed = typeof opt.cond === 'function' ? Boolean(opt.cond(st, world)) : true;
-    const willFallback = !condPassed && Boolean(opt.fallbackOption);
-    const pcCost = Number(opt.cost?.pc ?? 0);
-    const swissCost = Number(opt.cost?.swissFund ?? 0);
+    const pcCost = readNonNegCost(opt.cost?.pc);
+    const swissCost = readNonNegCost(opt.cost?.swissFund);
     const pcOk = pcCost <= 0 || Number(st?.pc ?? 0) >= pcCost;
     const swissOk = swissCost <= 0 || Number(st?.swissFund ?? 0) >= swissCost;
     const canAfford = pcOk && swissOk;
+    const enabledViaPrimary = condPassed && canAfford;
+    const willFallback = !enabledViaPrimary && hasFallbackOption(opt);
+    let fallbackReason = null;
+    if (willFallback) {
+      if (!condPassed) fallbackReason = 'cond';
+      else if (!pcOk) fallbackReason = 'pc';
+      else if (!swissOk) fallbackReason = 'swissFund';
+    }
     return {
       ...opt,
       condPassed,
       willFallback,
+      fallbackReason,
       canAfford,
-      enabled: (condPassed || willFallback) && canAfford,
+      enabled: enabledViaPrimary || willFallback,
     };
   });
 }
@@ -550,9 +569,10 @@ export function pickYearlyEvents(st, world = {}, rng = null, eventPool = ALL_EVE
 }
 
 function resolveFallbackDescriptor(ev, opt) {
-  if (!opt?.fallbackOption) return null;
+  if (!hasFallbackOption(opt)) return null;
   if (typeof opt.fallbackOption === 'string') {
-    const ref = (ev?.options || []).find((o) => o.key === opt.fallbackOption);
+    const refKey = opt.fallbackOption.trim();
+    const ref = (ev?.options || []).find((o) => o.key === refKey);
     if (ref) {
       return {
         ...ref,
@@ -586,6 +606,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     return {
       ok: false,
       reason: 'invalid_args',
+      fallbackReason: null,
       outcomeKey: null,
       originTitleKey: null,
       inertiaAdded: 0,
@@ -608,6 +629,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
       optionKey: null,
       requestedOptionKey: optionKey ?? null,
       usedFallback: false,
+      fallbackReason: null,
       outcomeKey: 'outcome',
       originTitleKey: `${ev.id}.title`,
       inertiaAdded: 0,
@@ -620,56 +642,90 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
 
   let resolved = requested;
   let usedFallback = false;
+  let fallbackReason = null;
   let outcomeKey = requested.outcomeKey || 'outcome';
 
-  const condOk = typeof requested.cond === 'function' ? Boolean(requested.cond(st, world)) : true;
-  if (!condOk && requested.fallbackOption) {
+  const condPassed = typeof requested.cond === 'function' ? Boolean(requested.cond(st, world)) : true;
+  const reqPcCost = readNonNegCost(requested.cost?.pc);
+  const reqSwissCost = readNonNegCost(requested.cost?.swissFund);
+  const pcOk = reqPcCost <= 0 || Number(st.pc ?? 0) >= reqPcCost;
+  const swissOk = reqSwissCost <= 0 || Number(st.swissFund ?? 0) >= reqSwissCost;
+
+  if (!condPassed || !pcOk || !swissOk) {
     const fb = resolveFallbackDescriptor(ev, requested);
     if (fb) {
       resolved = fb;
       usedFallback = true;
+      fallbackReason = !condPassed ? 'cond' : (!pcOk ? 'pc' : 'swissFund');
       outcomeKey = fb.outcomeKey || 'fallbackOutcome';
+    } else if (!swissOk) {
+      return {
+        ok: false,
+        reason: 'insufficient_swiss_fund',
+        eventId: ev.id,
+        optionKey: requested.key,
+        requestedOptionKey: optionKey ?? requested.key,
+        usedFallback: false,
+        fallbackReason: null,
+        outcomeKey: null,
+        originTitleKey: null,
+        inertiaAdded: 0,
+        chainScheduled: null,
+        chainsScheduled: [],
+        scandalTriggered: false,
+        singularityClaimed: false,
+      };
+    } else if (!pcOk) {
+      return {
+        ok: false,
+        reason: 'insufficient_pc',
+        eventId: ev.id,
+        optionKey: requested.key,
+        requestedOptionKey: optionKey ?? requested.key,
+        usedFallback: false,
+        fallbackReason: null,
+        outcomeKey: null,
+        originTitleKey: null,
+        inertiaAdded: 0,
+        chainScheduled: null,
+        chainsScheduled: [],
+        scandalTriggered: false,
+        singularityClaimed: false,
+      };
     }
   }
 
   // Enforce black-money swissFund isolation (must go via spendSwissFund -> secretLedger)
-  const swissCost = Number(resolved.cost?.swissFund ?? 0);
+  const swissCost = readNonNegCost(resolved.cost?.swissFund);
   let scandalTriggered = Boolean(resolved.triggersScandal);
   if (swissCost > 0) {
     const spendRes = spendSwissFund(st, swissCost, resolved.reasonKey || `${ev.id}.${resolved.key}`);
     if (!spendRes.ok) {
-      const fb = resolveFallbackDescriptor(ev, resolved);
-      if (fb && !usedFallback) {
-        resolved = fb;
-        usedFallback = true;
-        outcomeKey = fb.outcomeKey || 'fallbackOutcome';
-      } else {
-        return {
-          ok: false,
-          reason: spendRes.reason,
-          eventId: ev.id,
-          optionKey: resolved.key,
-          requestedOptionKey: optionKey ?? requested.key,
-          usedFallback,
-          outcomeKey: null,
-          originTitleKey: null,
-          inertiaAdded: 0,
-          chainScheduled: null,
-          chainsScheduled: [],
-          scandalTriggered: false,
-          singularityClaimed: false,
-        };
-      }
-    } else {
-      scandalTriggered = true;
+      return {
+        ok: false,
+        reason: spendRes.reason,
+        eventId: ev.id,
+        optionKey: resolved.key,
+        requestedOptionKey: optionKey ?? requested.key,
+        usedFallback,
+        fallbackReason,
+        outcomeKey: null,
+        originTitleKey: null,
+        inertiaAdded: 0,
+        chainScheduled: null,
+        chainsScheduled: [],
+        scandalTriggered: false,
+        singularityClaimed: false,
+      };
     }
+    scandalTriggered = true;
   }
 
-  const pcCost = Number(resolved.cost?.pc ?? 0);
-  if (pcCost > 0) {
+  const pcCost = readNonNegCost(resolved.cost?.pc);
+  if (pcCost > 0 && Number(st.pc ?? 0) >= pcCost) {
     st.pc = Math.max(0, Number(st.pc ?? 0) - pcCost);
   }
-  const treasuryCost = Number(resolved.cost?.treasury ?? 0);
+  const treasuryCost = readNonNegCost(resolved.cost?.treasury);
   if (treasuryCost > 0) {
     applyEffects(st, { treasury: -treasuryCost });
   }
@@ -828,6 +884,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     optionKey: resolved.key,
     requestedOptionKey: optionKey ?? requested.key,
     usedFallback,
+    fallbackReason,
     outcomeKey,
     originTitleKey,
     inertiaAdded,

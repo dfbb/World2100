@@ -20,7 +20,11 @@ import { EVENT_COPY as EVENTS_EN } from '../js/i18n/locales/en/events.js';
 import { ENDING_COPY as ENDINGS_ZH } from '../js/i18n/locales/zh-CN/endings.js';
 import { ENDING_COPY as ENDINGS_EN } from '../js/i18n/locales/en/endings.js';
 
-import { validateEvents } from '../scripts/validate_events.mjs';
+import {
+  validateEvents,
+  computeOptionVector,
+  validateOptionBalance,
+} from '../scripts/validate_events.mjs';
 import { validateI18n } from '../scripts/validate_i18n.mjs';
 
 function makeLocalesClone() {
@@ -87,20 +91,174 @@ describe('validate_events.mjs', () => {
     );
   });
 
-  it('detects missing seaLevelRisk 2035/2050/2062 warnings or survival options', () => {
+  it('detects missing seaLevelRisk 2035/2050/2062 warnings or survival options (3-year union + 2-opt split)', () => {
     const without2050 = ALL_EVENTS.filter((e) => e.id !== 'sea_level_warning_2050');
     const res1 = validateEvents({ stage: 'm1', events: without2050 });
     assert.equal(res1.ok, false);
     assert.ok(res1.errors.some((e) => e.includes('sea_level_warning_2050')));
 
-    const broken2062 = ALL_EVENTS.map((e) => (
-      e.id === 'sea_level_warning_2062'
-        ? { ...e, options: e.options.filter((o) => o.key !== 'floating_city') }
-        : e
-    ));
-    const res2 = validateEvents({ stage: 'm1', events: broken2062 });
+    const makeSplitWarn = (year, key, costTreasury, waitEffects) => ({
+      id: `sea_level_warning_${year}`,
+      era: year < 2060 ? 2 : 3,
+      category: 'disaster',
+      subtype: 'flood',
+      type: 'choice',
+      presentation: 'newspaper',
+      forceOnYear: year,
+      kind: `sea_level_warning_${year}`,
+      weight: 10,
+      speakerRole: 'interior',
+      cond: (st) => Boolean(st?.seaLevelRisk),
+      options: [
+        {
+          key,
+          cost: { treasury: costTreasury },
+          effects: { stability: 1, ecology: -2 },
+          setFlags: key === 'cloud_nation' ? ['cloud_nation', 'digital_ark'] : [key],
+        },
+        {
+          key: 'wait_and_see',
+          effects: waitEffects,
+        },
+      ],
+    });
+
+    const splitValid = [
+      makeSplitWarn(2035, 'super_seawall', 20, { stability: -2, happiness: 2 }),
+      makeSplitWarn(2050, 'cloud_nation', 20, { stability: -2, happiness: 2 }),
+      makeSplitWarn(2062, 'floating_city', 20, { stability: -2, happiness: 2 }),
+    ];
+    const passRes = validateEvents({ stage: 'm1', events: splitValid });
+    assert.equal(passRes.ok, true, `Expected 2-opt union split to pass, got: ${passRes.errors.join('; ')}`);
+
+    const missingFloating = [
+      splitValid[0],
+      splitValid[1],
+      makeSplitWarn(2062, 'coastal_trust', 20, { stability: -2, happiness: 2 }),
+    ];
+    const res2 = validateEvents({ stage: 'm1', events: missingFloating });
     assert.equal(res2.ok, false);
-    assert.ok(res2.errors.some((e) => e.includes('floating_city')));
+    assert.ok(
+      res2.errors.some((e) => e.includes('floating_city')),
+      `Expected missing floating_city union error, got: ${res2.errors.join('; ')}`,
+    );
+
+    const threeOpt2035 = [
+      {
+        ...splitValid[0],
+        options: [
+          ...splitValid[0].options,
+          { key: 'extra_plan', effects: { prestige: 2, treasury: -8 } },
+        ],
+      },
+      splitValid[1],
+      splitValid[2],
+    ];
+    const res3 = validateEvents({ stage: 'm1', events: threeOpt2035 });
+    assert.equal(res3.ok, false);
+    assert.ok(res3.errors.some((e) => e.includes('sea_level_warning_2035')));
+  });
+
+  it('validates 11-dim strict 2-option balance rules via validateOptionBalance', () => {
+    const baseEv = {
+      id: 'synth_balance_ev',
+      era: 2,
+      category: 'economy',
+      subtype: 'boom',
+      type: 'choice',
+      presentation: 'newspaper',
+      kind: 'synth',
+      weight: 1,
+      speakerRole: 'finance',
+    };
+
+    // 1. Single-option interactive event fails
+    const singleErrs = [];
+    validateOptionBalance(
+      { ...baseEv, options: [{ key: 'only_one', effects: { economy: 2 } }] },
+      singleErrs,
+    );
+    assert.ok(singleErrs.length > 0, 'Expected single-option interactive event to fail');
+
+    // 2. Pure disaster loss pair passes strict relative trade-off + |dS| <= 6
+    const disasterErrs = [];
+    validateOptionBalance(
+      {
+        ...baseEv,
+        options: [
+          { key: 'rescue', effects: { stability: -1, treasury: -20 } },
+          { key: 'austerity', effects: { stability: -6, treasury: 0 } },
+        ],
+      },
+      disasterErrs,
+    );
+    assert.deepEqual(disasterErrs, []);
+
+    // 3. Pareto-dominated pair fails
+    const domErrs = [];
+    validateOptionBalance(
+      {
+        ...baseEv,
+        options: [
+          { key: 'better', effects: { economy: 5, stability: 3 } },
+          { key: 'worse', effects: { economy: 2, stability: 1 } },
+        ],
+      },
+      domErrs,
+    );
+    assert.ok(domErrs.length > 0, 'Expected Pareto-dominated pair to fail');
+
+    // 4. |dS| = 9.5 fails even with valid relative trade-off
+    const gapErrs = [];
+    validateOptionBalance(
+      {
+        ...baseEv,
+        options: [
+          { key: 'high', effects: { economy: 8, tech: 4, ecology: -2 } },
+          { key: 'low', effects: { economy: 0, tech: 0, ecology: 0.5 } },
+        ],
+      },
+      gapErrs,
+    );
+    assert.ok(gapErrs.some((e) => e.includes('9.50') || e.includes('6.0')), `Got: ${gapErrs.join('; ')}`);
+
+    // 5. cost.swissFund without fallbackOption fails; with fallbackOption passes (exempt from Pareto parity)
+    const noFbErrs = [];
+    validateOptionBalance(
+      {
+        ...baseEv,
+        options: [
+          { key: 'bribe', cost: { swissFund: 10 }, effects: { stability: 5, prestige: -2 } },
+          { key: 'reform', effects: { stability: -2, prestige: 4 } },
+        ],
+      },
+      noFbErrs,
+    );
+    assert.ok(noFbErrs.some((e) => /fallbackOption/i.test(e)), `Got: ${noFbErrs.join('; ')}`);
+
+    const withFbErrs = [];
+    validateOptionBalance(
+      {
+        ...baseEv,
+        options: [
+          {
+            key: 'bribe',
+            cost: { swissFund: 10 },
+            effects: { stability: 5, prestige: -2 },
+            fallbackOption: { key: 'bribe', effects: { stability: -12, prestige: -12 } },
+          },
+          { key: 'reform', effects: { stability: -2, prestige: 4 } },
+        ],
+      },
+      withFbErrs,
+    );
+    assert.deepEqual(withFbErrs, []);
+
+    // 6. computeOptionVector returns all 11 canonical keys
+    const v = computeOptionVector({ key: 'probe', effects: { economy: 3, treasury: 8 } });
+    assert.equal(v.economy, 3);
+    assert.equal(v.fiscal, 2);
+    assert.equal(Object.keys(v).length, 11);
   });
 
   it('detects Era 1 historical events missing actors/targets or fallbackOption', () => {

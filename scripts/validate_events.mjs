@@ -6,6 +6,8 @@ import zlib from 'node:zlib';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
+import { createCountryState } from '../js/engine/sim.js';
+import { makeRng } from '../js/rng.js';
 import {
   ATLAS_KEY_SETS,
   OFFICIAL_ROLES,
@@ -35,6 +37,473 @@ const MAX_EVENT_BYTES = 450 * 1024;
 const MAX_MAP_BYTES = 600 * 1024;
 const MAX_OFFICIAL_BYTES = 180 * 1024;
 const METRIC_KEYS = ['economy', 'happiness', 'liberty', 'stability', 'tech', 'military', 'prestige', 'ecology'];
+const VECTOR_KEYS = [...METRIC_KEYS, 'fiscal', 'faction', 'special'];
+const OPTION_GROUP_KEYS = ['options', 'actorOptions', 'targetOptions', 'externalOptions'];
+const SEA_LEVEL_SURVIVAL_FLAGS = new Set(['super_seawall', 'cloud_nation', 'floating_city', 'digital_ark']);
+const SEA_LEVEL_REQUIRED_OPTIONS = ['super_seawall', 'cloud_nation', 'floating_city'];
+const DEFAULT_SAMPLE_ISO3 = ['TUV', 'BRA', 'USA'];
+const INERTIA_DISCOUNT = 0.70;
+const MIN_RELATIVE_TRADEOFF = 1.5;
+const MAX_SCORE_DELTA = 6.0;
+const MAX_BALANCE_HINT_DELTA = 4.0;
+const BALANCE_EPS = 1e-9;
+const OPTION_SHAPED_KEYS = new Set([
+  'effects', 'cost', 'factions', 'inertia', 'addInertia', 'setFlags',
+  'techLevels', 'addWonder', 'addWonders', 'scheduleChain', 'clearUltimatums',
+  'claimSingularity', 'setHasNukes', 'secretProgress', 'worldEffects',
+  'chance', 'outcomes',
+]);
+
+let cachedSampleStates = null;
+
+function getDefaultSampleStates() {
+  if (!cachedSampleStates) {
+    cachedSampleStates = DEFAULT_SAMPLE_ISO3.map((iso3) => createCountryState(iso3, makeRng(2100)));
+  }
+  return cachedSampleStates;
+}
+
+function cloneSampleState(rawSt) {
+  return {
+    ...rawSt,
+    policies: rawSt?.policies ? { ...rawSt.policies } : {},
+    factions: rawSt?.factions ? { ...rawSt.factions } : {},
+    techLevels: rawSt?.techLevels ? { ...rawSt.techLevels } : {},
+    flags: rawSt?.flags instanceof Set
+      ? new Set(rawSt.flags)
+      : new Set(Array.isArray(rawSt?.flags) ? rawSt.flags : []),
+    wonders: rawSt?.wonders instanceof Set
+      ? new Set(rawSt.wonders)
+      : new Set(Array.isArray(rawSt?.wonders) ? rawSt.wonders : []),
+  };
+}
+
+function createZeroVector() {
+  const vec = {};
+  for (const k of VECTOR_KEYS) vec[k] = 0;
+  return vec;
+}
+
+function cleanFloat(v) {
+  const rounded = Math.round(v * 1e9) / 1e9;
+  return rounded === 0 ? 0 : rounded;
+}
+
+function finalizeVector(vec) {
+  const out = {};
+  for (const k of VECTOR_KEYS) out[k] = cleanFloat(vec[k] ?? 0);
+  return out;
+}
+
+function sumVector(vec) {
+  let total = 0;
+  for (const k of VECTOR_KEYS) {
+    if (Number.isFinite(vec?.[k])) total += vec[k];
+  }
+  return total;
+}
+
+function normalizeArrayField(val) {
+  if (val === undefined || val === null) return [];
+  return Array.isArray(val) ? val : [val];
+}
+
+function hasValidFallback(opt) {
+  const fb = opt?.fallbackOption;
+  if (typeof fb === 'string') return fb.trim().length > 0;
+  return Boolean(fb && typeof fb === 'object');
+}
+
+function addEffectsDelta(vec, effects, scale) {
+  if (!effects || typeof effects !== 'object') return;
+  for (const mk of METRIC_KEYS) {
+    if (Number.isFinite(effects[mk])) vec[mk] += effects[mk] * scale;
+  }
+  if (Number.isFinite(effects.treasury)) vec.fiscal += effects.treasury * 0.25 * scale;
+  if (Number.isFinite(effects.cumulativeDebt)) vec.fiscal += effects.cumulativeDebt * -0.30 * scale;
+  if (Number.isFinite(effects.pc)) vec.fiscal += effects.pc * 1.2 * scale;
+  if (Number.isFinite(effects.swissFund)) vec.fiscal += effects.swissFund * 0.20 * scale;
+  if (effects.techTrack && typeof effects.techTrack === 'object') {
+    for (const val of Object.values(effects.techTrack)) {
+      if (Number.isFinite(val)) vec.special += val * 3.0 * scale;
+    }
+  }
+  if (Number.isFinite(effects.secretProgress)) {
+    vec.special += effects.secretProgress * 0.15 * scale;
+  }
+}
+
+function addCostDelta(vec, cost, scale) {
+  if (!cost || typeof cost !== 'object') return;
+  if (Number.isFinite(cost.treasury)) vec.fiscal -= cost.treasury * 0.25 * scale;
+  if (Number.isFinite(cost.pc)) vec.fiscal -= cost.pc * 1.2 * scale;
+  if (Number.isFinite(cost.swissFund)) vec.fiscal -= cost.swissFund * 0.20 * scale;
+}
+
+function addFactionsDelta(vec, factions, scale) {
+  if (!factions || typeof factions !== 'object') return;
+  let sum = 0;
+  for (const val of Object.values(factions)) {
+    if (Number.isFinite(val)) sum += val;
+  }
+  vec.faction += sum * 0.15 * scale;
+}
+
+function hasSurvivalFlagOnOption(opt) {
+  const sources = [opt?.setFlags, opt?.effects?.addFlags, opt?.effects?.flagsAdd];
+  for (const src of sources) {
+    if (!Array.isArray(src)) continue;
+    for (const flag of src) {
+      if (SEA_LEVEL_SURVIVAL_FLAGS.has(flag)) return true;
+    }
+  }
+  return false;
+}
+
+function collectNewWonders(opt, seenWonders) {
+  let added = 0;
+  for (const raw of [opt?.addWonder, opt?.addWonders]) {
+    if (raw === true) {
+      if (!seenWonders.has('__wonder__')) {
+        seenWonders.add('__wonder__');
+        added += 1;
+      }
+      continue;
+    }
+    for (const item of normalizeArrayField(raw)) {
+      if (typeof item === 'string' && item.trim().length > 0 && !seenWonders.has(item)) {
+        seenWonders.add(item);
+        added += 1;
+      }
+    }
+  }
+  return added;
+}
+
+function extractOutcomeBranches(opt) {
+  const hasChance = Number.isFinite(opt?.chance);
+  const p = hasChance ? Math.min(1, Math.max(0, opt.chance)) : null;
+
+  if (Array.isArray(opt?.outcomes) && opt.outcomes.length > 0) {
+    const items = opt.outcomes;
+    const explicitProbs = items.map((it) => {
+      if (!it || typeof it !== 'object') return null;
+      if (Number.isFinite(it.prob)) return it.prob;
+      if (Number.isFinite(it.p)) return it.p;
+      if (Number.isFinite(it.chance)) return it.chance;
+      return null;
+    });
+    if (explicitProbs.every((v) => v !== null)) {
+      return items.map((branch, idx) => ({ branch, prob: explicitProbs[idx] }));
+    }
+    if (hasChance) {
+      if (items.length === 1) return [{ branch: items[0], prob: p }];
+      return [
+        { branch: items[0], prob: p },
+        { branch: items[1], prob: 1 - p },
+      ];
+    }
+    const weights = items.map((it) => (it && Number.isFinite(it.weight) && it.weight > 0 ? it.weight : null));
+    if (weights.every((w) => w !== null)) {
+      const total = weights.reduce((a, b) => a + b, 0);
+      return items.map((branch, idx) => ({ branch, prob: weights[idx] / total }));
+    }
+    const uniform = 1 / items.length;
+    return items.map((branch) => ({ branch, prob: uniform }));
+  }
+
+  if (hasChance) {
+    const outcomesObj = opt?.outcomes && typeof opt.outcomes === 'object' ? opt.outcomes : opt;
+    const win = outcomesObj.win ?? outcomesObj.success ?? null;
+    const lose = outcomesObj.lose ?? outcomesObj.fail ?? outcomesObj.failure ?? null;
+    if (win || lose) {
+      const branches = [];
+      if (win) branches.push({ branch: win, prob: p });
+      if (lose) branches.push({ branch: lose, prob: 1 - p });
+      return branches;
+    }
+  }
+  return null;
+}
+
+function accumulateOption(vec, opt, scale, context) {
+  if (!opt || typeof opt !== 'object' || scale === 0) return;
+
+  addEffectsDelta(vec, opt.effects, scale);
+  addCostDelta(vec, opt.cost, scale);
+  addFactionsDelta(vec, opt.factions, scale);
+
+  // One-shot delayed inertia (never multiplied by delayYears)
+  const inertiaItems = [
+    ...normalizeArrayField(opt.inertia),
+    ...normalizeArrayField(opt.addInertia),
+  ];
+  for (const item of inertiaItems) {
+    if (!item || typeof item !== 'object') continue;
+    addEffectsDelta(vec, item.deltas, scale * INERTIA_DISCOUNT);
+    addFactionsDelta(vec, item.factionDeltas, scale * INERTIA_DISCOUNT);
+  }
+
+  // Special hard-value dimension
+  if (opt.techLevels && typeof opt.techLevels === 'object') {
+    for (const lvl of Object.values(opt.techLevels)) {
+      if (Number.isFinite(lvl)) vec.special += lvl * 3.0 * scale;
+    }
+  }
+  const chains = normalizeArrayField(opt.scheduleChain).filter((c) => (
+    (typeof c === 'string' && c.trim().length > 0)
+    || (c && typeof c === 'object' && Object.keys(c).length > 0)
+  ));
+  if (chains.length > 0) vec.special += chains.length * 1.5 * scale;
+  if (opt.clearUltimatums) vec.special += 4.0 * scale;
+  if (opt.claimSingularity) vec.special += 8.0 * scale;
+  if (opt.setHasNukes) vec.special += 6.0 * scale;
+
+  let branchHasSurvival = context.hasSurvival;
+  if (!branchHasSurvival && hasSurvivalFlagOnOption(opt)) {
+    vec.special += 6.0 * scale;
+    branchHasSurvival = true;
+  }
+
+  if (Number.isFinite(opt.secretProgress)) {
+    vec.special += opt.secretProgress * 0.15 * scale;
+  } else if (opt.secretProgress && typeof opt.secretProgress === 'object') {
+    for (const pts of Object.values(opt.secretProgress)) {
+      if (Number.isFinite(pts)) vec.special += pts * 0.15 * scale;
+    }
+  }
+
+  const branchWonders = new Set(context.seenWonders);
+  const addedWonders = collectNewWonders(opt, branchWonders);
+  if (addedWonders > 0) vec.special += addedWonders * 6.0 * scale;
+
+  if (opt.worldEffects && typeof opt.worldEffects === 'object') {
+    if (Number.isFinite(opt.worldEffects.globalNuclearWinter)) {
+      vec.special += opt.worldEffects.globalNuclearWinter * -0.4 * scale;
+    } else if (Number.isFinite(opt.worldEffects.nuclearWinterDelta)) {
+      vec.special += opt.worldEffects.nuclearWinterDelta * -0.4 * scale;
+    }
+  }
+
+  const branches = extractOutcomeBranches(opt);
+  if (branches) {
+    for (const { branch, prob } of branches) {
+      if (!Number.isFinite(prob) || prob === 0) continue;
+      accumulateOption(vec, branch, scale * prob, {
+        hasSurvival: branchHasSurvival,
+        seenWonders: new Set(branchWonders),
+      });
+    }
+  }
+}
+
+function mergeDynamicPatch(opt, patch) {
+  if (!patch || typeof patch !== 'object') {
+    const copy = { ...opt };
+    delete copy.dynamicEffects;
+    return copy;
+  }
+  const mergedWonders = new Set();
+  collectNewWonders(opt, mergedWonders);
+  collectNewWonders(patch, mergedWonders);
+  let mergedSecretProgress = opt.secretProgress;
+  if (patch.secretProgress !== undefined) {
+    if (Number.isFinite(opt.secretProgress) && Number.isFinite(patch.secretProgress)) {
+      mergedSecretProgress = opt.secretProgress + patch.secretProgress;
+    } else if (
+      opt.secretProgress && typeof opt.secretProgress === 'object'
+      && patch.secretProgress && typeof patch.secretProgress === 'object'
+    ) {
+      mergedSecretProgress = { ...opt.secretProgress, ...patch.secretProgress };
+    } else {
+      mergedSecretProgress = patch.secretProgress;
+    }
+  }
+  const merged = {
+    ...opt,
+    effects: { ...(opt.effects || {}), ...(patch.effects || {}) },
+    cost: { ...(opt.cost || {}), ...(patch.cost || {}) },
+    factions: { ...(opt.factions || {}), ...(patch.factions || {}) },
+    techLevels: { ...(opt.techLevels || {}), ...(patch.techLevels || {}) },
+    setFlags: [...normalizeArrayField(opt.setFlags), ...normalizeArrayField(patch.setFlags)],
+    addWonders: [...mergedWonders],
+    inertia: [
+      ...normalizeArrayField(opt.inertia),
+      ...normalizeArrayField(opt.addInertia),
+      ...normalizeArrayField(patch.inertia),
+      ...normalizeArrayField(patch.addInertia),
+    ],
+    scheduleChain: [
+      ...normalizeArrayField(opt.scheduleChain),
+      ...normalizeArrayField(patch.scheduleChain),
+    ],
+    worldEffects: (opt.worldEffects || patch.worldEffects)
+      ? { ...(opt.worldEffects || {}), ...(patch.worldEffects || {}) }
+      : undefined,
+    setHasNukes: Boolean(opt.setHasNukes || patch.setHasNukes),
+    claimSingularity: patch.claimSingularity || opt.claimSingularity,
+    clearUltimatums: Boolean(opt.clearUltimatums || patch.clearUltimatums),
+    secretProgress: mergedSecretProgress,
+    chance: patch.chance !== undefined ? patch.chance : opt.chance,
+    outcomes: patch.outcomes !== undefined ? patch.outcomes : opt.outcomes,
+  };
+  delete merged.dynamicEffects;
+  delete merged.addWonder;
+  delete merged.addInertia;
+  return merged;
+}
+
+/**
+ * Compute normalized 11-dimension utility vector for an event option.
+ * Dimensions: 8 macro metrics (+1/pt), fiscal, faction, special.
+ * @param {object} opt
+ * @param {Array<object>} [sampleStates]
+ * @returns {Record<string, number>}
+ */
+export function computeOptionVector(opt, sampleStates) {
+  const vec = createZeroVector();
+  if (!opt || typeof opt !== 'object') return vec;
+
+  if (typeof opt.dynamicEffects === 'function') {
+    const fixtures = Array.isArray(sampleStates) && sampleStates.length > 0
+      ? sampleStates
+      : getDefaultSampleStates();
+    const inv = 1 / fixtures.length;
+    for (const rawSt of fixtures) {
+      const stClone = cloneSampleState(rawSt);
+      const sampleWorld = {
+        year: Number(rawSt?.year ?? 2020),
+        nations: {},
+        nuclearWinter: 0,
+        doomsdayClock: 15,
+      };
+      const patch = opt.dynamicEffects(stClone, sampleWorld) || null;
+      const merged = mergeDynamicPatch(opt, patch);
+      const sampleVec = createZeroVector();
+      accumulateOption(sampleVec, merged, 1, { hasSurvival: false, seenWonders: new Set() });
+      for (const k of VECTOR_KEYS) vec[k] += sampleVec[k] * inv;
+    }
+    return finalizeVector(vec);
+  }
+
+  accumulateOption(vec, opt, 1, { hasSurvival: false, seenWonders: new Set() });
+  return finalizeVector(vec);
+}
+
+function evaluateBalanceHintScore(hint, sampleStates) {
+  if (typeof hint === 'number') {
+    return Number.isFinite(hint) ? hint : null;
+  }
+  if (!hint || typeof hint !== 'object' || Array.isArray(hint)) return null;
+  const keys = Object.keys(hint);
+  if (keys.some((k) => OPTION_SHAPED_KEYS.has(k))) {
+    return sumVector(computeOptionVector(hint, sampleStates));
+  }
+  const vectorKeySet = new Set(VECTOR_KEYS);
+  if (keys.some((k) => !vectorKeySet.has(k))) return null;
+  let total = 0;
+  for (const k of VECTOR_KEYS) {
+    if (hint[k] === undefined) continue;
+    if (!Number.isFinite(hint[k])) return null;
+    total += hint[k];
+  }
+  return total;
+}
+
+/**
+ * Enforce strict 2-option non-dominated balance across interactive event option groups.
+ * Exempts fallbackOption from Pareto parity; requires fallbackOption for cond / cost.pc / cost.swissFund.
+ * @param {object} ev
+ * @param {string[]} [errors]
+ * @param {{ sampleStates?: Array<object> }} [opts]
+ * @returns {boolean}
+ */
+export function validateOptionBalance(ev, errors = [], opts = {}) {
+  const startLen = errors.length;
+  if (!ev || ev.type === 'log') return true;
+  const sampleStates = opts.sampleStates;
+  const evId = ev.id || 'unknown_event';
+
+  for (const group of OPTION_GROUP_KEYS) {
+    const raw = ev[group];
+    if (group !== 'options' && (raw === undefined || raw === null)) continue;
+    if (!Array.isArray(raw)) {
+      errors.push(`${evId}.${group}: interactive event must have strictly 2 options, got 0`);
+      continue;
+    }
+
+    const vecs = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      const opt = raw[i];
+      if (!opt || typeof opt !== 'object') {
+        errors.push(`${evId}.${group}.#${i}: option must be an object`);
+        vecs.push(createZeroVector());
+        continue;
+      }
+      const optKey = opt.key || `#${i}`;
+      const needsCondFb = typeof opt?.cond === 'function' || Boolean(opt?.cond);
+      const needsPcFb = Number(opt?.cost?.pc ?? 0) > 0;
+      const needsSwissFb = Number(opt?.cost?.swissFund ?? 0) > 0;
+      if ((needsCondFb || needsPcFb || needsSwissFb) && !hasValidFallback(opt)) {
+        const triggers = [
+          needsCondFb ? 'cond' : null,
+          needsPcFb ? 'cost.pc' : null,
+          needsSwissFb ? 'cost.swissFund' : null,
+        ].filter(Boolean).join('/');
+        errors.push(`${evId}.${group}.${optKey}: missing required fallbackOption for ${triggers}`);
+      }
+
+      const vec = computeOptionVector(opt, sampleStates);
+      vecs.push(vec);
+
+      if (opt && opt.balanceHint !== undefined) {
+        const hintScore = evaluateBalanceHintScore(opt.balanceHint, sampleStates);
+        const sampledScore = sumVector(vec);
+        if (hintScore === null) {
+          errors.push(`${evId}.${group}.${optKey}: invalid balanceHint (expected finite number, vector, or option-like object)`);
+        } else {
+          const hintDiff = Math.abs(hintScore - sampledScore);
+          if (hintDiff - BALANCE_EPS > MAX_BALANCE_HINT_DELTA) {
+            errors.push(
+              `${evId}.${group}.${optKey}: balanceHint delta ${hintDiff.toFixed(2)} exceeds ${MAX_BALANCE_HINT_DELTA.toFixed(1)} (hint=${hintScore.toFixed(2)}, sampled=${sampledScore.toFixed(2)})`,
+            );
+          }
+        }
+      }
+    }
+
+    if (raw.length !== 2) {
+      errors.push(`${evId}.${group}: interactive event must have strictly 2 options, got ${raw.length}`);
+      continue;
+    }
+
+    const [optA, optB] = raw;
+    const [vecA, vecB] = vecs;
+    let maxAB = -Infinity;
+    let maxBA = -Infinity;
+    for (const k of VECTOR_KEYS) {
+      const diffAB = vecA[k] - vecB[k];
+      if (diffAB > maxAB) maxAB = diffAB;
+      if (-diffAB > maxBA) maxBA = -diffAB;
+    }
+    if (maxAB + BALANCE_EPS < MIN_RELATIVE_TRADEOFF || maxBA + BALANCE_EPS < MIN_RELATIVE_TRADEOFF) {
+      errors.push(
+        `${evId}.${group}: violates strict relative trade-off (${optA?.key} vs ${optB?.key}: max(A-B)=${maxAB.toFixed(2)}, max(B-A)=${maxBA.toFixed(2)}, need >= ${MIN_RELATIVE_TRADEOFF.toFixed(1)})`,
+      );
+    }
+
+    const scoreA = sumVector(vecA);
+    const scoreB = sumVector(vecB);
+    const deltaS = Math.abs(scoreA - scoreB);
+    if (deltaS - BALANCE_EPS > MAX_SCORE_DELTA) {
+      errors.push(
+        `${evId}.${group}: utility gap |S(${optA?.key}) - S(${optB?.key})| = ${deltaS.toFixed(2)} exceeds ${MAX_SCORE_DELTA.toFixed(1)} (${scoreA.toFixed(2)} vs ${scoreB.toFixed(2)})`,
+      );
+    }
+  }
+
+  return errors.length === startLen;
+}
 
 function getDefaultLogicFiles(rootDir = ROOT_DIR) {
   const eventDir = path.join(rootDir, 'js', 'data', 'events');
@@ -138,7 +607,8 @@ function validateCountriesAndFlags(countries, flagsDir, errors) {
   return flagCount;
 }
 
-function validateEventsCollection(events, errors) {
+function validateEventsCollection(events, errors, opts = {}) {
+  const checkBalance = opts.checkBalance ?? true;
   if (!Array.isArray(events) || events.length === 0) {
     errors.push('ALL_EVENTS must be a non-empty array');
     return;
@@ -204,8 +674,13 @@ function validateEventsCollection(events, errors) {
         }
       }
     }
+
+    if (checkBalance) {
+      validateOptionBalance(ev, errors);
+    }
   }
 
+  const seaUnionKeys = new Set();
   for (const warnYear of [2035, 2050, 2062]) {
     const warnId = `sea_level_warning_${warnYear}`;
     const ev = byId.get(warnId);
@@ -219,11 +694,19 @@ function validateEventsCollection(events, errors) {
     if (typeof ev.cond !== 'function') {
       errors.push(`${warnId}: missing seaLevelRisk cond() guard`);
     }
-    const keys = new Set((ev.options || []).map((o) => o.key));
-    for (const requiredOpt of ['cloud_nation', 'super_seawall', 'floating_city']) {
-      if (!keys.has(requiredOpt)) {
-        errors.push(`${warnId}: missing required sea-level survival option "${requiredOpt}"`);
-      }
+    const warnOpts = Array.isArray(ev.options) ? ev.options : [];
+    if (warnOpts.length !== 2 && (!checkBalance || ev.type === 'log')) {
+      errors.push(`${warnId}: must have strictly 2 options, got ${warnOpts.length}`);
+    }
+    for (const o of warnOpts) {
+      if (o?.key) seaUnionKeys.add(o.key);
+    }
+  }
+  for (const requiredOpt of SEA_LEVEL_REQUIRED_OPTIONS) {
+    if (!seaUnionKeys.has(requiredOpt)) {
+      errors.push(
+        `sea_level_warning_2035/2050/2062: union missing required sea-level survival option "${requiredOpt}"`,
+      );
     }
   }
 }
@@ -667,7 +1150,8 @@ export function validateEvents(opts = {}) {
   const onlySet = resolveOnlyTargets(opts.only ?? null, errors);
 
   const flagCount = validateCountriesAndFlags(countries, flagsDir, errors);
-  validateEventsCollection(events, errors);
+  const checkBalance = opts.checkBalance ?? true;
+  validateEventsCollection(events, errors, { checkBalance });
   validateNoHardcodedChinese(logicFiles, logicSourceOverrides, errors);
 
   if (stage === 'm2') {
