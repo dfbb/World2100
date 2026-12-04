@@ -277,6 +277,69 @@ describe('chronicle_review.js — buildCenturyReview', () => {
 
     assert.ok(seen.size >= 18, `Expected >=18 distinct verdicts hit by scenarios, got ${seen.size}: ${[...seen].join(', ')}`);
   });
+
+  it('skips null, empty-string, and boolean values in firstFinite/firstValidRank when comparing dead peers and ranks', () => {
+    const world = createWorldState('TUV', makeRng(19));
+    const st = createCountryState('TUV', makeRng(19));
+    st.year = 2050;
+    world.year = 2050;
+    st.dead = true;
+    st.deathReason = 'submerged';
+    st.initPowerRank = true; // boolean must not coerce to #1
+
+    const expectedTuvInit = world.nations.TUV.initPowerRank;
+    const fraInit = world.nations.FRA.initPowerRank;
+    const deuInit = world.nations.DEU.initPowerRank;
+    const peers = [
+      { iso3: 'FRA', dead: true, deathYear: null, state: { iso3: 'FRA', dead: true, year: 2090, initPowerRank: true } },
+      { iso3: 'DEU', dead: true, deathYear: '', state: { iso3: 'DEU', dead: true, year: 2030, initPowerRank: '' } },
+    ];
+
+    const review = buildCenturyReview(st, world, peers);
+    assert.equal(review.rankDelta, expectedTuvInit - 193);
+    assert.equal(review.peerSummary.total, 2);
+    assert.equal(review.peerSummary.survived, 0);
+    // Player died 2050: behind FRA (2090, deathYear: null fell back to state.year), ahead of DEU (2030)
+    assert.equal(review.peerSummary.aheadCount, 1);
+    const expectedAvg = Math.round((((fraInit - 193) + (deuInit - 193)) / 2) * 10) / 10;
+    assert.equal(review.peerSummary.avgRankDelta, expectedAvg);
+  });
+
+  it('does not route negative-rankDelta comeback endings to ascendant verdict and allows prosperity_oasis', () => {
+    const world = createWorldState('CHE', makeRng(21));
+    const st = createCountryState('CHE', makeRng(21));
+    st.year = 2100;
+    world.year = 2100;
+    st.initPowerRank = 24;
+    st.powerRank = 35;
+    world.powerRankMap.CHE = 35;
+    st.prosperityRank = 3;
+    world.prosperityRankMap.CHE = 3;
+    st.happiness = 84;
+    st.warsFought = 0;
+    st.swissFund = 10;
+    st.secretLedger = [];
+
+    const oasisRev = buildCenturyReview(st, world, [], { id: 'small_rich_paradise', tier: 'comeback' });
+    assert.equal(oasisRev.rankDelta, -11);
+    assert.equal(oasisRev.verdictKey, 'review.verdict.prosperity_oasis');
+    assert.equal(oasisRev.posterOneLinerKey, 'review.poster.oasis');
+
+    // Non-oasis negative-rankDelta comeback must also avoid contradictory ascendant text
+    st.happiness = 55;
+    st.warsFought = 2;
+    const steadyRev = buildCenturyReview(st, world, [], { id: 'cloud_republic', tier: 'comeback' });
+    assert.equal(steadyRev.verdictKey.startsWith('review.verdict.ascendant_'), false);
+    assert.notEqual(steadyRev.posterOneLinerKey, 'review.poster.ascendant');
+
+    // Genuine comeback with rankDelta >= 5 still gets ascendant verdict
+    st.powerRank = 18;
+    world.powerRankMap.CHE = 18;
+    const climbRev = buildCenturyReview(st, world, [], { id: 'small_rich_paradise', tier: 'comeback' });
+    assert.equal(climbRev.rankDelta, 6);
+    assert.equal(climbRev.verdictKey, 'review.verdict.ascendant_clean');
+    assert.equal(climbRev.posterOneLinerKey, 'review.poster.ascendant');
+  });
 });
 
 describe('chronicle_review.js — buildDetailedRankings', () => {
@@ -415,6 +478,25 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
     const usa = buildDetailedRankings(createWorldState('USA', makeRng(1)), createCountryState('USA', makeRng(1)));
     assert.equal(usa.sizeGroupPercentile, 100);
     assert.equal(COUNTRIES_193.length, 193);
+  });
+
+  it('matches refreshRankings() canonical 4x default singularity multiplier when st.singularityMult === 1', () => {
+    const world = createWorldState('JPN', makeRng(15));
+    const st = createCountryState('JPN', makeRng(15));
+    world.year = 2070;
+    st.year = 2070;
+    world.singularityHolders.agi = 'JPN';
+    st.singularityTrack = 'agi';
+    st.singularityMult = 1;
+    world.nations.JPN.singularityTrack = 'agi';
+    world.nations.JPN.singularityMult = 1;
+    refreshRankings(world);
+
+    const expectedScore = Number(world.nations.JPN.powerScore.toFixed(2));
+    const res = buildDetailedRankings(world, st, [], { sortBy: 'power', lang: 'en' });
+    const playerRow = res.rows[res.playerIndex];
+    assert.equal(playerRow.iso3, 'JPN');
+    assert.equal(playerRow.powerScore, expectedScore);
   });
 });
 

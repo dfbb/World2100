@@ -77,7 +77,9 @@ function clamp(value, min, max) {
 
 function firstFinite(...candidates) {
   for (let i = 0; i < candidates.length; i += 1) {
-    const n = Number(candidates[i]);
+    const raw = candidates[i];
+    if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') continue;
+    const n = Number(raw);
     if (Number.isFinite(n)) return n;
   }
   return 0;
@@ -85,7 +87,9 @@ function firstFinite(...candidates) {
 
 function firstValidRank(...candidates) {
   for (let i = 0; i < candidates.length; i += 1) {
-    const n = Math.round(Number(candidates[i]));
+    const raw = candidates[i];
+    if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') continue;
+    const n = Math.round(Number(raw));
     if (Number.isFinite(n) && n >= 1 && n <= 193) return n;
   }
   return 100;
@@ -310,7 +314,7 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
           hasNukes,
           wonders: wondersRaw instanceof Set ? Array.from(wondersRaw) : wondersRaw,
           singularityTrack,
-          singularityMult: holdsSingularity ? Math.max(3, singularityMult) : 1,
+          singularityMult: holdsSingularity ? singularityMult : 1,
           status: 'active',
         };
         powerScore = computePowerScore(snap, evalYear, holdsSingularity);
@@ -828,7 +832,7 @@ function selectVerdictAndPoster(ctx) {
     };
   }
 
-  if (rankDelta >= 20 || endingTier === 'comeback') {
+  if (rankDelta >= 20 || (endingTier === 'comeback' && rankDelta >= 5)) {
     if (corruptTier !== 'clean') {
       return { verdictKey: 'review.verdict.ascendant_shady', posterOneLinerKey: 'review.poster.shady' };
     }
