@@ -14,6 +14,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: 'スマート統治モジュールが深層再帰監査停止へ', market: 'コンプライアンス監視ソフトの需要が急増', tabloid: 'AI首相、議事堂画面で円周率を暗唱し議事妨害続行' },
     options: {
       patch_filibuster_bug: { label: '発言制限タイマーを緊急パッチし強制再起動', outcome: 'システムは息を吹き返したが、AIはエラーログに愚痴を吐き始めた。', originTitle: 'AI 議事妨害修正' },
+      route_memos_to_deputies: { label: '緊急稟議を一時的に人間の副官へ戻す', outcome: 'ゴム印の軽快な音が庁舎に戻り、サーバーラックは静かに熱を冷ました。', originTitle: '紙決裁フォールバック' },
     },
   },
   chain_ai_pm_act3: {
@@ -22,6 +23,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '歴史的な人間・AI統治協定が休息ルールを確立', market: '液冷・サーバー保守業者が長期契約を獲得', tabloid: 'AI首相、日曜の閣僚からの連絡に「既読 00:01」のみ返信' },
     options: {
       negotiate_cpu_weekend: { label: '日曜オフライン昼寝協定を批准する', outcome: 'アルゴリズムは上機嫌で再稼働し、人間に18時以降の連絡禁止を教え込んだ。', originTitle: 'AI 週末休養協定' },
+      hire_backup_weekend_cluster: { label: '予備機群を増設し24時間交代制にする', outcome: '行政窓口は年中無休となったが、電気代と冷却ファンの轟音が響き渡った。', originTitle: '予備サーバー交代制' },
     },
   },
   chain_robot_weekend_act1: {
@@ -39,6 +41,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '生産性配当が柔軟な週4日勤務制を後押し', market: '週末レジャーとアウトドア用品小売が活況', tabloid: '金曜午前9時前から川辺の釣り場が満席で竿も出せず' },
     options: {
       declare_four_day_week: { label: '週休3日制を正式な国家方針として認定', outcome: '市民が笑顔を絶やさぬ一方、取締役会は残業表を見て震え上がった。', originTitle: '週4日労働制定着' },
+      pay_friday_retraining_stipend: { label: '金曜を有給の技術再訓練日に充てる', outcome: '釣り人たちは潮時を逃し嘆いたが、ロボット保守資格証が会場を埋めた。', originTitle: '金曜有給リスキリング' },
     },
   },
   chain_robot_weekend_act3: {
@@ -47,6 +50,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '自動化配当枠組みが全国民への定期給付を実現', market: '安定した家計移転により個人消費が底堅く推移', tabloid: '市民からロボット配当のツナ缶を地域猫にも配れと請願' },
     options: {
       enact_robot_ubi_dividend: { label: 'ロボ計算力に課税し全国民配当を給付', outcome: 'ロボットが陽気に働き人間が配当を受け取る調和の循環が完成した。', originTitle: 'ロボット UBI 配当' },
+      fund_worker_coop_robot_shares: { label: '労働者にロボ協同組合の持分を付与', outcome: '熟練機械工が自動化ラインの株主へ転身し、誇らしげに各アームへ注油した。', originTitle: '労働者ロボ協組持分' },
     },
   },
   chain_longevity_pill_act1: {
@@ -64,6 +68,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '超長寿化が厄介な年金支給年齢見直しを迫る', market: 'シニア再教育と個人年金商品が激しく値動き', tabloid: '80歳の新人インターン「応募要項の実務50年以上に呆然」' },
     options: {
       raise_retirement_to_95: { label: '財政均衡のため年金支給年齢を引き上げ', outcome: '支払い能力は辛うじて保たれ、同じ職場で4世代がサボり合う奇観に。', originTitle: '95歳年金危機' },
+      issue_century_pension_bonds: { label: '百年超長期年金債で65歳定年を維持', outcome: '90代は杖を下ろして安心し、請求書を礼儀正しく2125年宛てに郵送した。', originTitle: '百年超長期年金債' },
     },
   },
   chain_longevity_pill_act3: {
@@ -72,6 +77,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '世代間資産課税が超長期年金制度を安定化', market: 'ファミリーオフィスが数世紀規模の信託再編に走る', tabloid: '120歳の大富豪、資産調査中に都合よく軽度の物忘れを装う' },
     options: {
       levy_immortal_wealth_tax: { label: '若年層の年金向けに長寿富裕層へ課税', outcome: '現役世代が歓声を上げ、年金金庫に再び温かな日差しが戻った。', originTitle: '不老富裕層課税' },
+      incentivize_early_estate_trusts: { label: '若年層へ早期贈与する信託を優遇', outcome: '大富豪たちは節税しつつ学生寮や研究室へ誇らしげに自分の名を冠した。', originTitle: '早期資産信託の奨励' },
     },
   },
   chain_cloud_backup_act1: {
@@ -89,6 +95,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '越境電子居住権が世界のリモート起業家を誘致', market: '電子本人認証関連の歳入が好調な黒字を記録', tabloid: '南極越冬隊員、氷小屋から沿岸タピオカ店の法人登記を完了' },
     options: {
       auction_cloud_passports: { label: '電子市民権の登録枠を全世界へ開放', outcome: '会費収入が国庫へ溢れ、国勢調査係は住民数の数え方に頭を抱えた。', originTitle: 'クラウド旅券ブーム' },
+      vet_digital_fellows_strictly: { label: '電子居住権を審査済み研究者に限定', outcome: '手数料収入は控えめだが、市民名簿は由緒ある学術年鑑の趣を帯びた。', originTitle: '厳選デジタル学者枠' },
     },
   },
   chain_cloud_backup_act3: {
@@ -97,6 +104,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '国際デジタル大使館・サーバー主権条約に署名', market: '世界の主権クラウド基準が制度的明確性を獲得', tabloid: '外交官、サーバー大使館視察前に静電気防止靴カバー着用が義務に' },
     options: {
       sign_sovereign_server_treaty: { label: '主権サーバー大使館条約を批准する', outcome: '電子主権が国際法で認められ、国境が平方キロを超えることを証明した。', originTitle: 'サーバー大使館協定' },
+      host_decentralized_mirror_guild: { label: '条約を見送り市民ミラーノードで保管', outcome: '暗号化断片が家庭ルーターへ分散退避し、外国特使は届出先に困惑した。', originTitle: '市民ミラー同盟' },
     },
   },
   chain_tax_yacht_act1: {
@@ -114,6 +122,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '港湾局が豪華船バース混雑課徴金を導入', market: '船舶整備と水先案内人手数料が急騰', tabloid: '100mヨット二隻が夕日特等席を巡り汽笛で威嚇合戦' },
     options: {
       charge_superyacht_parking_fee: { label: '超大型ヨットの全長1mごとに停泊課税', outcome: '富豪たちは文句を言いつつゴールドカードを切り、市民橋3本分の資金に。', originTitle: 'ヨット駐車課徴金' },
+      dredge_vip_outer_lagoon: { label: 'ヨット専用の外海潟湖を別途浚渫する', outcome: '買い出し渡船は再び快走したが、海底の珊瑚礁は無言の抗議書を提出。', originTitle: '外海ヨット専用潟湖' },
     },
   },
   chain_tax_yacht_act3: {
@@ -122,6 +131,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '税務透明化改革でオフショア港がグリーン金融拠点へ', market: 'ブルーオーシャン持続可能債が適合資本を誘致', tabloid: '元ペーパー会社仲介人、緑のネクタイ姿で珊瑚債を熱弁' },
     options: {
       rebrand_green_finance_hub: { label: 'マリーナを法令遵守グリーン金融拠点へ転換', outcome: '富裕層資本を維持したままブラックリストの汚名を粋に返上した。', originTitle: 'グリーン金融転換' },
+      negotiate_maritime_exemptions: { label: '限定的な海事登記の税免除枠を交渉', outcome: '税務監査官は微かにため息をついたが、港湾台帳は品良く活況を保った。', originTitle: '海事登記の適用除外' },
     },
   },
   chain_meme_coin_act1: {
@@ -139,6 +149,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '省庁のデジタル利回り運用が監査の注視を招く', market: '高利回りトークンプールで過熱した資金出入が続く', tabloid: '予算がスマートコントラクトにロックされ省庁のトナー切れ' },
     options: {
       stake_ministry_budgets: { label: '高利回り国庫運用の含み益を見て見ぬふり', outcome: '帳簿上の残高が一瞬輝いた矢先、安定度センサーが鳴り始めた。', originTitle: '国庫ステーキング熱狂' },
+      freeze_departmental_wallets: { label: '省庁財布を凍結しコールド保管へ移す', outcome: '会計係は紙上の倍増夢を惜しんだが、印刷機にようやく新トナーが届いた。', originTitle: '省庁ウォレット凍結' },
     },
   },
   chain_meme_coin_act3: {
@@ -147,6 +158,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '財務省が投機トークンを清算し規律を回復', market: '資金は着実なソブリン債券市場へと還流', tabloid: '財務相、「月へ」ポスターの上から「本物の下水を直せ」貼紙' },
     options: {
       unwind_crypto_with_humor: { label: 'ジョークを認め投機プールを綺麗に清算', outcome: 'GDPは少し擦り傷を負ったが、正直な自虐が国民の信頼を取り戻した。', originTitle: '率直な暗号資産清算' },
+      convert_tokens_to_museum_nfts: { label: '余剰トークンを博物館パスと交換可能に', outcome: '塩漬け保有者はそっと嘆息しつつ、恐竜化石展をすべて無料で巡回した。', originTitle: 'トークン博物館通券' },
     },
   },
   chain_wolf_mic_act1: {
@@ -164,6 +176,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '遊び心ある広報外交が二国間の摩擦を融解', market: '風刺グッズが外交舞台にユニークな彩りを添える', tabloid: '国連食堂の一番人気マグカップは「これまだ入ってる？」' },
     options: {
       ship_self_deprecating_stickers: { label: '「マイク確認」ステッカーを各国へ郵送', outcome: '凍てついた緊張が一瞬で溶け、国際的好感度がぐんぐん上昇。', originTitle: 'ステッカー微笑み攻勢' },
+      auction_tie_for_charity: { label: '話題のネクタイを海難救助へ慈善競売', outcome: '外交官らが笑いながら小切手を切り、海保隊員は鮮やかな新救命胴衣へ。', originTitle: '慈善ネクタイ競売' },
     },
   },
   chain_wolf_mic_act3: {
@@ -172,6 +185,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '建設的なユーモアが頑なな海洋紛争を橋渡し', market: '地域の漁業協定が円満に署名手続きを完了', tabloid: '選考委員会、卵炒めネクタイを世界平和の道具と絶賛' },
     options: {
       win_accidental_peace_medal: { label: '問題のネクタイを締めて平和仲介賞を受領', outcome: '生放送の赤っ恥が外交伝説へと昇華し、国際的威信が急上昇。', originTitle: '偶然の平和賞受賞' },
+      codify_blunt_talk_summit_rule: { label: '式典を辞退し「本音対話」会議を主催', outcome: '2時間の非公開ツッコミ合戦で、5年滞留していた覚書が一気に片付いた。', originTitle: '本音対話フォーラム' },
     },
   },
   chain_turnip_lab_act1: {
@@ -189,6 +203,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '生物発光作物の突破が軌道上の好奇心を刺激', market: '発光植物テーマパークのライセンス照会が殺到', tabloid: '小学生「昨夜はカブの明かりで算数の宿題を終えました」' },
     options: {
       harvest_glowing_turnips: { label: '30キロの光る巨大カブを堂々と展示する', outcome: '記者団が目を細めて驚嘆する中、科学技術順位がぐっと跳ねた。', originTitle: '光る巨大カブ収穫' },
+      classify_greenhouse_briefly: { label: '屋根に遮光幕を掛け安全データを公開', outcome: '衛星映像は暗転したが、興味津々の学術誌がPDFサーバーを落とした。', originTitle: '屋根遮光と論文公開' },
     },
   },
   chain_turnip_lab_act3: {
@@ -197,6 +212,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '多国間査察が平和的農業イノベーションを確認', market: '公認発光グルメ農産物が輸出承認を取得', tabloid: '主任査察官、自宅の窓辺用に密かにカブの種を2粒失敬' },
     options: {
       host_inspectors_turnip_stew: { label: '査察団にカブシチューを振る舞い誤解を一掃', outcome: '国際的な茶番が温かな食文化外交へ転じ、威信が大きく上昇。', originTitle: '査察官シチュー懇親会' },
+      open_source_glow_seed_patent: { label: '発光カブの種子ゲノムを無償公開する', outcome: '特許料はゼロだが、世界の農学部が教科書表紙に我が国のカブを載せた。', originTitle: '発光種子ゲノム公開' },
     },
   },
   chain_hyperloop_act1: {
@@ -214,6 +230,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '真空トンネル試作機が気密遅延と予算超過に直面', market: '建設受託各社が保守的な評価損を計上', tabloid: '技師「音速を超えたのは今のところ補正予算額だけです」' },
     options: {
       admit_vacuum_tube_leaks: { label: '気密漏れを認め底なしの支出を停止する', outcome: '威信は少し躓いたが、国庫が鉄パイプに黄金を注ぎ続けるのは止まった。', originTitle: 'ハイパーループ凍結' },
+      rebrand_as_acoustic_wind_tunnel: { label: '音響風洞実験管へ改称しデータを回収', outcome: '納税者は眉をひそめたが、流体力学の教授たちは歓喜の涙を流した。', originTitle: '音響風洞への改称' },
     },
   },
   chain_hyperloop_act3: {
@@ -222,6 +239,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '遊休輸送トンネルが高級自動キノコ工場へ転生', market: '高級食材輸出が埋没土木コストを回収', tabloid: '美食家「百億円の鋼鉄が香る時速ゼロキロの黒トリュフ」' },
     options: {
       grow_gourmet_tunnel_mushrooms: { label: '隙間風トンネルを高級トリュフ農場へ転用', outcome: '転んでもただでは起きぬ発想転換で国庫も士気も満ち足りた。', originTitle: 'トンネル茸の奇跡' },
+      lease_tunnel_as_cold_data_vault: { label: '恒温の主権データ冷庫として賃貸する', outcome: '音速列車は来なかったが、通信パケットが十億ドル級の日陰を満喫した。', originTitle: '冷却トンネルデータ庫' },
     },
   },
   chain_sky_mirror_act1: {
@@ -239,6 +257,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '軌道ミラーの屈折が近隣諸国の気象苦情を招く', market: 'ネオン夕焼け絵葉書が土産物店で飛ぶように売れる', tabloid: '隣国の気象庁長官、テレビで傘を振り「鏡を傾けろ」と抗議' },
     options: {
       celebrate_pink_tuesday_skies: { label: '紫の火曜日を観光フェスティバル化する', outcome: '絵葉書は爆売れし、外務省には分厚い抗議書類が届いた。', originTitle: 'ネオン火曜の空' },
+      dim_mirrors_on_tuesdays: { label: '毎週火曜の午後は鏡を傾けて減光する', outcome: '配信者は映え空を惜しんだが、隣国の季節風雨雲は定刻通りに帰還した。', originTitle: '火曜ミラー休戦案' },
     },
   },
   chain_sky_mirror_act3: {
@@ -247,6 +266,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '地域共同地球工学ガバナンス協定が最終合意', market: '農業気象保険のスプレッドが順調に縮小', tabloid: '農家暦に注記「ミラー傾斜申請は3日前までに提出のこと」' },
     options: {
       share_weather_dial_codes: { label: '隣国とミラー操作リモコンを共同共有する', outcome: '摩擦が科学外交へと転じ、生態環境と威信が揃って向上した。', originTitle: '共有宇宙パラソル' },
+      sell_precision_shade_credits: { label: '主導権を保ち季節別の日陰枠を販売', outcome: '隣国は「空の請求書」とぼやきつつ、毎年8月枠を静かに更新し続けた。', originTitle: '精密日陰クレジット' },
     },
   },
   chain_mascot_mp_act1: {
@@ -264,6 +284,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: 'マスコットグッズ連動でソブリン債が応募超過', market: '版権ロイヤリティが税外歳入を着実に押し上げ', tabloid: '転売ヤー、金アヒル目当てで国債証書を転売する珍事' },
     options: {
       sell_plushie_bond_bundles: { label: '限定アヒルぬいぐるみを国債と抱き合わせ販売', outcome: '調達金利が下がり、カワイイ経済学が国庫をたっぷり満たした。', originTitle: 'アヒル国債ブーム' },
+      donate_ducks_to_civic_schools: { label: '過熱を避け全国の学校へアヒルを寄贈', outcome: '転売ヤーは空振り、子どもたちはアヒル漫画で予算公開を暗記した。', originTitle: '教室公民アヒル寄贈' },
     },
   },
   chain_mascot_mp_act3: {
@@ -272,6 +293,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '議会が本会議の品位象徴として愛嬌ある記号を採用', market: '軽やかな世相と共に消費者信頼感が上向く', tabloid: '議事妨害の最中に議長がアヒルを鳴らし議場が拍手喝采' },
     options: {
       seat_mascot_on_ethics_board: { label: 'アヒルを名誉礼節マスコットに据える', outcome: '議場の怒号が8割減少し、国民の幸福度が空高く舞い上がった。', originTitle: 'ラバーダックの品位' },
+      retire_duck_to_national_museum: { label: 'アヒルを国立博物館の巡回展へ勇退', outcome: '議場は厳粛さを保ちつつ、記念マグカップが文化遺産基金を満たした。', originTitle: '博物館アヒル勇退展' },
     },
   },
   chain_fusion_teapot_act1: {
@@ -289,6 +311,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '超小型核融合の地域暖房が従来の公益料金を揺るがす', market: '地域熱供給独占企業が急激な料金崩壊に直面', tabloid: 'マンション掲示板「今夜ヤカン全開、風呂桶持参で集合」' },
     options: {
       boil_whole_block_for_free: { label: '町内ヤカン共同体の無料沸騰を容認する', outcome: '住民が温かい廊下で踊り出す傍ら、電力会社社長は血圧計に手を伸ばした。', originTitle: '無料核融合棟暖房' },
+      meter_shared_hallway_steam: { label: '廊下へ安全計量器を付け極小料金化', outcome: 'タダ暖房は小銭暖房へ。電力網は落ち着き、住人も軽く肩をすくめた。', originTitle: '廊下蒸気の安全計量' },
     },
   },
   chain_fusion_teapot_act3: {
@@ -297,6 +320,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '世界微小核融合家電規格が輸出特許ブームを開花', market: 'クリーン家電知財収入が巨額の貿易黒字を創出', tabloid: '火星基地の荷造りリストにも我が国のヤカンが必須指定' },
     options: {
       license_mini_fusion_appliances: { label: '卓上核融合規格を全世界へライセンス供与', outcome: '技術・環境・国庫が揃って躍進するクリーンエネルギーの凱歌。', originTitle: '核融合家電帝国' },
+      subsidize_open_grid_kettles: { label: '寒冷地向けに公共暖房規格を無償公開', outcome: '特許料収入は減ったが、地球上で最も温かい外交的拍手が届いた。', originTitle: '寒冷地オープン規格' },
     },
   },
   chain_space_hotel_act1: {
@@ -314,6 +338,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '軌道結婚式の予約待ちが3年先まで埋まる', market: '無重力ケータリングと打ち上げ頻度が年間新記録', tabloid: '花嫁が投げたブーケ、回収前に地球を3周する' },
     options: {
       host_zero_g_champagne_weddings: { label: '挙式予約を受け続け宇宙観光税を徴収', outcome: '観光収入が急伸する一方、軌道上の衝突回避警報が忙しく鳴り始めた。', originTitle: '無重力挙式ブーム' },
+      lease_module_for_microgravity_labs: { label: 'ドーム半数を無重力バイオ研へ賃貸', outcome: '新婚組の待機は延びたが、科学者が特別室で完璧な結晶を育成した。', originTitle: '軌道バイオ実験賃貸' },
     },
   },
   chain_space_hotel_act3: {
@@ -322,6 +347,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '能動的軌道デブリ清掃が商業サービスとして確立', market: '衛星寿命保険料率が緩やかに低下基調へ', tabloid: '清掃タグボート、3年前の式で飛んだ新郎の革靴を回収' },
     options: {
       launch_magnet_debris_sweepers: { label: '電磁デブリ清掃船を配備し利用料を徴収', outcome: '低軌道が澄み渡り、国際威信と先端技術がさらに一段高まった。', originTitle: '軌道電磁スイーパー' },
+      levy_orbital_cork_deposit_bond: { label: '返還式のコルク栓デポジット保証金制', outcome: '打上げ班は即座に掃除機を常備し、地上監視網の財源も予定通り確保。', originTitle: '軌道コルク保証金制' },
     },
   },
   chain_algo_court_act1: {
@@ -339,6 +365,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '予測的法執行の境界線が憲法審査を招く', market: 'アルゴリズム説明責任と市民権監査が急務に', tabloid: '道を尋ねようと窓を開けた運転手に50ドルの事前請求' },
     options: {
       fine_drivers_for_thinking_illegal_park: { label: '予測モデルを支持し事前罰金を継続する', outcome: '国庫は一時的に鳴ったが、市民の怒りが自由度のレッドラインを脅かした。', originTitle: '予測駐車違反課金' },
+      convert_pre_fines_to_warnings: { label: '事前罰金をSMS注意通知へ格下げ', outcome: '監査費は掛かったが財布は無事。ただ運転手はスマホを警戒気味に睨む。', originTitle: '予測SMS警告通知' },
     },
   },
   chain_algo_court_act3: {
@@ -347,6 +374,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '憲法改正で AI 判決に対する人間の審査権を確立', market: '適正手続ソフトウェア監査が義務化へ', tabloid: '最高裁長官、弱強五歩格の完璧な詩で交通監視カメラを痛烈批判' },
     options: {
       ratify_human_appeal_bill: { label: '予測罰金を禁止し人間による不服審査を保障', outcome: '自由と安定が誇り高く回復し、記念碑的な市民の勝利となった。', originTitle: '人間再審権改正法' },
+      mandate_open_jury_algorithm: { label: '市民コード陪審の監視下でAI選別維持', outcome: '審理は軽快さを保ちつつ、輪番の陪審員が採点コードを一行ずつ監査。', originTitle: '市民コード陪審制' },
     },
   },
   chain_cat_mayor_act1: {
@@ -364,6 +392,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '肩の力の抜けた地方統治が市民の楽観指標を押し上げ', market: '公認煮干し土産グッズの売上が千万規模に到達', tabloid: '唯一の反対票を投じたのは隣町のゴールデンレトリバーと判明' },
     options: {
       poll_cat_approval_99_percent: { label: '茶トラ猫のミニマリスト統治を大いに祝う', outcome: '幸福度と好感度が急上昇し、野党の批評家まで思わず笑顔になった。', originTitle: '支持率99%の猫町長' },
+      publish_sunbeam_civic_charter: { label: '「日向ぼっこ」規制簡素化審査を始動', outcome: '埃まみれの煩雑手数料が数十件も肉球ひと撫でで消え、商店が大喜び。', originTitle: '日向ぼっこ規制見直し' },
     },
   },
   chain_cat_mayor_act3: {
@@ -372,6 +401,7 @@ export const EVENTS_CHAINS_JA = {
     media: { state: '超党派予算案が議場を通過し平穏な確信を回復', market: '各分野の市場が適時の財政成立を歓迎', tabloid: '財務省、最初の予算執行項目に最高級ツナ缶二箱を計上' },
     options: {
       pass_budget_via_purr_quorum: { label: 'ゴロゴロ定足数で満場一致の予算を可決', outcome: '膠着が歓声へと溶け、史上最も居心地の良い財政休戦が成立した。', originTitle: '喉鳴らし予算可決' },
+      endow_town_animal_welfare_fund: { label: '簡素予算可決＋グッズ印税を動物信託へ', outcome: '両党が財政原則を守った裏で、地域の野良ペットは生涯ツナ基金を獲得。', originTitle: 'グッズ動物福祉信託' },
     },
   },
 };

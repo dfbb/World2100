@@ -7,7 +7,7 @@ export const EVENTS_CULTURE_A_FR = {
       cloud_nation: { label: 'Louer des terres et lancer un État Cloud', outcome: 'Registres d’État et identités civiles migrent sans accroc sur serveurs répartis.', originTitle: 'Lancement État Cloud' },
       super_seawall: { label: 'Financer un anneau de Super-Digues en béton', outcome: 'Des digues renforcées sèchent net le parvis du parlement.', originTitle: 'Chantier Super-Digues' },
       floating_city: { label: 'Tracer les plans d’une Cité Flottante', outcome: 'Des mégastructures modulaires entrent en chantier sous les vivats.', originTitle: 'Plans Cité Flottante', fallbackOutcome: 'À court de cash, vous émettez des IOU d’urgence pour assembler des pontons côtiers.' },
-      wait_and_see: { label: 'Acheter dix mille bottes et observer', outcome: 'L’argent reste en caisse pendant que la marée gagne un demi-mètre.', originTitle: 'Report Marée Haute' },
+      wait_and_see: { label: 'Garder les fonds pour les futurs choix côtiers', outcome: 'L’argent reste au pays tandis que la marée monte ; les voies cloud et flottantes restent ouvertes.', originTitle: 'Report Marée Haute' },
     },
   },
   sea_level_warning_2050: {
@@ -18,7 +18,7 @@ export const EVENTS_CULTURE_A_FR = {
       cloud_nation: { label: 'Achever la migration vers l’État Cloud', outcome: 'La souveraineté acquiert une immortalité étanche dans des serveurs mondiaux.', originTitle: 'État Cloud Achevé' },
       super_seawall: { label: 'Rehausser les digues et pomper les terres', outcome: 'D’immenses brise-lames repoussent la houle et gardent les quartiers au sec.', originTitle: 'Forteresse de Digues' },
       floating_city: { label: 'Hisser les ponts de la Cité Flottante', outcome: 'Les quartiers d’acier flottent sans effort au gré de la houle, fascinant les touristes.', originTitle: 'Essor Cité Flottante', fallbackOutcome: 'Appuyés sur des obligations d’urgence, les chantiers soudent des pontons hors d’atteinte des vagues.' },
-      wait_and_see: { label: 'Ériger le kayak quotidien en sport national', outcome: 'La technique de rame frôle la perfection olympique tandis que l’écume lèche les seuils.', originTitle: 'Second Report Marée' },
+      wait_and_see: { label: 'Attendre à terre la cité flottante de 2062', outcome: 'Les budgets restent sur place et les coups de rame s’affûtent ; il reste une ultime fenêtre côtière.', originTitle: 'Second Report Marée' },
     },
   },
   sea_level_warning_2062: {
@@ -29,7 +29,7 @@ export const EVENTS_CULTURE_A_FR = {
       cloud_nation: { label: 'Activer l’État Cloud et les baux d’accueil', outcome: 'Même si les palmiers sombrent, {country} perdure comme première République Cloud.', originTitle: 'Arche République Cloud' },
       super_seawall: { label: 'Verrouiller les dernières écluses des Digues', outcome: 'Les équipes scellent le périmètre face aux murs d’eau et sauvent les foyers.', originTitle: 'Fermeture Super-Digues' },
       floating_city: { label: 'Activer les propulseurs de la Cité Flottante', outcome: 'Des districts entiers s’élèvent fièrement au-dessus du ressac et réécrivent le destin.', originTitle: 'Cité Flottante Finale', fallbackOutcome: 'Au bord de la tension de dette, les derniers pontons soulèvent le cœur urbain hors de l’eau.' },
-      wait_and_see: { label: 'Distribuer des tubas avant l’échéance 2070', outcome: 'Face au compte à rebours, un silence plus froid que l’océan s’installe.', originTitle: 'Dernier Sauvetage Ignoré' },
+      wait_and_see: { label: 'Sauver les réserves et parier contre 2070', outcome: 'Éviter la méga-dette calme les coffres, mais le silence avant la marée de 2070 reste glacial.', originTitle: 'Dernier Sauvetage Ignoré' },
     },
   },
   sea_coral_nursery_dividend: {

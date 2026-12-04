@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (fr).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'caps récifaux externes',
+    asset: 'droits de quai profond',
+    chokePoint: 'lignes cargo hebdo',
+    localLobby: 'ligues hôtel-armateurs',
+    exportPartner: 'pôles froids continentaux',
+    crisisTrigger: 'escales coupées par grain',
+    megaproject: 'brise-lames flottants',
+    folkSaying: 'le vent tourne avant le budget',
+    globalNiche: 'fret carbone bleu',
+    era3Dream: 'atolls récifaux autonomes',
+  },
+  landlocked: {
+    geoFeature: 'cols de bassin intérieur',
+    asset: 'cours de port sec franc',
+    chokePoint: 'ruptures d’écartement rail',
+    localLobby: 'guildes routières transit',
+    exportPartner: 'partenaire côtier lié',
+    crisisTrigger: 'hausses de péage douanier',
+    megaproject: 'tunnel de base tout-temps',
+    folkSaying: 'sans côte, le rail est notre mer',
+    globalNiche: 'relais fret en port sec',
+    era3Dream: 'aéroports dirigeables fret',
+  },
+  microstate: {
+    geoFeature: 'terrasses escarpées nettes',
+    asset: 'chartes de registre agiles',
+    chokePoint: 'foncier communal rare',
+    localLobby: 'coffres privés boutiques',
+    exportPartner: 'visiteurs de week-end',
+    crisisTrigger: 'virages fiscaux externes',
+    megaproject: 'quartier caverne étagé',
+    folkSaying: 'un éternuement secoue la chambre',
+    globalNiche: 'forums séquestre boutique',
+    era3Dream: 'cité-État jardin verticale',
+  },
+  minerals: {
+    geoFeature: 'bassins hauts minéralisés',
+    asset: 'raffinage métaux rares',
+    chokePoint: 'voies de halage terrils',
+    localLobby: 'syndicats miniers unis',
+    exportPartner: 'acheteurs cellules global',
+    crisisTrigger: 'chutes brutales métaux',
+    megaproject: 'fonderie zéro rejet',
+    folkSaying: 'quand la roche flambe, grues montent',
+    globalNiche: 'alliages raffinés tracés',
+    era3Dream: 'bourse orbitale minerais',
+  },
+  oil: {
+    geoFeature: 'cuvettes sédimentaires',
+    asset: 'fonds hydrocarbure d’État',
+    chokePoint: 'vannes d’oléoducs clés',
+    localLobby: 'consortiums pétrochimie',
+    exportPartner: 'raffineries d’outre-mer',
+    crisisTrigger: 'plongeons éclair du baril',
+    megaproject: 'pôle hydrogène-carbone',
+    folkSaying: 'sème demain tant que ça pompe',
+    globalNiche: 'charges bas-rejet brut',
+    era3Dream: 'puits géothermiques mués',
+  },
+  populous: {
+    geoFeature: 'plaines alluviales denses',
+    asset: 'vaste marché intérieur',
+    chokePoint: 'conduites d’eau géantes',
+    localLobby: 'blocs usines et syndicats',
+    exportPartner: 'chaînes négoce mondiales',
+    crisisTrigger: 'pics grains et réseau',
+    megaproject: 'aqueducs inter-bassins',
+    folkSaying: 'tasse sauvée fait rivière',
+    globalNiche: 'usines d’échelle intégrale',
+    era3Dream: 'mégapole écolo sans bouchon',
+  },
+};
+
+export default RESOURCE_PACKS;

@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_buffered: 'Produção real forte e talentos absorveram a queda—contratando engenheiros baratos.',
         outcome_bruised: 'Parques tech rasos cederam às perdas e escritórios desligaram letreiros neon.',
       },
+      poach_dotcom_engineers: { label: 'Atrair devs demitidos com vistos ágeis', outcome: 'Índices locais oscilaram enquanto labs contratavam ex-milionários pela metade.', originTitle: 'Pesca de Talentos Ponto-Com', fallbackOutcome: 'Canais fechados limitaram vagas, trazendo de volta alguns ex-alunos.' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_held: 'Nervos firmes e radar aliado devolveram céus calmos e postura diplomática.',
         outcome_rattled: 'Choque súbito no ar travou cargas e abalou comércio e confiança.',
       },
+      keep_civil_aviation_rights: { label: 'Pôr prazo na vigilância e manter voos', outcome: 'Viajantes mantiveram sapatos e dignidade enquanto chefes bufaram em sessões.', originTitle: 'Cláusula de Prazo Aéreo', fallbackOutcome: 'Tensão alta reduziu a lei a livrar livros de bolso da inspeção.' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_deterred: 'Prontidão firme e linhas ásperas frearam comboios mantendo baixas modestas.',
         outcome_shocked: 'Poder aéreo avassalador rompeu passos, ferindo produção, moral e ordem.',
       },
+      seek_tribal_neutrality_pact: { label: 'Mediar corredor neutro com anciãos', outcome: 'Vales ficaram mais calmos, mas falcões chamaram de rendição educada.', originTitle: 'Pacto Tribal Neutro', fallbackOutcome: 'Três bules de chá compraram uma trilha frágil para comboios de farinha.' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_upgraded: 'Tecnologia alta e capital subiram fábricas na cadeia rumo a ótimas margens.',
         outcome_hollowed: 'Importados baratos varreram pedidos, deixando vitrines fabris apagadas.',
       },
+      impose_safeguard_quotas: { label: 'Aplicar cotas para proteger fábricas', outcome: 'Cidades fabris mantiveram turnos; meias no varejo subiram quietinhas.', originTitle: 'Cotas de Salvaguarda Têxtil', fallbackOutcome: 'Aduana carimbou apenas travas sazonais modestas em fardos de fio.' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_insulated: 'Reservas fundas e mercados ágeis absorveram fluxos, erguendo prestígio.',
         outcome_pressured: 'Gravidade do bloco gigante apertou exportadores com atrito cambial.',
       },
+      shadow_euro_clearing_corridor: { label: 'Abrir câmara offshore de euro por taxas', outcome: 'Moeda seguiu soberana enquanto o centro absorvia liquidação continental.', originTitle: 'Liquidação Offshore de Euro', fallbackOutcome: 'Canais estreitos limitaram o plano a caixas duplos para turistas.' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_deterred: 'Dissuasão forte ou cartas estratégicas evitaram colapso, erguendo estima.',
         outcome_shocked: 'Golpe esmagador rompeu vias de transporte, abrindo forte queda econômica.',
       },
+      open_un_inspector_corridors: { label: 'Transmitir visitas abertas de inspetores', outcome: 'Câmeras acharam só adubo velho; falcões fecharam a cara e enviados cederam.', originTitle: 'Inspeção Aberta ao Vivo', fallbackOutcome: 'Inspetores fotografaram cadeados e partiram redigindo notas cautelosas.' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_contained: 'Reservas firmes e ordem cívica quebraram contágio cedo, subindo vida.',
         outcome_strained: 'Alas lotadas e caixa curto abalaram lojas e derrubaram bem-estar.',
       },
+      keep_ports_open_with_masks: { label: 'Manter portos abertos com máscaras', outcome: 'Docas e shoppings giraram enquanto prontos-socorros piscaram a noite toda.', originTitle: 'Portos Abertos & Máscaras', fallbackOutcome: 'Controles ficaram leves e farmácias zeraram máscaras ao meio-dia.' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_resilient: 'Reservas fartas ergueram diques e boias velozes, restaurando estima.',
         outcome_scarred: 'Falta de caixa deixou portos marcados e renda pesqueira em queda.',
       },
+      relocate_towns_inland: { label: 'Mover vilas para dentro e restaurar mangues', outcome: 'Mangues retomaram a costa barato; pescadores suspiraram lá no morro.', originTitle: 'Mudança de Vilas & Mangues', fallbackOutcome: 'Verba curta abriu poucos terraços secos com tendas acima da cheia.' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_exempted: 'Peso político ou blocos garantiram isenções generosas poupando fábricas.',
         outcome_pressured: 'Pressão externa forçou filtros caros em fornos, erguendo ecologia a custo.',
       },
+      pilot_domestic_clean_standards: { label: 'Lançar pilotos internos de eficiência limpa', outcome: 'Chaminés clarearam visivelmente; indústria colou faturas na câmara.', originTitle: 'Piloto de Eficiência Limpa', fallbackOutcome: 'Labs modestos trocaram apenas lâmpadas nos corredores ministeriais.' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_deterred: 'Forças firmes ou guarda-chuva aliado acalmaram nervos e subiram preparo.',
         outcome_rattled: 'Cobertura rala deu suor frio a mercados e feriu o moral regional.',
       },
+      open_six_party_hotline: { label: 'Reabrir linha direta e diálogo de pausa', outcome: 'Mercados respiraram aliviados; generais chiaram por radares adiados.', originTitle: 'Linha Direta Multilateral', fallbackOutcome: 'Enviados trocaram notas rígidas sob chiado, acalmando operadores.' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_pivoted: 'P&D fundo e capital viraram plataformas lisas rumo a telas táteis.',
         outcome_disrupted: 'Nostalgia de hardware travou apps e afundou lucros da marca líder.',
       },
+      license_touch_os_early: { label: 'Cortar teclados e licenciar SO de toque', outcome: 'Baixas contábeis doeram, mas engenheiros ficaram na era smartphone.', originTitle: 'Virada Precoce ao Toque', fallbackOutcome: 'Labs apressados lançaram aparelho híbrido com teclado e canetinha.' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_buffered: 'Colchões fartos e economia real absorveram contágio com calma.',
         outcome_frozen: 'Bancos alavancados travaram numa noite, congelando vagas e dívida.',
       },
+      guarantee_retail_deposits: { label: 'Tomar dívida para cobrir só o varejo', outcome: 'Filas nos bancos sumiram; dívida soberana disparou sob ações externas.', originTitle: 'Escudo aos Depósitos', fallbackOutcome: 'Garantia com teto acalmou pouco enquanto clientes sacavam parte.' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_anchored: 'Tesouros fundos e exportação forte ancoraram moeda e prestígio regional.',
         outcome_drained: 'Cobrir rombos vizinhos mordeu caixa interno e gerou artigos furiosos.',
       },
+      insist_on_treaty_haircuts: { label: 'Negar cheque em branco e exigir corte', outcome: 'Contribuintes aplaudiram; tabloides vizinhos desenharam planilhas frias.', originTitle: 'Linha Dura de Corte', fallbackOutcome: 'A madrugada rendeu apenas uma prorrogação gélida sem festa alguma.' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_rerouted: 'Malha férrea robusta e calma limparam gargalos rendendo pontos verdes.',
         outcome_grounded: 'Trilhos curtos prenderam delegados em terminais, ferindo varejo semanal.',
       },
+      subsidize_airlines_and_hotels: { label: 'Subsidiar hotéis e aliviar retomada aérea', outcome: 'Retidos sorriram nos bufês; faturas do caixa e filtros sofreram.', originTitle: 'Alívio Aéreo & Hotéis', fallbackOutcome: 'Cofre fino pagou pouco além de cobertores extras e café solúvel.' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_stabilized: 'Colchão fiscal farto e calma firme absorveram pautas sem rachar.',
         outcome_fractured: 'Cofres vazios não fecharam abismos, paralisando avenidas a alto custo.',
       },
+      fast_track_municipal_elections: { label: 'Antecipar eleições locais por alívio', outcome: 'Hashtags viraram santinhos — subindo liberdade em transição agitada.', originTitle: 'Voto Local Antecipado', fallbackOutcome: 'Urnas rápidas abriram conselho piloto cheio de blogueiros incansáveis.' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_hardened: 'Engenharia de ponta blindou diques e puxou tecnologia segura na rede.',
         outcome_crisis: 'Desligamentos velozes superaram reposição, ferindo indústria e verde.',
       },
+      import_emergency_lng_bridge: { label: 'Parar usinas e importar GNL caro', outcome: 'Luz seguiu acesa nas casas; faturas navais e fuligem dispararam.', originTitle: 'Ponte Emergencial de GNL', fallbackOutcome: 'Falta de navios reativou caldeiras velhas a carvão no pico frio.' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_leveraged: 'Previsões sólidas tornaram o porto reformado mina de comércio regional.',
         outcome_indebted: 'Carga rala transformou parcelas em dor de cabeça fiscal contínua.',
       },
+      co_finance_domestic_feeder_rail: { label: 'Recusar arrendamento e bancar ramal local', outcome: 'Soberania portuária intacta, embora a obra andasse em passo turístico.', originTitle: 'Ramal Férreo Próprio', fallbackOutcome: 'Caixa apertado trocou dormentes e quadros de horário em estações.' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_sovereign_fund: 'Poupança soberana farta cobriu perdas sem cortar salários.',
         outcome_budget_crunch: 'Fundos vazios forçaram cortes duros e solavancos na moeda.',
       },
+      devalue_and_push_non_oil_exports: { label: 'Desvalorizar moeda pró-exportações', outcome: 'Importados ficaram caros e doeram; oficinas locais ganharam pedidos.', originTitle: 'Virada Não-Petroleira', fallbackOutcome: 'Câmbio assustou compras enquanto agro e serviços subiram de leve.' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_funded: 'Peso diplomático e blocos liberaram verba dura a corais e ecologia.',
         outcome_exposed: 'Promessas vazias deixaram marés batendo mais forte nas praias baixas.',
       },
+      issue_blue_sovereignty_bonds: { label: 'Emitir títulos azuis de resiliência já', outcome: 'Pulou promessas lentas para erguer diques cedo, pagando juros limpos.', originTitle: 'Títulos Soberanos Azuis', fallbackOutcome: 'Compradores cautelosos pagaram só o primeiro anel de boias de maré.' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_attracted: 'Regras previsíveis trouxeram bancos e cargas direto aos seus cofres.',
         outcome_tangled: 'Nó entre canais travou cadeias frágeis e arranhou crescimento.',
       },
+      offer_fast_track_ferry_waivers: { label: 'Subsidiar isenções temporárias de balsa', outcome: 'Peixe e queijo chegaram no prazo sob sobrancelhas de juristas.', originTitle: 'Isenção Aduaneira de Balsa', fallbackOutcome: 'Portos abriram apenas uma faixa noturna estreita para perecíveis.' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_rerouted: 'Exportadores ágeis viraram muros tarifários em trampolim tecnológico.',
         outcome_squeezed: 'Barreiras morderam margens estreitas, cortando turnos na costa.',
       },
+      negotiate_bilateral_exemptions: { label: 'Trocar compra rural por isenção tarifária', outcome: 'Exportadores respiraram; falcões zombaram da notinha educada.', originTitle: 'Isenção Tarifária Bilateral', fallbackOutcome: 'Enviados trouxeram cartas vagas que acalmaram o nervosismo no cais.' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_reclaimed: 'Gestão firme mandou energia barata e GPUs direto às universidades.',
         outcome_stranded: 'Represa sobrando ficou ociosa quando mineradores fugiram rápido.',
       },
+      convert_hangars_to_render_farms: { label: 'Converter galpões em fazendas de render', outcome: 'GPUs trocaram moedas por filmes de monstro — luz alta, PIB melhor.', originTitle: 'Mina Vira Estúdio Render', fallbackOutcome: 'Alguns galpões alugaram placas ociosas para clima universitário.' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_buffered: 'Estoques fundos e caixa forte cruzaram calmos duas semanas paradas.',
         outcome_delayed: 'Linhas enxutas travaram breve, empurrando preços de atacado acima.',
       },
+      airlift_critical_parts_express: { label: 'Fretar jatos para peças críticas urgentes', outcome: 'Fábricas e clínicas seguiram cheias; fretes e emissões decolaram.', originTitle: 'Ponte Aérea de Peças', fallbackOutcome: 'Caixa modesto fretou dois cargueiros antigos com insulina e café.' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_held: 'Apoio aliado e defesa firme seguraram cidades, ganhando admiração.',
         outcome_strained: 'Corte energético e isolamento golpearam forte produção e calma.',
       },
+      broker_emergency_grain_corridor: { label: 'Priorizar corredores de grãos e gás', outcome: 'Pão e aquecedores firmes enquanto a verba militar perdia uma fatia.', originTitle: 'Corredor de Grãos & Gás', fallbackOutcome: 'Trens na divisa andaram lentos, segurando farinha abaixo do pânico.' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_defended: 'Reservas fundas e baixa dívida externa apararam saídas de capital limpo.',
         outcome_devalued: 'Especuladores furaram reservas rasas, subindo inflação importada.',
       },
+      float_currency_for_exporters: { label: 'Deixar câmbio flutuar e poupar reservas', outcome: 'Exportadores e resorts vibraram; café importado dobrou à noite.', originTitle: 'Colchão de Câmbio Livre', fallbackOutcome: 'Após um mês tenso, os cofres resistiram sem queimar o ouro.' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_augmented: 'Fluência tech alta virou modelos fundacionais em querosene exportador.',
         outcome_displaced: 'Vagas júniores de serviço sumiram rápido, agitando escritórios.',
       },
+      certify_human_crafted_services: { label: 'Certificar polos "100% Feitos por Humanos"', outcome: 'Clientes fartos de bots pagaram mais, mas AI de ponta atrasou.', originTitle: 'Selo 100% Humano', fallbackOutcome: 'Guildas imprimiram selos "Zero Alucinação" para acalmar clientes.' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_essential: 'Nicho insubstituível e abertura renderam royalties e peso contínuos.',
         outcome_sidelined: 'Sem gargalo decisivo, megasubsídios externos sugaram encomendas.',
       },
+      sign_multilateral_chip_commons: { label: 'Trocar bloqueios por pacto aberto de chips', outcome: 'Cúpulas aplaudiram, mas sobrou menos poder na guerra de subsídios.', originTitle: 'Pacto Aberto de Chips', fallbackOutcome: 'Enviados sorriram na foto e voltaram a subsidiar suas fábricas.' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_PT = {
         outcome_monetized: 'Energia verde farta e rede ágil renderam impostos e peso técnico.',
         outcome_browned_out: 'Subestações lotadas piscaram em noites quentes, irritando eleitores.',
       },
+      mandate_waste_heat_district_grid: { label: 'Limitar racks e aquecer casas com sobra', outcome: 'Moradores tomaram banho de calor de GPU; nuvens miraram desertos.', originTitle: 'Rede Térmica de Servidores', fallbackOutcome: 'Verba curta levou calor grátis só a duas quadras vizinhas aos racks.' },
     },
   },
   hist_2025_lunar_south_pole_race: {

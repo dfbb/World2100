@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (es).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'cabos de arrecife exterior',
+    asset: 'atraques de gran calado',
+    chokePoint: 'rutas navales semanales',
+    localLobby: 'ligas naviero-hoteleras',
+    exportPartner: 'nodos fríos continentales',
+    crisisTrigger: 'escalas paradas por temporal',
+    megaproject: 'red de diques flotantes',
+    folkSaying: 'el viento vira antes que el gasto',
+    globalNiche: 'naviera de carbono azul',
+    era3Dream: 'atolones autosuficientes',
+  },
+  landlocked: {
+    geoFeature: 'pasos de cuenca interior',
+    asset: 'patios secos aduaneros',
+    chokePoint: 'cambios de trocha férrea',
+    localLobby: 'gremios de carga vial',
+    exportPartner: 'socio costero por tratado',
+    crisisTrigger: 'alzas de peaje fronterizo',
+    megaproject: 'túnel base todo clima',
+    folkSaying: 'sin costa, el riel es nuestro mar',
+    globalNiche: 'relevos de puerto seco',
+    era3Dream: 'puertos aéreos de carga',
+  },
+  microstate: {
+    geoFeature: 'terrazas escarpadas compactas',
+    asset: 'registros ágiles soberanos',
+    chokePoint: 'escaso suelo municipal',
+    localLobby: 'dueños de bóvedas boutique',
+    exportPartner: 'visitantes de fin de semana',
+    crisisTrigger: 'giros fiscales extranjeros',
+    megaproject: 'distrito en cavernas',
+    folkSaying: 'un estornudo mueve el pleno',
+    globalNiche: 'foros boutique de custodia',
+    era3Dream: 'ciudad-Estado jardín vertical',
+  },
+  minerals: {
+    geoFeature: 'cuencas altas metalíferas',
+    asset: 'líneas de refino raro',
+    chokePoint: 'ramales de relave minero',
+    localLobby: 'sindicatos mineros unidos',
+    exportPartner: 'compradores de celdas',
+    crisisTrigger: 'desplomes de metales spot',
+    megaproject: 'parque fundidor cero vertido',
+    folkSaying: 'cuando arde la roca, suben grúas',
+    globalNiche: 'refino trazable de aleación',
+    era3Dream: 'cámara orbital de mineral',
+  },
+  oil: {
+    geoFeature: 'estratos sedimentarios de crudo',
+    asset: 'fondo soberano de crudo',
+    chokePoint: 'colectores de oleoducto',
+    localLobby: 'consorcios petroquímicos',
+    exportPartner: 'refinerías de ultramar',
+    crisisTrigger: 'caídas súbitas del barril',
+    megaproject: 'polo verde hidrógeno-carbono',
+    folkSaying: 'siembra hoy mientras bombea',
+    globalNiche: 'insumos de baja emisión',
+    era3Dream: 'pozos geotérmicos reconvertidos',
+  },
+  populous: {
+    geoFeature: 'llanuras aluviales densas',
+    asset: 'vasto mercado interno',
+    chokePoint: 'acueductos metropolitanos',
+    localLobby: 'bloques fabriles y obreros',
+    exportPartner: 'cadenas minoristas globales',
+    crisisTrigger: 'picos de grano y red eléctrica',
+    megaproject: 'malla hídrica intercuenca',
+    folkSaying: 'una taza ahorrada hace río',
+    globalNiche: 'fábricas integrales a escala',
+    era3Dream: 'megaciudad ecológica sin atascos',
+  },
+};
+
+export default RESOURCE_PACKS;

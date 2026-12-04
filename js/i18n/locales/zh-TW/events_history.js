@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_buffered: '厚實的宏觀體量與科技底蘊消化了跨洋賣壓，少數優質實驗室反倒低價撿回一批人才。',
         outcome_bruised: '本土薄弱的科技園區沒能頂住估值雪崩，幾家剛掛牌的軟體社連夜摘下了霓虹招牌。',
       },
+      poach_dotcom_engineers: { label: '趁低發簽證打包挖角失業工程師', outcome: '本土股市晃了半天，實驗室卻用半價薪水招滿了一整層矽谷逃兵。', originTitle: '低價挖角科網工程師', fallbackOutcome: '對外管道偏窄，只能發幾封客氣電郵把本國留洋工程師請回來。' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_held: '憑藉嚴密制度穩定性與盟友協防，秩序迅捷恢復且國際威望逆勢上揚。',
         outcome_rattled: '突發安全震盪擊穿機場調度，經濟增速與治安滿意度同時被扯出一道口子。',
       },
+      keep_civil_aviation_rights: { label: '加設司法日落條款並保留基本通關權', outcome: '機場保留了穿鞋尊嚴與貨運效率，代價是情報高官在聽證會上拍碎茶杯。', originTitle: '安檢日落條款', fallbackOutcome: '局勢緊張令日落條款被迫縮水，僅勉強守住了旅客隨身書報免審。' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_deterred: '高昂的常規軍備與防線令遠征車隊望而卻步，全國以輕度摩擦守住了山地門戶。',
         outcome_shocked: '實力懸殊下重要關隘被閃電突破，經濟、民生與秩序遭到多年難癒的重創。',
       },
+      seek_tribal_neutrality_pact: { label: '召集部族長老斡旋停火與中立走廊', outcome: '山谷少響了幾輪砲聲，只是主戰派指責這份協議寫得像委婉投降書。', originTitle: '山谷部族中立斡旋', fallbackOutcome: '長老茶會喝光三壺紅茶，僅換來一條勉強通行的騾馬糧道。' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_upgraded: '憑藉厚實的研發與經濟底座順利躍升為高端配套中心，利潤率不降反升。',
         outcome_hollowed: '低端訂單像潮水般外流，部分鐵鏽城區的百貨大樓貼出了清倉告示。',
       },
+      impose_safeguard_quotas: { label: '啟動臨時紡織配額硬護老廠飯碗', outcome: '老廠工人們歡呼續命五年，超市裡的襪子價格也順便悄悄漲了一截。', originTitle: '老工業帶配額護盤', fallbackOutcome: '海關表冊堆滿桌面，只給幾類棉紗拉上了象徵性的緩衝閘門。' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_insulated: '強勁經濟體量與充裕金庫反而吸收了避險資本，本幣威望更上一層。',
         outcome_pressured: '受鄰區超大貨幣圈磁吸擠壓，外貿小微企業面臨著匯兌與成本雙重壓力。',
       },
+      shadow_euro_clearing_corridor: { label: '開放離岸歐元清算通道搶賺過路費', outcome: '本幣照用不誤，金融城卻順手把半個大陸的債券清算生意搬進自家機房。', originTitle: '離岸歐元清算樞紐', fallbackOutcome: '跨境介面受限，銀行只來得及給遊客多裝了幾台雙幣提款機。' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_deterred: '憑藉威懾軍備或戰略底牌令對手心生忌憚，邊防穩住並贏得了空前威望。',
         outcome_shocked: '面對壓倒性立體突擊，關鍵樞紐與經濟動脈遭受重挫，恢復期漫長而艱難。',
       },
+      open_un_inspector_corridors: { label: '敞開倉庫大門請核查員現場直播拆箱', outcome: '鏡頭前只拍出幾箱過期化肥，國際輿論略顯鬆動，軍方鷹派卻臉色鐵青。', originTitle: '直播迎檢透明博弈', fallbackOutcome: '核查團拍完倉庫封條就匆匆登機，只留下一份措辭謹慎的附錄。' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_contained: '充足財政與有序執行力將傳播鏈精準掐斷在口岸與病房內，人均預期壽命反升。',
         outcome_strained: '醫療冗餘不足疊加財政緊張，街頭口罩漲價與醫院擠兌拉低了短期民生分。',
       },
+      keep_ports_open_with_masks: { label: '保持口岸暢通，僅派發口罩與自願申報', outcome: '貨運與商場保住了人氣，外送與急診室卻同時拉響了連軸轉警報。', originTitle: '口岸暢通口罩應對', fallbackOutcome: '口岸按兵不動，藥局門口的草本沖劑和口罩倒是先售罄了。' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_resilient: '憑藉充裕財政迅速兜底重建防波堤與預警塔，災民安居而國際聲譽逆勢上升。',
         outcome_scarred: '預算拮據導致重建步履維艱，漁港經濟與居民心理創傷持續了好幾個夏天。',
       },
+      relocate_towns_inland: { label: '把低窪漁村整體遷往高地並退灘還林', outcome: '紅樹林重新佔領了海岸線，省下水泥錢卻讓老漁民對著山坡直嘆氣。', originTitle: '漁村內遷紅樹林', fallbackOutcome: '搬遷預算拮据，只先在半山腰劃出幾片臨時帳篷高地。' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_exempted: '憑藉龐大工業體量或盟友掩護成功繞開剛性約束，工廠繼續冒煙卻遭到全球環保派唾罵。',
         outcome_pressured: '在多邊輿論壓迫下被迫接受高價技改指標，工業老闆捂著荷包開始了綠色改造。',
       },
+      pilot_domestic_clean_standards: { label: '先推本土潔淨能效試點換取綠牌口碑', outcome: '煙囪確實淡了兩分，只是重工協會連夜把電費帳單貼滿了國會布告欄。', originTitle: '本土潔淨能效試點', fallbackOutcome: '技術儲備尚淺，只能先把部會大樓的走廊鎢絲燈換成省電燈泡。' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_deterred: '憑藉雄厚軍力、盟友保護傘或反制底牌穩住陣腳，街市照常運轉且外交加分。',
         outcome_rattled: '反導攔截網捉襟見肘，資本市場與周邊漁港同時陷入一陣不安的冷汗。',
       },
+      open_six_party_hotline: { label: '重啟多方熱線與糧食能源換凍結合談', outcome: '股市和市民鬆了半口氣，將軍們則抱怨談判桌上浪費了採購雷達的時機。', originTitle: '多方熱線外交斡旋', fallbackOutcome: '熱線撥通三分鐘後變成互相唸稿，至少股市沒再繼續跳水。' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_pivoted: '過硬的研發底子與充裕資金支撐生態迅速轉舵，傳統電子巨輪穩穩駛入智慧時代。',
         outcome_disrupted: '路徑依賴鎖死了軟體轉型，曾經稱霸全球街頭的國民手機品牌獲利在幾年內雪崩。',
       },
+      license_touch_os_early: { label: '忍痛砍掉鍵盤產線，高價授權觸控系統', outcome: '老廠裁員與授權費疼得齜牙咧嘴，但至少沒淪為敲核桃專用機博物館。', originTitle: '忍痛轉向觸控生態', fallbackOutcome: '研發轉彎太慢，勉強湊出一款既帶滑蓋鍵盤又帶觸控筆的混血機。' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_buffered: '豐厚的國庫儲備與穩健實業底盤順利吸乾了外溢毒帳，銀行穩步度險。',
         outcome_frozen: '高槓桿影子銀行一夜窒息，房價與職缺雙雙冰封並拖累國債急劇攀升。',
       },
+      guarantee_retail_deposits: { label: '舉債全額兜底居民儲蓄，讓債權人吞虧', outcome: '提款機前長隊散去，主權債務曲線卻一飛沖天並引來海外債主連環訴訟。', originTitle: '舉債兜底居民存款', fallbackOutcome: '擔保額度被迫封頂，存戶排著長隊先領走了一半活期現金。' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_anchored: '厚實國庫與強健經濟穩穩兜住了區域金融盤子，贏得貨幣圈霸主聲望與穩定紅利。',
         outcome_drained: '掏出救命錢後發現自家金庫與財政餘糧也被抽空一大塊，國內納稅人罵聲四起。',
       },
+      insist_on_treaty_haircuts: { label: '拒絕無限兜底，堅持先削債再談援助', outcome: '本國納稅人鼓掌稱快，鄰國報紙卻把你的財長畫成了鐵石心腸的帳房先生。', originTitle: '堅持先削債再援助', fallbackOutcome: '談判僵持到凌晨四點，最終只簽出一份誰都不滿意的延期備忘錄。' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_rerouted: '發達的高效基建與鎮定治理火速分流了客貨運輸，順道贏來一波低碳生態口碑。',
         outcome_grounded: '鐵海接駁準備不足導致口岸與機場滯留爆滿，旅遊和物流單週失血慘重。',
       },
+      subsidize_airlines_and_hotels: { label: '財政補貼滯留旅館並放寬航司復飛評估', outcome: '旅客們在免費自助餐前重展笑顏，國庫帳單與引擎濾芯損耗卻雙雙飆升。', originTitle: '滯留旅客旅館補貼', fallbackOutcome: '手頭緊巴，只能給滯留航廈的旅客多發幾條印著國徽的毛毯。' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_stabilized: '雄厚現金儲備與穩健治安秩序化險為夷，平價麵包與改革承諾穩住了大局。',
         outcome_fractured: '空虛國庫無力安撫劇烈裂痕，城市停擺與動盪將國家拽入了漫長寒冬。',
       },
+      fast_track_municipal_elections: { label: '提前開放地方議會直選釋放街頭壓力', outcome: '廣場口號變成了競選傳單，自由與口碑齊飛，但短期政局顛簸得像越野車。', originTitle: '提前開放地方直選', fallbackOutcome: '選務倉促上馬，先在首都試點選出了一批愛發長文的社區代表。' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_hardened: '過硬工程科技扛下了超強安全升級，濱海電廠成功加固且推動了一波尖端能源研發。',
         outcome_crisis: '應急技改跟不上機組關停節奏，夏季尖峰停電危機狠狠啃了一口工業與生態。',
       },
+      import_emergency_lng_bridge: { label: '全線停機並天價搶購液化天然氣頂峰', outcome: '居民不用摸黑做飯了，代價是港口運煤船排成長龍、國庫與碳表一起發黑。', originTitle: '天價搶購燃氣頂峰', fallbackOutcome: '海外船期告急，只得重啟幾座積灰的舊火電鍋爐硬撐寒冬。' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_leveraged: '穩健的經濟與財政實力撐住了前期投入，新港如期投運成為區域轉運金雞母。',
         outcome_indebted: '貨櫃吞吐量遠遜預期，飆升的工程帳單讓未來幾年預算表頻頻告急。',
       },
+      co_finance_domestic_feeder_rail: { label: '拒簽長租約，自掏腰包先修本土支線', outcome: '港口主權一寸未讓且口碑極佳，只是自籌工期慢得像一列觀光小火車。', originTitle: '自籌本土支線鐵路', fallbackOutcome: '國庫精打細算，先替幾座老車站換上了嶄新枕木和時刻表。' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_sovereign_fund: '提前存下的厚實主權儲蓄順利墊平了油價落差，民生支出穩如泰山。',
         outcome_budget_crunch: '缺少緩衝墊的國庫一夜間斷糧，津貼削減與匯市波動同時砸向街頭。',
       },
+      devalue_and_push_non_oil_exports: { label: '順勢貶值本幣，倒逼非油產業出海轉型', outcome: '進口精品瞬間變貴引發滿城牢騷，但本土加工廠和科技園悄悄拿到了訂單。', originTitle: '貶值倒逼非油轉型', fallbackOutcome: '匯率波動嚇壞進口商，好在農產品和軟體外包略微回溫。' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_funded: '藉助外交威望與盟友網路拿到實打實適應基金，環礁防波工程有了著落。',
         outcome_exposed: '承諾空心化讓海平面壓力愈發緊迫，島民看著日漸逼近的潮水滿心憂慮。',
       },
+      issue_blue_sovereignty_bonds: { label: '不等他國簽支票，自發藍色海洋主權債', outcome: '把珊瑚礁保護打包成金融債券，提前拿到工程款也順手添了一筆綠債利息。', originTitle: '藍色海洋主權債', fallbackOutcome: '債市認購略顯謹慎，僅籌夠首批潮汐監測浮標的費用。' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_attracted: '穩健營商環境成功接住出逃的投行與貨運中樞，商辦租金與稅收雙雙大漲。',
         outcome_tangled: '本國供應鏈與對岸高度綁定卻未能及時接住，滯留關單拉低了單季經濟活力。',
       },
+      offer_fast_track_ferry_waivers: { label: '財政補貼臨時渡輪豁免，先保鮮貨通關', outcome: '超市起司和鮮魚準時上架，雖然布魯塞爾法務官皺著眉記了你一筆破例帳。', originTitle: '渡輪通關臨時豁免', fallbackOutcome: '只能給冷鏈貨車開了一條窄窄的夜間優先通道救急。' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_rerouted: '靈活的工業體系與多邊盟友市場迅速接盤，順勢逼出一段自研升級小高潮。',
         outcome_squeezed: '單一客戶依賴疊加高額懲罰關稅令工廠獲利驟降，沿海園區一度縮減班次。',
       },
+      negotiate_bilateral_exemptions: { label: '派團赴美加購農產品換取核心關稅豁免', outcome: '出口商長舒一口氣，強硬派卻吐槽這趟採購清單買得比週年慶還客氣。', originTitle: '採購換關稅豁免', fallbackOutcome: '特使團帶回幾頁措辭模糊的豁免意向書，勉強穩住港口情緒。' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_reclaimed: '藉著科研秩序與穩定治理將算力資源與富餘水電轉回大學與民生，一舉兩得。',
         outcome_stranded: '過量電廠投資一時無人接盤，算力泡沫退潮留下一堆待售的鋁殼鐵箱。',
       },
+      convert_hangars_to_render_farms: { label: '補貼舊礦場轉型影視算繪與算力外包', outcome: '嗡嗡作響的顯卡從挖空氣幣改成算繪怪獸電影，電錶照轉但GDP漂亮多了。', originTitle: '礦場轉型影視算繪', fallbackOutcome: '算力改造偏慢，幾間機房先用來幫大學跑氣象模擬掙電費。' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_buffered: '靠著厚實倉儲與財力輕鬆扛住兩週斷航，甚至小秀了一把供應鏈韌性。',
         outcome_delayed: '零庫存生產模式在堵船面前原形畢露，幾條裝配線停工數日且通膨小幅升溫。',
       },
+      airlift_critical_parts_express: { label: '砸錢包機空運晶片與急需醫藥零件', outcome: '工廠和藥局沒斷檔，只是碳排放曲線和財政包機帳單一起起飛了。', originTitle: '包機空運救急零件', fallbackOutcome: '經費只夠包下兩架老貨機，優先運回醫院耗材與咖啡豆。' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_held: '憑藉鐵血防務意志或結盟體系硬生生頂住寒冬猛攻，贏得了世界尊重。',
         outcome_strained: '能源與糧道受創疊加孤立無援，經濟產能與社會秩序在寒冬裡劇烈承壓。',
       },
+      broker_emergency_grain_corridor: { label: '力推陸海聯運糧食走廊並補貼冬日燃氣', outcome: '麵包和暖氣勉強保住，代價是軍備撥款被挪走一截、鷹派頻頻嘆氣。', originTitle: '糧食走廊與冬日補貼', fallbackOutcome: '糧車在邊境排起長龍，至少先把麵粉價格按在了恐慌線以下。' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_defended: '充盈的外匯存底與輕量級外債輕鬆抗住了資本回流抽血，市場紛紛按讚金融韌性。',
         outcome_devalued: '淺薄外儲被空頭幾天打穿，輸入性通膨疊加外債滾雪球讓菜價飆漲不止。',
       },
+      float_currency_for_exporters: { label: '放手讓匯率隨行就市，保住儲備促出口', outcome: '出口商和海濱旅遊業笑得合不攏嘴，超市進口咖啡卻一夜貴成了奢侈品。', originTitle: '匯率浮動保儲備', fallbackOutcome: '市場匯率晃悠了幾週，央行總算沒把家底打光。' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_augmented: '深厚的研發儲備與靈活經濟結構把聊天機器人化為倍增器，人均產出原地起飛。',
         outcome_displaced: '基礎外包與初級客服席位大量被自動工具搶走，白領就業街區焦慮情緒升溫。',
       },
+      certify_human_crafted_services: { label: '推出「純手工人類客服與審計」認證標章', outcome: '受夠了跳針機器人的海外客戶鼓掌買單，但前沿算力追趕腳步慢了半拍。', originTitle: '純人類服務認證', fallbackOutcome: '產業公會印了一批「絕無幻覺」貼紙，穩住了老客戶情緒。' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_essential: '憑藉不可替代的核心技術門檻與開放身位左右逢源，國庫收稅與聲望齊齊拉滿。',
         outcome_sidelined: '由於缺少硬派底牌在補貼大戰中被巨頭繞道分流，本土配套廠感到了涼意。',
       },
+      sign_multilateral_chip_commons: { label: '拒玩卡脖子博弈，倡議開放供應鏈互保', outcome: '在達沃斯贏得滿堂掌聲，代價是補貼大賽裡少了塊最硬的談判籌碼。', originTitle: '開放晶片互保倡議', fallbackOutcome: '各方代表禮貌鼓掌合影後，轉身繼續給自家晶圓廠簽支票。' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_TW = {
         outcome_monetized: '靠雄厚綠電底盤與充裕資本將海外天價算力單變成滾滾財政稅源，科技與環保雙豐收。',
         outcome_browned_out: '火急火燎盲目接單擠爆了老舊電網，夏夜居民區電壓不穩跳電頻頻引來抱怨。',
       },
+      mandate_waste_heat_district_grid: { label: '限批新機房，強制現有算力餘熱併網供暖', outcome: '市民靠顯卡餘熱洗上了熱水澡，幾家算力巨頭卻拎著機櫃改飛隔壁沙漠。', originTitle: '機房餘熱民生供暖', fallbackOutcome: '管網改造工期偏緊，先給緊鄰機房的兩個街區接上了免費暖氣。' },
     },
   },
   hist_2025_lunar_south_pole_race: {

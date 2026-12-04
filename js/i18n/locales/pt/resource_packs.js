@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (pt).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'pontais de recife externo',
+    asset: 'berços de calado profundo',
+    chokePoint: 'rotas semanais de abasto',
+    localLobby: 'ligas navais e hoteleiras',
+    exportPartner: 'polos frios continentais',
+    crisisTrigger: 'escalas paradas por vento',
+    megaproject: 'grade de molhe flutuante',
+    folkSaying: 'o vento vira antes da verba',
+    globalNiche: 'frete de carbono azul',
+    era3Dream: 'atóis de energia própria',
+  },
+  landlocked: {
+    geoFeature: 'passos de divisor interno',
+    asset: 'pátios de porto seco',
+    chokePoint: 'trocas de bitola na divisa',
+    localLobby: 'guildas de frete rodoviário',
+    exportPartner: 'parceiro de corredor pactuado',
+    crisisTrigger: 'alta de pedágio aduaneiro',
+    megaproject: 'túnel-base toda estação',
+    folkSaying: 'sem costa, o trilho é estrada',
+    globalNiche: 'revezamento de porto seco',
+    era3Dream: 'aeroportos de dirigível',
+  },
+  microstate: {
+    geoFeature: 'terraços íngremes curtos',
+    asset: 'registros ágeis de firma',
+    chokePoint: 'solo municipal escasso',
+    localLobby: 'donos de cofres boutique',
+    exportPartner: 'visitantes de fim de semana',
+    crisisTrigger: 'virada fiscal no exterior',
+    megaproject: 'distrito em cavernas',
+    folkSaying: 'um espirro move a câmara',
+    globalNiche: 'câmaras de custódia fina',
+    era3Dream: 'cidade-jardim vertical',
+  },
+  minerals: {
+    geoFeature: 'bacias altas de minério',
+    asset: 'linhas de refino raro',
+    chokePoint: 'ramais de dique de rejeito',
+    localLobby: 'blocos e sindicatos minerais',
+    exportPartner: 'compradores de células',
+    crisisTrigger: 'tombo súbito dos metais',
+    megaproject: 'fundição de rejeito zero',
+    folkSaying: 'quando a pedra sobe, há obra',
+    globalNiche: 'ligas de origem rastreada',
+    era3Dream: 'bolsa orbital de minério',
+  },
+  oil: {
+    geoFeature: 'jazidas sedimentares de óleo',
+    asset: 'fundo soberano energético',
+    chokePoint: 'válvulas de duto tronco',
+    localLobby: 'consórcios petroquímicos',
+    exportPartner: 'frotas de refino externas',
+    crisisTrigger: 'queda relâmpago do barril',
+    megaproject: 'polo de hidrogênio verde',
+    folkSaying: 'plante hoje com a bomba ativa',
+    globalNiche: 'insumo de baixa emissão',
+    era3Dream: 'poços geotérmicos reusados',
+  },
+  populous: {
+    geoFeature: 'planícies aluviais densas',
+    asset: 'amplo mercado interno',
+    chokePoint: 'adutoras de megametrópole',
+    localLobby: 'centrais fabris e laborais',
+    exportPartner: 'redes globais de varejo',
+    crisisTrigger: 'pico de grãos e energia',
+    megaproject: 'malha de aquedutos unidos',
+    folkSaying: 'copo poupado vira rio cheio',
+    globalNiche: 'fábricas em escala plena',
+    era3Dream: 'megacidade sem trânsito',
+  },
+};
+
+export default RESOURCE_PACKS;

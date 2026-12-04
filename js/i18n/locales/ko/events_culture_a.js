@@ -7,7 +7,7 @@ export const EVENTS_CULTURE_A_KO = {
       cloud_nation: { label: '본토 부지 임차 및 클라우드 국가 출범', outcome: '국가 등기와 시민 신분증이 분산 서버로 안전하게 이주했습니다.', originTitle: '클라우드 국가 출범' },
       super_seawall: { label: '콘크리트 슈퍼 방파제 환형 축조 투자', outcome: '보강 산호 방호 제방이 솟아오르며 국회 주차장이 말끔히 말랐습니다.', originTitle: '슈퍼 방파제 축조' },
       floating_city: { label: '미래형 부유식 해상 천공도시 청사진 착수', outcome: '모듈형 부력 거대 구조물이 환호 속에 설계대에 올랐습니다.', originTitle: '부유도시 청사진', fallbackOutcome: '당장 현금이 부족해 긴급 국채를 발행해 기초 방파제 폰툰을 띄웠습니다.' },
-      wait_and_see: { label: '장화 만 켤레 사서 조위만 관찰하기', outcome: '예산은 서랍에 남았으나 만조 수위는 반 미터 더 문턱에 다가왔습니다.', originTitle: '해수면 대응 지연' },
+      wait_and_see: { label: '향후 해안 기술 대안을 위해 자금 유보', outcome: '예산은 국내에 남았으나 조위는 더 가까워졌습니다. 클라우드·부유 대안의 창구가 아직 남아 있습니다.', originTitle: '해수면 대응 지연' },
     },
   },
   sea_level_warning_2050: {
@@ -18,7 +18,7 @@ export const EVENTS_CULTURE_A_KO = {
       cloud_nation: { label: '클라우드 국가 주권 완전 이주 완료', outcome: '국가 정체성이 전 세계 서버 금고에서 파도 불멸의 영생을 얻었습니다.', originTitle: '클라우드 국가 완성' },
       super_seawall: { label: '초대형 방파제 증축 및 간척지 배수', outcome: '우뚝 솟은 방파제가 거친 너울을 막아 섬 마을을 보송하게 지켰습니다.', originTitle: '초대형 방파제 요새' },
       floating_city: { label: '파도 위로 모듈형 부유도시 데크 인양', outcome: '부력 강철 지구가 차오르는 조수를 따라 유유히 떠오르며 감탄을 샀습니다.', originTitle: '부유도시 부상', fallbackOutcome: '긴급 채권 부채에 기대어 용접공들이 겨우 파도 위 부유 데크를 얹었습니다.' },
-      wait_and_see: { label: '카약 출퇴근을 아예 국민 스포츠로 육성', outcome: '노 젓기 폼은 올림픽급 경지에 올랐으나 파도가 문틀을 찰싹거렸습니다.', originTitle: '해수면 2차 지연' },
+      wait_and_see: { label: '2062년 부유도시 기술을 기다리며 육지 유지', outcome: '예산은 육지에 남고 노 젓기 폼은 절정에 달했습니다. 마지막 해안 대안 창구가 한 번 남았습니다.', originTitle: '해수면 2차 지연' },
     },
   },
   sea_level_warning_2062: {
@@ -29,7 +29,7 @@ export const EVENTS_CULTURE_A_KO = {
       cloud_nation: { label: '전면 클라우드 국가 및 조약 임차지 가동', outcome: '야자수가 잠겨도 {country}은(는) 지구 최초의 클라우드 공화국으로 영원히 존속합니다.', originTitle: '클라우드 공화국 방주' },
       super_seawall: { label: '최종 슈퍼 방파제 수문 즉시 폐쇄', outcome: '전 국민이 합심해 마지막 수문을 닫아 포효하는 바다 아래 마른 터전을 사수했습니다.', originTitle: '최종 방파제 봉쇄' },
       floating_city: { label: '부유도시 추진기 점화해 파도 위로 부상', outcome: '도시 구역 전체가 거친 너울 위로 당당히 떠올라 숙명을 다시 썼습니다.', originTitle: '최종 부유도시', fallbackOutcome: '한계 부채를 끌어모아 최후의 부력 폰툰으로 핵심 구역을 파도 위로 들어 올렸습니다.' },
-      wait_and_see: { label: '스노클 나눠주며 2070년 만조 기다리기', outcome: '다가오는 시한 앞에서 바닷물보다 차가운 침묵이 감돌았습니다.', originTitle: '최후 구조 포기' },
+      wait_and_see: { label: '예비비를 아끼며 2070년 만조에 맞서 버티기', outcome: '초대형 부채를 피해 곳간은 잠잠했으나 2070년 만조를 앞둔 정적은 얼음장처럼 차가웠습니다.', originTitle: '최후 구조 포기' },
     },
   },
   sea_coral_nursery_dividend: {

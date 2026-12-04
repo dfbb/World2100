@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_PT = {
     media: { state: 'Auditoria exige devolução por gasto insólito de lago', market: 'Fiscais cobram notas digitais fechadas nas pastas', tabloid: 'Donos de pato notam que ave oficial tem varanda melhor que aluguel' },
     options: {
       make_clerk_repay_duck_house: { label: 'Ordenar devolução total e auditoria dura', outcome: 'Confiança pública disparou sobre prestação de contas limpa.', originTitle: 'Casa de Patos Devolvida' },
-      bury_audit_with_media_lunch: { label: 'Usar fundo suíço discreto para calar jornais', outcome: 'Jornais silenciaram hoje—deixando linha pesada no livro oculto.', originTitle: 'Caso dos Patos Abafado' },
+      bury_audit_with_media_lunch: { label: 'Usar fundo suíço discreto para calar jornais', outcome: 'Jornais silenciaram hoje—deixando linha pesada no livro oculto.', originTitle: 'Caso dos Patos Abafado', fallbackOutcome: 'A conta suíça ficou curta; editores recusaram o almoço e puseram a vivenda dos patos na capa.' },
     },
   },
   com_pol_daylight_savings_repeal: {

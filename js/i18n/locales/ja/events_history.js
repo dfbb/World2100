@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_buffered: '強固な実体生産と技術人材が売りを吸収し、割安な優秀技師まで拾い上げた。',
         outcome_bruised: '層の薄い地元テックパークが評価損に耐えきれず、新設ソフト会社が看板を下ろした。',
       },
+      poach_dotcom_engineers: { label: '迅速ビザで解雇プログラマーを一本釣り', outcome: '国内指数はぐらついたが、研究所は元・紙上億万長者を半額給与で雇い集めた。', originTitle: 'IT バブル人材獲得', fallbackOutcome: '対外経路が狭く採用は控えめに留まり、海外出身の卒業生数名を迎え入れた。' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_held: '盤石な制度の落ち着きと同盟国のレーダー共有が、空の平穏と外交的威厳を守った。',
         outcome_rattled: '突然の空域停止で貨物便が混乱し、小売成長と市場心理の双方に傷を負わせた。',
       },
+      keep_civil_aviation_rights: { label: '過剰監視に時限条項を付け渡航自由維持', outcome: '旅客は靴と尊厳を保ったが、治安当局の幹部は公聴会で湯呑みを握り潰した。', originTitle: '保安検査の時限条項', fallbackOutcome: '緊張の高まりで法案は骨抜きになり、文庫本の検閲免除だけ辛うじて死守。' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_deterred: '圧倒的な防衛態勢と険しい布陣が遠征隊を躊躇させ、損害を軽微に抑えた。',
         outcome_shocked: '圧倒的な空輸戦力が山の峠を突破し、生産・士気・秩序に深い傷を残した。',
       },
+      seek_tribal_neutrality_pact: { label: '部族長老と中立停戦回廊を仲介する', outcome: '谷間の砲声は静まったが、タカ派はこの協定を「礼儀正しい降伏書」と罵倒。', originTitle: '部族中立回廊協定', fallbackOutcome: '紅茶三ポットを飲み干し、冬の小麦粉駄馬隊が通れる細い山道だけ確保した。' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_upgraded: '高い技術備えと資本力が工場を滑らかに高付加価値・高利益帯へ押し上げた。',
         outcome_hollowed: '低価格輸入品が組立受注を吹き飛ばし、錆びた工業地帯のシャッターが閉じた。',
       },
+      impose_safeguard_quotas: { label: '緊急輸入割当で老朽紡績工場を防衛', outcome: '工場町のシフトは生き延びたが、百貨店の靴下はそっと値上がりした。', originTitle: '旧工場の輸入割当防衛', fallbackOutcome: '税関職員は輸入綿糸の梱包へささやかな季節緩衝枠の印を押した。' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_insulated: '厚い外貨準備と機敏な市場が安全資産の流入を吸収し、金融威信を高めた。',
         outcome_pressured: '巨大通貨圏の重力に押され、小規模輸出業者が為替摩擦に苦しんだ。',
       },
+      shadow_euro_clearing_corridor: { label: 'オフショアユーロ決済網で手数料獲得', outcome: '自国通貨の主権を守りつつ、金融街は大陸債券決済の商売をごっそり掬い取った。', originTitle: 'オフショアユーロ決済', fallbackOutcome: '対外経路が細く、観光客向け二通貨対応ATMの数台増設に留まった。' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_deterred: '強力な抑止力か戦略カードが完全崩壊を食い止め、緊張の中で威信を高めた。',
         outcome_shocked: '圧倒的な攻撃力が輸送動脈を破壊し、過酷な経済後退を引き起こした。',
       },
+      open_un_inspector_corridors: { label: '査察団向けに倉庫公開ツアーを生配信', outcome: 'カメラに映ったのは古い肥料だけ。外交団は軟化し、タカ派は苦虫を噛んだ。', originTitle: '査察団公開ライブツアー', fallbackOutcome: '査察官は埃まみれの南京錠を撮影して帰国し、慎重な脚注を起草した。' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_contained: '盤石な備蓄と規律ある市民秩序が早期に感染鎖を断ち切り、平均寿命を押し上げた。',
         outcome_strained: '病床不足と予算難が商店を揺さぶり、市民の快適さを押し下げた。',
       },
+      keep_ports_open_with_masks: { label: 'マスクと自主申告で港湾開放を維持', outcome: '貨物埠頭と商業施設は賑わいを保ったが、診療所の相談回線は一晩中赤点滅。', originTitle: '港湾開放とマスク対応', fallbackOutcome: '検問は軽微に保たれた一方、薬局のマスクは正午までに完売した。' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_resilient: '潤沢な備蓄で防潮堤と警報塔を即座に築き、暮らしと国際評価を回復させた。',
         outcome_scarred: '資金不足で港町に何年も傷跡が残り、漁業収入の低迷が続いた。',
       },
+      relocate_towns_inland: { label: '低地集落を内陸移転しマングローブ再生', outcome: 'マングローブが安価に波打ち際を取り戻したが、漁師たちは高台でため息。', originTitle: '漁村の内陸移転と植林', fallbackOutcome: '乏しい予算で浸水線より高い山腹に乾いた仮設テント段丘を数区画造成。' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_exempted: '国力や同盟の力で寛大な免除を勝ち取り工場は守られたが、環境派の怒りを買った。',
         outcome_pressured: '外交圧力により工場へ高価な窯改修を強制し、実費と引き換えに環境値が上がった。',
       },
+      pilot_domestic_clean_standards: { label: '国内クリーン技術効率の実証を開始', outcome: '煙突の煙は目に見えて薄れたが、重工業界は電気代請求書を議会へ貼り出した。', originTitle: '国内クリーン効率実証', fallbackOutcome: '控えめな研究所予算で、省庁廊下の電球を蛍光灯へ取り替えるに留まった。' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_deterred: '強大な軍備、同盟の傘、または戦略的均衡が神経を落ち着かせ即応力を高めた。',
         outcome_rattled: '手薄な迎撃網に債券トレーダーが冷や汗をかき、地域の士気が揺らいだ。',
       },
+      open_six_party_hotline: { label: '六者ホットラインと凍結協議を再開', outcome: '市場は静かに息をついたが、将軍たちはレーダー予算の先送りに不満顔。', originTitle: '六者ホットライン再開', fallbackOutcome: '雑音混じりの回線で硬い覚書を交換し、過敏なトレーダーをひとまず鎮静。' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_pivoted: '深い研究開発と資本力がソフト基盤をスマート端末へ滑らかに転換させた。',
         outcome_disrupted: 'ハードへの郷愁がアプリ生態系を締め出し、主力携帯の利益が暴落した。',
       },
+      license_touch_os_early: { label: '物理キー線を廃止しタッチOS早期契約', outcome: '減損処理は痛烈に響いたが、技術陣はスマホ時代の議席を何とか確保した。', originTitle: '早期タッチOS転換', fallbackOutcome: '急造の研究所は極小キーとスタイラス両方を積んだ奇妙なスライド機を出荷。' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_buffered: '分厚い国庫緩衝材と実体経済の錨が有害資産の伝染を冷静に吸収した。',
         outcome_frozen: '過剰レバレッジ銀行が一夜で窒息し、雇用が凍りつき国債が急増した。',
       },
+      guarantee_retail_deposits: { label: '大型起債で個人預金のみ全額保証する', outcome: '取り付け騒ぎの列は消えたが、海外訴訟のもとで国債残高が急騰した。', originTitle: '個人預金の全面保護', fallbackOutcome: '上限付き保証でパニックはやや和らぎ、預金者は現金の一部を引き出した。' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_anchored: '厚い国庫と好調な輸出が通貨安定を支え、地域の金融威信を高めた。',
         outcome_drained: '隣国の赤字穴埋めが国内資金を削り、激しい批判論説が飛び交った。',
       },
+      insist_on_treaty_haircuts: { label: '白紙小切手を拒み債務削減を先決要求', outcome: '国内納税者は喝采したが、南方大衆紙は厳格な表計算の鬼として風刺画掲載。', originTitle: '厳格な債務削減路線', fallbackOutcome: '夜明けの協議で生まれたのは、誰も祝えぬ冷ややかな延長覚書一枚だけ。' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_rerouted: '強靭な鉄道網と冷静な調整が詰まりを解消し、環境評価も獲得した。',
         outcome_grounded: '鉄道連絡が細くターミナルに代表団が足止めされ、小売と旅行収益が傷んだ。',
       },
+      subsidize_airlines_and_hotels: { label: '滞留ホテル代補助と再開基準を緩和', outcome: '足止め旅客は無料ビュッフェに笑顔。一方、国庫請求書と灰フィルターは摩耗。', originTitle: '航空・ホテル滞留支援', fallbackOutcome: '薄い金庫で賄えたのは、空港の追加毛布とインスタント珈琲程度だった。' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_stabilized: '潤沢な国庫の余裕と毅然とした制度の落ち着きが分裂を招かず要求を吸収した。',
         outcome_fractured: '空の金庫では深い亀裂を埋められず、大通りは高くつく麻痺状態へ陥った。',
       },
+      fast_track_municipal_elections: { label: '圧力抜きに地方議会選挙を前倒し実施', outcome: 'ハッシュタグが選挙ビラへ姿を変え、揺れる移行期を通じて自由度が向上。', originTitle: '地方選挙の前倒し実施', fallbackOutcome: '突貫の投票で、不眠不休の短文投稿家だらけの試行評議会が発足した。' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_hardened: '優れた工学技術が防潮堤を固め、送電網全域の先端安全技術を押し上げた。',
         outcome_crisis: '急速な停止に代替電源が追いつかず、産業と環境の双方を痛めた。',
       },
+      import_emergency_lng_bridge: { label: '原発停止し高額な緊急LNGを輸入', outcome: '家庭の明かりは守り抜いたが、タンカー請求書と煤煙グラフが空へ跳ねた。', originTitle: '緊急LNGつなぎ輸入', fallbackOutcome: '船腹不足のため、真冬のピークを埃被った予備石炭ボイラーで凌いだ。' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_leveraged: '堅実な収益見通しが改修港を賑わう地域貿易のドル箱へと育て上げた。',
         outcome_indebted: '貨物量の伸び悩みが国債返済を長引く予算の頭痛の種へと変えた。',
       },
+      co_finance_domestic_feeder_rail: { label: '長期租借を見送り国産支線鉄道を自弁', outcome: '桟橋主権は一点の曇りなし——ただし自己財源の工期は観光列車並みの歩調。', originTitle: '自主財源の支線整備', fallbackOutcome: '緊縮予算のもと、旧駅の枕木交換と端正な時刻表刷新に集中した。' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_sovereign_fund: '厚い政府系貯蓄が原油損失を滑らかに吸収し、給与削減を免れた。',
         outcome_budget_crunch: '備えの基金が空になり、痛みを伴う補助金削減と通貨の動揺を招いた。',
       },
+      devalue_and_push_non_oil_exports: { label: '通貨切下げで非石油輸出を後押し', outcome: '輸入品は痛烈に値上がりしたが、国内の町工場は新規受注を掴み取った。', originTitle: '非石油輸出への転換', fallbackOutcome: '為替の揺れに買い物客は驚いたが、農産品とサービス輸出は小幅に上向いた。' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_funded: '外交的影響力と同盟網が、珊瑚防衛と生態系のための実弾資金を引き出した。',
         outcome_exposed: '空手形の誓約のまま、満ち潮が低地の浜辺を一層強く叩き始めた。',
       },
+      issue_blue_sovereignty_bonds: { label: '海洋強靭化ブルー主権債を自主発行', outcome: '遅い援助誓約を待たず防潮堤を早期着工——端正な利払債務も抱えつつ。', originTitle: 'ブルー主権債の発行', fallbackOutcome: '慎重な債券投資家の応札で、潮位監視ブイ第1環の費用だけ辛うじて調達。' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_attracted: '予見可能な制度が、脱出する銀行とコンテナ拠点をそっくり地元国庫へ呼び込んだ。',
         outcome_tangled: '海峡を跨ぐ連携の縺れが脆い供給網を引っ掛け、成長を削り取った。',
       },
+      offer_fast_track_ferry_waivers: { label: '一時的なフェリー通関免除を補助する', outcome: '鮮魚とチーズは定刻通り棚へ並んだが、条約法務官たちは眉をひそめた。', originTitle: 'フェリー通関の一時免除', fallbackOutcome: '各港は冷蔵食品トラック専用の狭い夜間急行レーン1本で折り合った。' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_rerouted: '機敏な輸出企業と同盟需要が、関税の壁を技術高度化の跳躍台へ変えた。',
         outcome_squeezed: '関税の壁が薄い工場の利益を直撃し、沿岸部の稼働シフトが縮小した。',
       },
+      negotiate_bilateral_exemptions: { label: '農産物大型購入と引換えに関税免除交渉', outcome: '輸出業者は安堵の息。タカ派は「礼儀正しすぎる買物レシート」と揶揄。', originTitle: '二国間の関税適用除外', fallbackOutcome: '特使団は曖昧な免除意向書を抱えて帰国し、港湾の動揺を何とか鎮めた。' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_reclaimed: '安定した統治により安価な水力とGPUが大学研究室へ綺麗に振り向けられた。',
         outcome_stranded: '採掘業者が一晩で逃亡したため、過剰建設されたダム容量が遊休化した。',
       },
+      convert_hangars_to_render_farms: { label: '閉鎖採掘場を映像レンダー農場へ転用', outcome: '唸るGPUが仮想通貨から怪獣映画へ転身——電力計は賑やかだがGDPは快調。', originTitle: '採掘場の映像計算転用', fallbackOutcome: '数棟が電気代稼ぎに遊休カードを大学の気象モデル計算へ貸し出した。' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_buffered: '厚い在庫緩衝と潤沢な資金が、2週間の海運停止を涼しい顔で乗り切った。',
         outcome_delayed: 'ジャストインタイム路線が一時停止し、卸売配送価格がじわりと上昇した。',
       },
+      airlift_critical_parts_express: { label: '重要部品向けに緊急貨物機をチャーター', outcome: '工場も診療所も欠品を回避したが、運賃請求書とジェット煤煙が急上昇。', originTitle: '緊急部品の空輸作戦', fallbackOutcome: '控えめな予算で旧式貨物機2機を雇い、インスリンと珈琲豆を優先空輸。' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_held: '同盟の後押しと熾烈な防衛で重要都市を守り抜き、世界の称賛を浴びた。',
         outcome_strained: 'エネルギー途絶と孤立が生産力と市民の平穏を容赦なく打ちのめした。',
       },
+      broker_emergency_grain_corridor: { label: '穀物回廊と冬期燃料支援を最優先する', outcome: 'パンと暖房は堅調を保ったが、将軍たちは削られた防衛予算を睨みつけた。', originTitle: '穀物回廊・冬期支援', fallbackOutcome: '国境の鉄道待機列は牛歩ながらも、小麦粉価格を恐慌線未満に抑え込んだ。' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_defended: '潤沢な外貨準備と軽い外債が、熱銭流出を涼しい顔で跳ね返した。',
         outcome_devalued: '投機筋が浅い準備金を突き破り、輸入インフレと債務苦が直撃した。',
       },
+      float_currency_for_exporters: { label: '通貨変動に委ね外貨準備と輸出を守る', outcome: '輸出業者と観光地は大喝采。一方、輸入珈琲は一夜にして2倍の贅沢品に。', originTitle: '変動相場の緩衝運用', fallbackOutcome: '神経質な1カ月を経て、中銀金庫は金を燃やさず無事残高を守り抜いた。' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_augmented: '高いIT素養が基盤モデルを輸出産業の生産性ジェット燃料へと変えた。',
         outcome_displaced: '初級サービス窓口のシフトが急速に削られ、都市事務職の平穏が揺らいだ。',
       },
+      certify_human_crafted_services: { label: '「100%人間品質」サービス拠点を認証', outcome: 'ボット応対の無限ループに疲れた顧客が上乗せ払う一方、先端AI導入は遅延。', originTitle: '純人間サービス認証印', fallbackOutcome: '業界団体が「幻覚ゼロ」バッジを印刷し、不安がる顧客をひとまず安堵。' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_essential: '代替不可能なニッチ技術と開放外交が、世界の補助金を安定した特許料に変えた。',
         outcome_sidelined: '決定的な急所を持たないため、海外の巨額補助金に注文を吸い取られた。',
       },
+      sign_multilateral_chip_commons: { label: '急所威嚇を避け開放半導体協定を締結', outcome: 'サミット会場は温かな拍手に包まれたが、補助金競争の交渉カードは減った。', originTitle: '開放半導体コモンズ', fallbackOutcome: '特使らは記念写真で礼儀正しく拍手した後、自国工場への補助金を継続。' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_JA = {
         outcome_monetized: '豊かな緑電と機敏な送電投資が、輸出税収と新たな技術的影響力を生み出した。',
         outcome_browned_out: '予約超過の変電所が夏の夜に明滅し、一般家庭の有権者を苛立たせた。',
       },
+      mandate_waste_heat_district_grid: { label: '新設ラックを制限し廃熱を家庭暖房へ', outcome: '住民はGPUの温かい廃熱でシャワーを満喫。クラウド大手は砂漠用地を視察へ。', originTitle: 'サーバー廃熱の地域暖房', fallbackOutcome: '緊縮予算のもと、まずはラック隣接の2街区へ無料ラジエーター暖房を配管。' },
     },
   },
   hist_2025_lunar_south_pole_race: {

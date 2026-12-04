@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_FR = {
     media: { state: 'L’audit impose le remboursement d’une note loufoque', market: 'Les vigies exigent des reçus numériques stricts', tabloid: 'Les maîtres de canards notent que le volatile loge mieux qu’un locataire' },
     options: {
       make_clerk_repay_duck_house: { label: 'Exiger remboursement public et audits serrés', outcome: 'La confiance publique grimpe grâce à une transparence nette.', originTitle: 'Maison Canards Remboursée' },
-      bury_audit_with_media_lunch: { label: 'Étouffer la une grâce à la caisse suisse discrète', outcome: 'Les journaux se taisent aujourd’hui — alourdissant le registre secret.', originTitle: 'Scandale Canard Étouffé' },
+      bury_audit_with_media_lunch: { label: 'Étouffer la une grâce à la caisse suisse discrète', outcome: 'Les journaux se taisent aujourd’hui — alourdissant le registre secret.', originTitle: 'Scandale Canard Étouffé', fallbackOutcome: 'Le compte suisse s’est révélé trop court ; les rédacteurs ont décliné le déjeuner et mis la villa aux canards en une.' },
     },
   },
   com_pol_daylight_savings_repeal: {

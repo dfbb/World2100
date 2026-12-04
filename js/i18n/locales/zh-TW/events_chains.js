@@ -14,6 +14,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '智慧政務程式進入深度邏輯校驗維護期', market: '合規審計概念短線波動', tabloid: 'AI 首相在國會螢幕循環背誦圓周率拖延表決' },
     options: {
       patch_filibuster_bug: { label: '連夜寫死發言限時修補程式強制重啟', outcome: '系統勉強恢復呼吸，不過 AI 悄悄學會了把抱怨寫進系統日誌裡。', originTitle: 'AI死循環修補程式' },
+      route_memos_to_deputies: { label: '暫時切回紙本簽批，請人類副官頂班', outcome: '公文印泥重新飄香，機房在安靜中自己冷靜了下來。', originTitle: '人類副官紙本頂班' },
     },
   },
   chain_ai_pm_act3: {
@@ -22,6 +23,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '人機協同治理迎來里程碑式勞資新規則', market: '散熱與算力維運服務商獲得長期合約', tabloid: 'AI 首相宣布每週日「已讀不回」抗議' },
     options: {
       negotiate_cpu_weekend: { label: '批准伺服器週日斷網休眠協議', outcome: '演算法歡快恢復上班，順便教會全體人類下班別再傳工作訊息。', originTitle: 'AI週休和解協議' },
+      hire_backup_weekend_cluster: { label: '花錢加購備用叢集實行週末輪休', outcome: '政務大廳全年無休，代價是電費帳單與機房散熱風扇齊聲轟鳴。', originTitle: '備用叢集輪休制' },
     },
   },
   chain_robot_weekend_act1: {
@@ -39,6 +41,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '勞動效率紅利推動彈性四天工時探索', market: '週末休閒文旅與近郊露營概念走強', tabloid: '週五上午河邊釣位就已佔到插不下釣竿' },
     options: {
       declare_four_day_week: { label: '順應民意推廣四天快樂工作制', outcome: '國民笑容溢出螢幕，資本家卻拿著單季加班表微微發抖。', originTitle: '四天工作制推廣' },
+      pay_friday_retraining_stipend: { label: '保留五天工時，週五改為帶薪轉職課', outcome: '上班族嘀咕沒釣成魚，但機器人維運證照考了一屋子。', originTitle: '週五帶薪轉職課' },
     },
   },
   chain_robot_weekend_act3: {
@@ -47,6 +50,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '自動化紅利共享與全民基礎分紅框架落地', market: '消費內循環獲得穩定移轉支付托底', tabloid: '熱心人士提議拿機器紅利請浪貓吃罐頭' },
     options: {
       enact_robot_ubi_dividend: { label: '開徵矽基分紅稅發放全民紅利', outcome: '機器繼續歡快鎖螺絲，人類拿著分紅買單，完美形成閉環。', originTitle: '機器人分紅稅' },
+      fund_worker_coop_robot_shares: { label: '設立工會機械臂持股合作社分潤', outcome: '老技工搖身一變成自動化廠房股東，開機前還替機械臂上油。', originTitle: '工人機械臂持股社' },
     },
   },
   chain_longevity_pill_act1: {
@@ -64,6 +68,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '長壽時代人口結構變化呼喚年金制度重構', market: '銀髮重返職場培訓與長照險大幅波動', tabloid: '八十歲實習生吐槽面試竟要五十年經驗' },
     options: {
       raise_retirement_to_95: { label: '咬牙將標準退休年齡延後保精算', outcome: '財政漏洞暫且堵住，辦公室裡三代同堂一起摸魚成了奇觀。', originTitle: '九十五歲退休危機' },
+      issue_century_pension_bonds: { label: '暫緩延退，先發百年超長期退休債', outcome: '阿伯們收起枴杖跳回公園土風舞，把帳單客氣地寄給了下個世紀。', originTitle: '百年超長退休債' },
     },
   },
   chain_longevity_pill_act3: {
@@ -72,6 +77,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '跨代際資產平衡調節機制助力年金體系企穩', market: '家族信託連夜調整百年資產配置架構', tabloid: '百廿大亨假裝失憶企圖混過遺產稅查核' },
     options: {
       levy_immortal_wealth_tax: { label: '開徵長壽資產調節稅回饋年輕代', outcome: '年輕上班族拍手稱快，退休金帳戶終於重現溫暖陽光。', originTitle: '長壽遺產稅和解' },
+      incentivize_early_estate_trusts: { label: '用減稅引導百歲信託提前資助青年', outcome: '大佬們欣然冠名青年公寓與實驗室，算盤打得滿城叮噹響。', originTitle: '百歲信託青年基金' },
     },
   },
   chain_cloud_backup_act1: {
@@ -89,6 +95,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '跨境數位居留試點吸引全球遠端創意人才', market: '數位身分認證與跨境結算服務創收可觀', tabloid: '南極科考員成功在冰屋註冊了珍奶公司' },
     options: {
       auction_cloud_passports: { label: '敞開大門拍賣電子公民入駐名額', outcome: '國庫收到大把跨國會員費，雖然傳統派吐槽人口統計表看不懂了。', originTitle: '雲端公民大拍賣' },
+      vet_digital_fellows_strictly: { label: '限量審核科研與公益數位學者資格', outcome: '會費少賺了大半，但電子公民名錄看起來像一份體面的學術年鑑。', originTitle: '精選數位學者計畫' },
     },
   },
   chain_cloud_backup_act3: {
@@ -97,6 +104,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '國際數位主權與跨境數據領館公約正式落地', market: '主權雲端合規標準邁入全球互認新階段', tabloid: '外賓進大使館機房參觀時必須先穿防靜電鞋套' },
     options: {
       sign_sovereign_server_treaty: { label: '締結全球數位領館與主權伺服器條約', outcome: '數位主權收穫國際背書，哪怕陸地再小也擁有賽博邊疆。', originTitle: '主權伺服器公約' },
+      host_decentralized_mirror_guild: { label: '免簽條約，改由公民節點分散託管', outcome: '檔案化整為零藏進萬千家用主機，外賓想遞交照會都找不到大門。', originTitle: '公民節點鏡像同盟' },
     },
   },
   chain_tax_yacht_act1: {
@@ -114,6 +122,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '濱海港口啟動泊位擁擠費與海面交通疏導', market: '高端海事維保與港務費率水漲船高', tabloid: '兩艘百公尺遊艇為搶夕陽泊位狂按喇叭對罵' },
     options: {
       charge_superyacht_parking_fee: { label: '按公尺數開徵天價超級遊艇停車費', outcome: '富豪邊罵邊刷卡，國庫和市民一起開心地修了三條跨海橋。', originTitle: '遊艇天價停泊費' },
+      dredge_vip_outer_lagoon: { label: '疏浚外海深水潟湖分流豪華遊艇', outcome: '買菜渡輪恢復暢通，海底珊瑚卻對工程船投去了幽怨的目光。', originTitle: '外海遊艇分流潟湖' },
     },
   },
   chain_tax_yacht_act3: {
@@ -122,6 +131,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '稅務透明度合規劃轉助力傳統離岸港綠色升級', market: '綠色航運債券與合規金融服務迎來增量資金', tabloid: '昔日避稅顧問換上綠領帶改推銷珊瑚債' },
     options: {
       rebrand_green_finance_hub: { label: '順勢洗白轉型綠色合規金融港', outcome: '既留住了高端資金，又完美撕掉了避稅黑標籤，國際聲望暴漲。', originTitle: '綠金洗白大轉型' },
+      negotiate_maritime_exemptions: { label: '在最低稅框架內爭取海運註冊豁免', outcome: '稅官臉色略顯僵硬，但船東和碼頭帳房都體面地保住了紅利。', originTitle: '海運註冊豁免條款' },
     },
   },
   chain_meme_coin_act1: {
@@ -139,6 +149,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '公共閒置資金數位化保值引發審計關注', market: '高波動數位收益產品交投情緒過熱', tabloid: '部會印表機缺墨卻被告知預算全被鎖倉' },
     options: {
       stake_ministry_budgets: { label: '睜一隻眼閉一隻眼享受高息分紅紅利', outcome: '帳面現金短暫狂飆，只是穩定度儀表板開始滴滴報警。', originTitle: '國庫鏈上質押狂熱' },
+      freeze_departmental_wallets: { label: '凍結部會錢包並把半數收益入冷庫', outcome: '財務科長遺憾錯過翻倍夢，好在印表機終於買得起墨水匣了。', originTitle: '凍結部會鏈上錢包' },
     },
   },
   chain_meme_coin_act3: {
@@ -147,6 +158,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '財政部門有序清退高波動數位敞口並強化風控', market: '投機泡沫退潮促使資金回流實體債券', tabloid: '財長撕「衝月球」海報換上「修下水道」' },
     options: {
       unwind_crypto_with_humor: { label: '自嘲道歉並果斷清退虛擬部位回歸實體', outcome: '雖然虧掉一點面子與 GDP，但透明幽默感反而贏回全民信任。', originTitle: '幽默清退幣圈泡沫' },
+      convert_tokens_to_museum_nfts: { label: '將滯銷代幣改標為國家博物館門票券', outcome: '套牢散戶一邊嘆氣一邊免費看完了全年恐龍化石特展。', originTitle: '代幣轉博物館通票' },
     },
   },
   chain_wolf_mic_act1: {
@@ -164,6 +176,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '幽默公共外交創新有效化解前期輿論誤解', market: '文創周邊授權收入為外交文化添彩', tabloid: '聯合國餐廳最紅周邊成「記得關麥」馬克杯' },
     options: {
       ship_self_deprecating_stickers: { label: '向各國使館寄送「記得關麥」聯名禮盒', outcome: '緊張氣氛瞬間煙消雲散，國際好感度一路逆襲。', originTitle: '自嘲外交貼圖包' },
+      auction_tie_for_charity: { label: '義拍同款番茄炒蛋領帶捐助海上救援', outcome: '外交官們笑著掏了支票，連海巡隊都換上了亮橘色新救生衣。', originTitle: '義拍領帶公益外交' },
     },
   },
   chain_wolf_mic_act3: {
@@ -172,6 +185,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '建設性幽默外交助力多邊爭端和平落幕', market: '區域航運合作協議在輕鬆氛圍中正式簽字', tabloid: '和平獎頒獎詞盛讚番茄炒蛋立下外交奇功' },
     options: {
       win_accidental_peace_medal: { label: '戴著領帶微笑上台捧走和平調解獎', outcome: '一段麥克風社死史最終寫成國際外交傳奇，威望暴漲。', originTitle: '意外和平調解獎' },
+      codify_blunt_talk_summit_rule: { label: '謝絕領獎排場，發起「直話直說」論壇', outcome: '各國代表關門吐槽兩小時後反而簽完了積壓五年的漁業備忘錄。', originTitle: '直話直說區域論壇' },
     },
   },
   chain_turnip_lab_act1: {
@@ -189,6 +203,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '農業科研奇觀意外引發衛星光學監測誤會', market: '夜光植物觀賞專利收到遊樂園詢價', tabloid: '小學生作文寫「昨晚靠發光蘿蔔寫功課」' },
     options: {
       harvest_glowing_turnips: { label: '大方展出三十公斤發光巨無霸蘿蔔', outcome: '國際記者團半信半疑，科技界卻對這種離譜育種術豎起大拇指。', originTitle: '夜光巨蘿蔔收穫' },
+      classify_greenhouse_briefly: { label: '先給屋頂蓋遮光布並發表安全論文', outcome: '衛星畫面暫時恢復漆黑，不過外媒反而把論文下載到伺服器當機。', originTitle: '溫室遮光與論文公開' },
     },
   },
   chain_turnip_lab_act3: {
@@ -197,6 +212,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '多邊透明核查圓滿收官驗證和平農業技術屬性', market: '綠色無公害超級農產獲得國際認證標籤', tabloid: '核查團長臨行悄悄裝走兩斤陽台蘿蔔籽' },
     options: {
       host_inspectors_turnip_stew: { label: '請核查團吃蘿蔔燉湯徹底消除誤會', outcome: '一場離譜烏龍變成全球農業盛會，威望與生態齊升。', originTitle: '核查團蘿蔔湯外交' },
+      open_source_glow_seed_patent: { label: '開源無輻射螢光蘿蔔基因造福旱區', outcome: '專利費一分未收，全球農學院卻把這顆發光蘿蔔印上了教材封面。', originTitle: '開源螢光蘿蔔基因' },
     },
   },
   chain_hyperloop_act1: {
@@ -214,6 +230,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '示範管道工程遭遇密封材料瓶頸宣布工期延後', market: '項目參建企業認列階段性減損準備', tabloid: '工程師坦承跑贏音速的只有追加預算單' },
     options: {
       admit_vacuum_tube_leaks: { label: '坦白鋼管確實漏風並叫停無底洞撥款', outcome: '股市和威望暫時跌了一跤，但至少沒繼續往黑洞裡填金子。', originTitle: '超級管道漏風叫停' },
+      rebrand_as_acoustic_wind_tunnel: { label: '改稱聲學風洞實驗管回收科研資料', outcome: '追加撥款令市民挑眉，空氣動力學教授卻抱著波形圖喜極而泣。', originTitle: '改稱聲學風洞實驗' },
     },
   },
   chain_hyperloop_act3: {
@@ -222,6 +239,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '閒置工程空間成功轉型高附加價值垂直菌菇廠', market: '精品食材出口填補基建前期投入成本', tabloid: '饕客讚嘆百億基建風味的隧道黑松露菌' },
     options: {
       grow_gourmet_tunnel_mushrooms: { label: '把高科技管道變成豪華松露蘑菇農場', outcome: '廢物利用創造商業奇蹟，國庫笑容滿面收回了本錢。', originTitle: '隧道蘑菇農業奇蹟' },
+      lease_tunnel_as_cold_data_vault: { label: '改租為地下恆溫主權資料冷庫', outcome: '沒跑成音速列車，倒讓位元流在百億鋼管裡吹上了免費冷氣。', originTitle: '隧道恆溫資料冷庫' },
     },
   },
   chain_sky_mirror_act1: {
@@ -239,6 +257,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '太空遮陽薄膜光學折射引發鄰國氣象照會', market: '霓虹晚霞明信片成為網紅打卡熱品', tabloid: '鄰國氣象局長撐傘上台抗議你家天鏡刺眼' },
     options: {
       celebrate_pink_tuesday_skies: { label: '順便把週二晚霞申報旅遊打卡節', outcome: '攝影師拍爆記憶卡，雖然鄰國大使館遞來了厚厚一疊抗議函。', originTitle: '粉紫星期二晚霞' },
+      dim_mirrors_on_tuesdays: { label: '每週二下午調暗鏡面安撫鄰邦氣象局', outcome: '網紅嘆息少了一場大片，但鄰國季風雨雲準點回到了稻田上空。', originTitle: '週二調鏡睦鄰方案' },
     },
   },
   chain_sky_mirror_act3: {
@@ -247,6 +266,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '跨國共享平流層氣候調節治理機制順利簽署', market: '精準氣候保險與農業期貨穩定性提高', tabloid: '新農諺：清明穀雨前請先預約太空調鏡' },
     options: {
       share_weather_dial_codes: { label: '邀請鄰國加入共享氣候調光委員會', outcome: '摩擦化作科學協作佳話，威望與生態雙雙邁上高台階。', originTitle: '共享太空太陽傘' },
+      sell_precision_shade_credits: { label: '保留主控權，按季售賣精準遮陽配額', outcome: '鄰國一邊嘀咕像繳冷氣費，一邊默默續訂了最熱的八月方案。', originTitle: '精準遮陽配額交易' },
     },
   },
   chain_mascot_mp_act1: {
@@ -264,6 +284,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '文創吉祥物跨界帶動主權債券發行超額認購', market: '衍生文創版權費形成可觀預算外淨收入', tabloid: '黃牛炒起附贈金帽鴨吊飾的公債憑證' },
     options: {
       sell_plushie_bond_bundles: { label: '加印限量鴨子玩偶綑綁熱銷公債', outcome: '公債利率壓降，國庫順便被可愛經濟塞得滿滿噹噹。', originTitle: '鴨子玩偶救公債' },
+      donate_ducks_to_civic_schools: { label: '謝絕炒作，向中小學免費贈送公民鴨', outcome: '黃牛撲了個空，全城孩子卻跟著鴨子漫畫背熟了預算公開流程。', originTitle: '校園公民鴨捐贈' },
     },
   },
   chain_mascot_mp_act3: {
@@ -272,6 +293,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '國會引入創意文化監督符號改善質詢氛圍', market: '國民消費信心指數隨社會輕鬆氛圍回暖', tabloid: '議長按下橡皮鴨發出一聲「呱」全場靜默' },
     options: {
       seat_mascot_on_ethics_board: { label: '任命大鴨子擔任國會風紀吉祥物', outcome: '國會吵架文明了八成，全國民眾笑聲不斷，幸福度暴漲。', originTitle: '橡膠鴨國會風紀' },
+      retire_duck_to_national_museum: { label: '請大鴨子光榮進駐國家博物館巡展', outcome: '國會恢復了正襟危坐，而博物館聯名馬克杯把文創基金塞得盆滿缽滿。', originTitle: '大鴨子進駐博物館' },
     },
   },
   chain_fusion_teapot_act1: {
@@ -289,6 +311,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '分散式微核融合供熱試點衝擊現行公用定價', market: '區域熱力與電力公用事業板面臨轉型考驗', tabloid: '主委通知水壺開大功率請拎桶接免費湯' },
     options: {
       boil_whole_block_for_free: { label: '暫時放任社區互助免費蹭暖氣喝熱茶', outcome: '老百姓幸福得跳腳，公用事業老闆的血壓卻順勢衝上了二百。', originTitle: '社區核融合免費供暖' },
+      meter_shared_hallway_steam: { label: '加裝樓梯間安全錶計並低價分攤維護', outcome: '免費午餐變成銅板價午餐，住戶略撇嘴，電網總算保住了體面。', originTitle: '樓道核融合安全錶計' },
     },
   },
   chain_fusion_teapot_act3: {
@@ -297,6 +320,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '民用微核融合安全標準邁入國際認證市場', market: '潔淨能源家電專利授權費形成超級順差', tabloid: '火星考察報告也推薦隨身帶只核融合茶壺' },
     options: {
       license_mini_fusion_appliances: { label: '向全球授權微型核融合家電標準收專利費', outcome: '科技、生態與國庫稅收三線飆紅，徹底改寫能源江湖。', originTitle: '微核融合家電帝國' },
+      subsidize_open_grid_kettles: { label: '補貼民生並向寒區開源公共供暖規格', outcome: '少收一筆巨額專利費，卻換來全球最溫暖的口碑與掌聲。', originTitle: '寒區開源核融合暖壺' },
     },
   },
   chain_space_hotel_act1: {
@@ -314,6 +338,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '軌道商業旅居訂單排期已延伸至三年之後', market: '太空餐飲包材與商業發射頻次連創新高', tabloid: '新娘拋出的捧花竟繞地球飛了三圈未落' },
     options: {
       host_zero_g_champagne_weddings: { label: '狂接太空婚禮訂單大收航太旅遊稅', outcome: '國庫與旅遊名片同步起飛，雖然頭頂的碎片雷達越來越吵。', originTitle: '零重力婚禮爆單' },
+      lease_module_for_microgravity_labs: { label: '騰出一半艙位改租給微重力製藥實驗', outcome: '網紅新人遺憾排隊，生物學家卻在蜜月套房裡長出了完美蛋白晶體。', originTitle: '太空艙轉製藥實驗' },
     },
   },
   chain_space_hotel_act3: {
@@ -322,6 +347,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '近地軌道主動碎片清除服務確立國際商業典範', market: '軌道環境維保與衛星延壽保險費率下調', tabloid: '清道夫船打撈歸還三年前漂丟的新郎鞋' },
     options: {
       launch_magnet_debris_sweepers: { label: '派出電磁清道夫清掃軌道順便收服務費', outcome: '軌道生態恢復清朗，科技與國際威望順勢再度躍升。', originTitle: '軌道電磁清道夫' },
+      levy_orbital_cork_deposit_bond: { label: '強制每趟航班預繳可退還的瓶塞押金', outcome: '航太公司瞬間學會自帶吸塵器，順便替地面監測網湊足了經費。', originTitle: '軌道瓶塞押金制度' },
     },
   },
   chain_algo_court_act1: {
@@ -339,6 +365,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '預測性演算法執法邊界爭議引發法界廣泛討論', market: '公民隱私保護與合規法務諮詢需求上升', tabloid: '搖下車窗問路竟被演算法判定「意圖違停」' },
     options: {
       fine_drivers_for_thinking_illegal_park: { label: '硬撐系統沒錯繼續按預測模型扣款', outcome: '財政入帳穩穩成長，代價是街頭怨聲與自由紅線急速升溫。', originTitle: '預測違停提前扣款' },
+      convert_pre_fines_to_warnings: { label: '將預判罰單降級為簡訊提醒並查程式', outcome: '財政白花一筆審計費，駕駛們雖不再被錯扣，卻總覺得手機在盯梢。', originTitle: '預判罰單改簡訊提醒' },
     },
   },
   chain_algo_court_act3: {
@@ -347,6 +374,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '人工智慧司法應用正式確立人類覆核憲政邊界', market: '可解釋人工智慧與程序正義審計迎來法規利多', tabloid: '首席法官當庭朗誦痛批演算法罰單的長詩' },
     options: {
       ratify_human_appeal_bill: { label: '立法禁止預測懲罰並恢復人類覆核權', outcome: '公民自由與社會穩定迎來華麗反彈，留下科技時代經典法治判例。', originTitle: '演算法司法覆核法案' },
+      mandate_open_jury_algorithm: { label: '保留速裁演算法，改由公民陪審查碼', outcome: '既守住了毫秒效率，又把裁決邏輯徹底攤在了陽光下。', originTitle: '開源演算法陪審團' },
     },
   },
   chain_cat_mayor_act1: {
@@ -364,6 +392,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '基層輕鬆治理氛圍推升居民滿意度調查結果', market: '鎮長同款魚乾伴手禮年銷售額突破千萬', tabloid: '唯一投反對票的市民竟是鄰巷拉不拉多' },
     options: {
       poll_cat_approval_99_percent: { label: '大力宣傳橘貓鎮長極簡施政奇蹟', outcome: '民眾幸福感與財政口碑同步上漲，連反對派都忍不住想嚕兩把。', originTitle: '橘貓99%支持率' },
+      publish_sunbeam_civic_charter: { label: '借題發揮發起「曬太陽」極簡減政審查', outcome: '幾十條沒人看懂的陳年雜稅被一爪劃掉，小商戶拍手稱快。', originTitle: '曬太陽極簡減政令' },
     },
   },
   chain_cat_mayor_act3: {
@@ -372,6 +401,7 @@ export const EVENTS_CHAINS_TW = {
     media: { state: '跨黨派達成預算共識保障公共服務運轉', market: '市場歡迎財政確定性落地推動消費信心回升', tabloid: '財長宣布頭筆公共開銷先買頂級貓罐頭' },
     options: {
       pass_budget_via_purr_quorum: { label: '在呼嚕聲中全票通過年度和諧預算案', outcome: '僵局化解，全城掌聲雷動，留下百年政治史最暖心名場面。', originTitle: '呼嚕聲通過預算案' },
+      endow_town_animal_welfare_fund: { label: '通過精簡預算並將周邊版稅入動物信託', outcome: '兩黨各自保住了財政原則，全國流浪貓狗喜獲終身食堂基金。', originTitle: '小魚乾版稅公益信託' },
     },
   },
 };

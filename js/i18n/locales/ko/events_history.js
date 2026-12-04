@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_buffered: '탄탄한 실물 산출과 기술 인력이 매도세를 흡수하며 싼값에 연구원까지 영입했습니다.',
         outcome_bruised: '취약한 지역 테크 파크가 가치 하락에 휘청이며 신생 소프트웨어 사무실 간판 불이 꺼졌습니다.',
       },
+      poach_dotcom_engineers: { label: '신속 비자로 실직 개발자 대거 영입', outcome: '국내 증시는 출렁였으나 연구소는 전직 종이 백만장자들을 반값에 채용했습니다.', originTitle: '닷컴 인재 영입', fallbackOutcome: '대외 통로가 좁아 채용은 소폭에 그쳤고 해외 동문 개발자 몇 명만 맞이했습니다.' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_held: '침착한 제도적 대응과 우방국 레이더 공유로 평온한 하늘과 외교 품격을 회복했습니다.',
         outcome_rattled: '갑작스러운 영공 충격에 화물 일정이 엉키며 소매 성장과 신뢰가 흔들렸습니다.',
       },
+      keep_civil_aviation_rights: { label: '추가 감시에 일몰 조항을 두고 통행 개방 유지', outcome: '여행객은 신발과 품위를 지켰고 보안 수장들은 청문회에서 분을 삭였습니다.', originTitle: '보안 일몰 조항', fallbackOutcome: '긴장감이 높아 법안이 대폭 축소돼 문고판 소설 검사 면제만 겨우 남았습니다.' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_deterred: '강력한 대비 태세와 험준한 방어선이 원정 종대를 주춤하게 해 손실을 줄였습니다.',
         outcome_shocked: '압도적 공수 화력이 산악 고개를 뚫으며 산출과 사기, 질서를 멍들게 했습니다.',
       },
+      seek_tribal_neutrality_pact: { label: '부족 원로 중립 회랑 협정 주선', outcome: '계곡의 포성은 잦아들었으나 강경파는 점잖은 항복문서라고 맹비난했습니다.', originTitle: '부족 중립 협정', fallbackOutcome: '홍차 세 주전자를 비운 끝에 겨울 밀가루 수송용 위태로운 노새 길만 열렸습니다.' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_upgraded: '높은 기술 준비도와 자본력이 공장을 고부가 가치사슬 위로 매끄럽게 끌어올렸습니다.',
         outcome_hollowed: '저가 수입품이 조립 주문을 쓸어가며 녹슨 공단 상가 불이 꺼졌습니다.',
       },
+      impose_safeguard_quotas: { label: '기존 공장 보호용 긴급 수입 할당제 발동', outcome: '공장 도시는 교대 근무를 지켰으나 백화점 양말 값은 슬쩍 올랐습니다.', originTitle: '공장 긴급 할당제', fallbackOutcome: '세관 서기들이 수입 면사 꾸러미에 소소한 계절 완충 도장만 찍었습니다.' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_insulated: '두터운 보유고와 기민한 시장이 안전자산 자금을 흡수해 금융 위상을 높였습니다.',
         outcome_pressured: '거대 통화권의 중력이 소규모 수출 기업들에 환차손 압박을 가했습니다.',
       },
+      shadow_euro_clearing_corridor: { label: '수수료 수익 위해 역외 유로 청산 회랑 개방', outcome: '자국 화폐 주권은 유지한 채 금융가가 대륙 채권 청산 물량을 쓸어 담았습니다.', originTitle: '역외 유로 청산소', fallbackOutcome: '통로가 좁아 관광객용 이중 통화 현금인출기 몇 대 설치에 그쳤습니다.' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_deterred: '강력한 억지력 또는 전략 카드가 전면 붕괴를 막아 위기 속 위상을 지켰습니다.',
         outcome_shocked: '압도적 타격 화력이 수송 동맥을 끊으며 가혹한 경제 침체가 시작됐습니다.',
       },
+      open_un_inspector_corridors: { label: '사찰단 창고 공개 점검 전격 생중계', outcome: '카메라엔 묵은 비료만 잡혀 외교가는 누그러졌으나 강경파는 얼굴을 찌푸렸습니다.', originTitle: '사찰단 공개 생중계', fallbackOutcome: '사찰단은 먼지 낀 자물쇠만 촬영하고 신중한 각서를 쓰며 귀국했습니다.' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_contained: '탄탄한 비축과 성숙한 시민 질서가 전파 고리를 일찍 끊어 기대수명이 올랐습니다.',
         outcome_strained: '비좁은 병동과 빠듯한 예산이 상점가를 흔들고 국민 편의를 끌어내렸습니다.',
       },
+      keep_ports_open_with_masks: { label: '마스크·자가 점검만 두고 항만 개방 유지', outcome: '화물 부두와 상가는 활기를 지켰으나 진료소 상담 전화가 밤새 붉게 울렸습니다.', originTitle: '항만 개방·마스크 대응', fallbackOutcome: '검문소는 느슨하게 유지됐고 약국 마스크는 정오 전에 동났습니다.' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_resilient: '넉넉한 비축금으로 신속히 방파제와 부표탑을 세워 생계와 국제 명망을 되찾았습니다.',
         outcome_scarred: '자금 부족으로 항구 마을 상처가 몇 여름 이어지며 어업 수익이 침체됐습니다.',
       },
+      relocate_towns_inland: { label: '저지대 마을 내륙 이전 및 맹그로브 복원', outcome: '맹그로브가 적은 비용으로 해안을 되찾았으나 어부들은 언덕 위에서 한숨 쉬었습니다.', originTitle: '마을 내륙 이전', fallbackOutcome: '빠듯한 예산으로 침수선 위 산비탈에 마른 천막 터 몇 곳만 닦았습니다.' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_exempted: '외교력이나 진영 연대로 후한 면제를 따내 중공업을 지켰으나 녹색 진영의 질타를 받았습니다.',
         outcome_pressured: '외교 압박으로 공장에 값비싼 가마 개조가 강제되며 실제 비용을 치르고 생태를 올렸습니다.',
       },
+      pilot_domestic_clean_standards: { label: '국내 청정 기술 효율 시범 사업 출범', outcome: '굴뚝 연기는 뚜렷이 옅어졌으나 중공업 단체가 국회 벽에 전기요금표를 붙였습니다.', originTitle: '청정 효율 시범 사업', fallbackOutcome: '소박한 연구 역량 탓에 부처 복도 전구를 형광등으로 바꾸는 데 만족했습니다.' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_deterred: '강력한 전력, 동맹 우산, 전략 균형 덕분에 불안이 가라앉고 대비 태세가 굳건해졌습니다.',
         outcome_rattled: '얇은 요격망 탓에 채권 트레이더들이 식은땀을 흘리고 역내 사기가 꺾였습니다.',
       },
+      open_six_party_hotline: { label: '다자 직통선 재개 및 동결 협상 추진', outcome: '시장은 안도의 숨을 내쉬었고 장성들은 레이더 예산 지연에 투덜댔습니다.', originTitle: '다자 직통선 협상', fallbackOutcome: '지지직거리는 회선으로 딱딱한 메모를 주고받으며 불안한 시장을 달랬습니다.' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_pivoted: '깊은 R&D와 자본력으로 소프트웨어 플랫폼을 스마트 기기로 매끄럽게 전환했습니다.',
         outcome_disrupted: '하드웨어 향수에 갇혀 앱 생태계를 놓치며 주력폰 수익이 추락했습니다.',
       },
+      license_touch_os_early: { label: '키패드 라인 접고 터치 OS 조기 라이선스', outcome: '감가상각은 쓰라렸으나 엔지니어들은 스마트폰 시대에 자리를 지켜냈습니다.', originTitle: '터치 OS 조기 전환', fallbackOutcome: '서두른 연구소가 작은 키패드와 스타일러스 펜을 다 단 어색한 슬라이드폰을 냈습니다.' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_buffered: '두터운 국고 완충과 실물 경제 기반이 부실 채권 전염을 차분히 흡수했습니다.',
         outcome_frozen: '과잉 레버리지 은행이 밤사이 막히며 고용이 얼고 국가 부채가 치솟았습니다.',
       },
+      guarantee_retail_deposits: { label: '대규모 차입으로 개인 예금만 전액 보증', outcome: '뱅크런 줄은 사라졌으나 국가 부채가 치솟고 해외 채권단 소송이 쏟아졌습니다.', originTitle: '개인 예금 방패', fallbackOutcome: '보증 한도가 제한돼 공황은 소폭 진정됐고 예금주들은 일부 현금을 인출했습니다.' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_anchored: '두터운 국고와 호조 수출이 통화 안정과 역내 위상을 굳건히 떠받쳤습니다.',
         outcome_drained: '이웃국 적자를 메워주다 국내 재원이 깎이고 성난 사설이 쏟아졌습니다.',
       },
+      insist_on_treaty_haircuts: { label: '백지수표 거부 및 선 채무 탕감 요구', outcome: '국내 납세자들은 환호했으나 남부 타블로이드는 냉혹한 엑셀 만평을 실었습니다.', originTitle: '엄격한 채무 탕감 원칙', fallbackOutcome: '새벽 협상은 아무도 반기지 않는 싸늘한 만기 연장 각서 한 장으로 끝났습니다.' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_rerouted: '튼튼한 철도망과 침착한 조율로 병목을 풀고 친환경 점수까지 챙겼습니다.',
         outcome_grounded: '취약한 철도망 탓에 대표단이 터미널에 묶여 주간 소매·여행 수익이 줄었습니다.',
       },
+      subsidize_airlines_and_hotels: { label: '체류 호텔비 보조 및 운항 재개 기준 완화', outcome: '발 묶인 승객은 무료 뷔페에 웃었으나 국고 청구서와 엔진 필터가 함께 닳았습니다.', originTitle: '항공·호텔 체류 지원', fallbackOutcome: '얇은 곳간 탓에 공항 여분 담요와 인스턴트 커피 지급에 그쳤습니다.' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_stabilized: '넉넉한 국고 완충과 단단한 제도적 침착함으로 분열 없이 요구를 흡수했습니다.',
         outcome_fractured: '빈 곳간이 깊은 균열을 메우지 못해 대로가 값비싼 마비에 빠졌습니다.',
       },
+      fast_track_municipal_elections: { label: '압력 해소 위해 지방선거 조기 실시', outcome: '해시태그가 선거 전단으로 바뀌어 덜컹이는 전환 속에 자유도가 올라갔습니다.', originTitle: '조기 지방선거', fallbackOutcome: '급히 치른 투표로 지칠 줄 모르는 블로거들이 가득한 시범 의회가 열렸습니다.' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_hardened: '최고 공학 기술로 방파제를 보강하고 전력망 전반에 첨단 안전 기술을 꽃피웠습니다.',
         outcome_crisis: '성급한 가동 중단이 대체 설비를 앞서가며 산업과 생태계를 함께 찔렀습니다.',
       },
+      import_emergency_lng_bridge: { label: '원전 정지 및 고가 비상 LNG 긴급 수입', outcome: '가정 불빛은 유지됐으나 운반선 청구서와 매연 그래프가 나란히 치솟았습니다.', originTitle: '비상 LNG 가교', fallbackOutcome: '선박 수급이 빠듯해 한겨울 절정기 내내 먼지 낀 예비 석탄 보일러를 돌렸습니다.' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_leveraged: '탄탄한 수익 전망 덕분에 개량 항구가 붐비는 역내 무역 황금알로 변신했습니다.',
         outcome_indebted: '적은 화물량 탓에 국가 상환금만 해마다 골치 아픈 예산 짐이 됐습니다.',
       },
+      co_finance_domestic_feeder_rail: { label: '장기 임대 대신 국내 지선 철도 자체 조달', outcome: '부두 주권은 티끌 없이 지켰으나 국내 예산 공사는 관광열차 속도로 진행됐습니다.', originTitle: '국내 지선 철도', fallbackOutcome: '빠듯한 예산으로 노후 역사의 새 침목과 깔끔한 시간표 교체에 집중했습니다.' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_sovereign_fund: '풍부한 국부 저축이 임금 삭감 없이 원유 손실을 부드럽게 덮었습니다.',
         outcome_budget_crunch: '빈 비상금 탓에 아픈 보조금 삭감과 갑작스러운 통화 흔들림을 겪었습니다.',
       },
+      devalue_and_push_non_oil_exports: { label: '비석유 수출 촉진 위해 통화 가치 절하', outcome: '수입품 값은 따갑게 뛰었으나 국내 공방들이 새 수출 주문을 따냈습니다.', originTitle: '비석유 수출 전환', fallbackOutcome: '환율 요동에 소비자는 놀랐으나 농산물과 서비스 수출은 소폭 반등했습니다.' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_funded: '외교력과 동맹 연대가 산호초 방어와 생태계를 위한 실질 자금을 열었습니다.',
         outcome_exposed: '빈 공약만 남은 채 높아진 파도가 저지대 해변을 더 거세게 두드렸습니다.',
       },
+      issue_blue_sovereignty_bonds: { label: '블루오션 복원력 주권채 즉시 자체 발행', outcome: '느린 공여 약속을 건너뛰고 방파제를 앞당긴 대신 묵직한 이자 부채를 안았습니다.', originTitle: '블루 주권채 발행', fallbackOutcome: '신중한 투자자들 덕에 첫 조위 관측 부표 띠를 띄울 자금만 겨우 모였습니다.' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_attracted: '예측 가능한 제도가 떠나는 은행과 컨테이너 허브를 곧장 지역 금고로 끌어들였습니다.',
         outcome_tangled: '해협 간 얽힘이 취약한 공급망을 낚아채며 성장을 깎아내렸습니다.',
       },
+      offer_fast_track_ferry_waivers: { label: '임시 페리 통관 면제 재정 보조', outcome: '신선 생선과 치즈는 제때 진열됐으나 조약 변호사들이 눈썹을 치켜떴습니다.', originTitle: '페리 통관 면제', fallbackOutcome: '항구는 냉장 화물트럭용 좁은 야간 급행 차선 하나만 겨우 열었습니다.' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_rerouted: '기민한 수출사와 우방 수요가 관세 장벽을 기술 업그레이드 발판으로 바꿨습니다.',
         outcome_squeezed: '관세 장벽이 얇은 공장 마진을 직격해 해안 공단 교대 근무가 줄었습니다.',
       },
+      negotiate_bilateral_exemptions: { label: '대규모 농산물 구매로 관세 면제 교환', outcome: '수출업계는 안도의 숨을 쉬었고 강경파는 공손한 쇼핑 영수증을 비꼬았습니다.', originTitle: '양자 관세 면제', fallbackOutcome: '특사단이 모호한 면제 서한을 들고 돌아와 항만 불안만 겨우 가라앉혔습니다.' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_reclaimed: '안정된 행정이 싼 수력과 GPU를 대학 연구실로 깔끔하게 돌렸습니다.',
         outcome_stranded: '채굴업자들이 밤사이 떠나자 과잉 건설된 댐 용량이 헛돌았습니다.',
       },
+      convert_hangars_to_render_farms: { label: '폐쇄 채굴장을 영상 렌더링 농장으로 전환', outcome: '굉음 내던 GPU가 코인 대신 괴수 영화를 그려 전력량은 컸지만 GDP는 활기를 띠었습니다.', originTitle: '채굴장 렌더링 전환', fallbackOutcome: '몇몇 창고가 전기요금을 벌려 대학 기상 모델에 유휴 카드를 빌려줬습니다.' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_buffered: '두터운 재고와 탄탄한 현금으로 두 주간의 해운 마비를 차분히 건너갔습니다.',
         outcome_delayed: '적기 생산 라인이 잠시 멈추며 도매 배송 단가가 슬쩍 올랐습니다.',
       },
+      airlift_critical_parts_express: { label: '핵심 부품 긴급 화물기 전세 공수', outcome: '공장과 병원은 재고를 지켰으나 운임 청구서와 항공 매연이 나란히 치솟았습니다.', originTitle: '핵심 부품 긴급 공수', fallbackOutcome: '빠듯한 현금으로 구형 화물기 두 대만 빌려 인슐린과 에스프레소 원두를 날랐습니다.' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_held: '동맹의 지원과 치열한 방어로 핵심 도시를 지켜내 세계적 경의를 얻었습니다.',
         outcome_strained: '에너지 단절과 고립이 산출과 시민 평온을 거칠게 내리쳤습니다.',
       },
+      broker_emergency_grain_corridor: { label: '곡물 회랑 및 겨울 연료 지원 최우선 추진', outcome: '빵과 라디에이터는 버텨냈고 장성들은 깎여 나간 국방 예산을 바라봤습니다.', originTitle: '곡물 회랑 구호', fallbackOutcome: '국경 화물열차가 느리게 기어가며 밀가루 값만은 공황선 아래에 묶었습니다.' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_defended: '두터운 보유고와 적은 외채 덕분에 핫머니 이탈을 깔끔히 털어냈습니다.',
         outcome_devalued: '통화 투기 세력이 얇은 방어선을 뚫어 수입 물가와 부채 압박이 치솟았습니다.',
       },
+      float_currency_for_exporters: { label: '보유고 방어·수출 위해 변동환율 용인', outcome: '수출업계와 리조트는 환호했으나 수입 커피 값은 하룻밤 새 두 배로 뛰었습니다.', originTitle: '변동환율 완충', fallbackOutcome: '불안한 한 달 뒤 중앙은행 금고는 금을 태우지 않고 온전히 남았습니다.' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_augmented: '탄탄한 기술 문해력 덕분에 파운데이션 모델이 수출 전반의 생산성 제트연료가 됐습니다.',
         outcome_displaced: '초급 서비스 직군이 빠르게 줄어들며 도심 화이트칼라의 평온이 흔들렸습니다.',
       },
+      certify_human_crafted_services: { label: '“100% 인간 제작” 서비스 허브 인증 도입', outcome: '챗봇 무한 반복에 지친 고객들이 웃돈을 냈으나 최첨단 AI 도입은 한 발 늦었습니다.', originTitle: '인간 제작 인증 마크', fallbackOutcome: '업계 협회가 “환각 제로” 배지를 찍어내 불안한 구매자들을 달랬습니다.' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_essential: '대체 불가 틈새 기술과 열린 외교가 글로벌 보조금을 꾸준한 국내 로열티로 바꿨습니다.',
         outcome_sidelined: '결정적 팹 병목이 없어 거대 외국 보조금에 수주를 빼앗겼습니다.',
       },
+      sign_multilateral_chip_commons: { label: '병목 위협 대신 개방형 반도체 협정 체결', outcome: '정상회의장에선 뜨거운 박수를 받았으나 보조금 전쟁의 지렛대는 줄어들었습니다.', originTitle: '개방형 반도체 공유지', fallbackOutcome: '특사들은 기념사진에 맞춰 정중히 박수 친 뒤 돌아서서 자국 팹에 보조금을 줬습니다.' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_KO = {
         outcome_monetized: '풍부한 녹색 전력과 기민한 전력망 투자로 수출세와 새 기술 위상을 거머쥐었습니다.',
         outcome_browned_out: '초과 예약된 변전소가 무더운 여름밤 깜빡여 주택가 유권자들의 심기를 건드렸습니다.',
       },
+      mandate_waste_heat_district_grid: { label: '신규 랙 제한 및 서버 폐열 가정 난방 의무화', outcome: '주민들은 따뜻한 GPU 폐열로 샤워했고 클라우드 거인들은 사막 부지를 둘러봤습니다.', originTitle: '서버 폐열 난방망', fallbackOutcome: '빠듯한 예산으로 서버실 바로 옆 두 블록에만 무료 라디에이터 온기를 연결했습니다.' },
     },
   },
   hist_2025_lunar_south_pole_race: {

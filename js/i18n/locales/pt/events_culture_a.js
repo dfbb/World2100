@@ -1,35 +1,29 @@
 export const EVENTS_CULTURE_A_PT = {
   sea_level_warning_2035: {
     title: 'Alerta Marinho nº 1: Maré Alaga Pátio Oficial',
-    text: 'Na manhã de maré alta da primavera, ministros de {country} saíram e acharam carros oficiais borbulhando até o joelho enquanto caranguejos faziam reunião na escada de mármore. Clima deu Alerta nº 1 antes de 2070—aja enquanto o concreto cabe no bolso.',
+    text: 'Na manhã de maré alta da primavera, ministros de {country} acharam carros oficiais borbulhando até o joelho enquanto caranguejos faziam reunião na escada. A meteorologia deu o Alerta nº 1 antes de 2070: erguer superdiques agora ou aguardar janelas de tecnologia costeira em 2050 e 2062.',
     media: { state: 'Planejamento costeiro para terras baixas entra na fase 1', market: 'Construtoras de diques e nuvens soberanas disputam obras', tabloid: 'Ministro vai votar o orçamento de terno risca-de-giz e chinelo' },
     options: {
-      cloud_nation: { label: 'Arrendar terra firme e lançar Nação em Nuvem', outcome: 'Registros e identidades migraram seguros para servidores distribuídos.', originTitle: 'Lançamento Nação Cloud' },
-      super_seawall: { label: 'Financiar anel de Superdiques de concreto', outcome: 'Diques reforçados subiram limpos, secando o pátio do parlamento.', originTitle: 'Construção Superdique' },
-      floating_city: { label: 'Projetar Cidade Flutuante futurista sobre ondas', outcome: 'Megaestruturas modulares entraram em prancheta sob aplausos.', originTitle: 'Projeto Cidade Flutuante', fallbackOutcome: 'Com pouco dinheiro à vista, emitiu promissórias de emergência para boias básicas.' },
-      wait_and_see: { label: 'Comprar dez mil galochas e vigiar a maré', outcome: 'Caixa ficou na gaveta enquanto a maré subiu meio metro mais perto.', originTitle: 'Atraso Ante o Mar' },
+      super_seawall: { label: 'Financiar anel de Superdiques de concreto', outcome: 'Diques reforçados subiram limpos, secando o pátio do parlamento a alto custo fiscal e nos recifes.', originTitle: 'Construção Superdique' },
+      wait_and_see: { label: 'Guardar verba para futuras rotas costeiras', outcome: 'O dinheiro ficou no bolso local enquanto a maré subia; opções em nuvem e flutuantes seguem adiante.', originTitle: 'Atraso Ante o Mar' },
     },
   },
   sea_level_warning_2050: {
     title: 'Alerta Marinho nº 2: Povo Vai Trabalhar de Canoa',
-    text: 'Quinze anos depois, a Avenida Central vira estrada na maré baixa e canal veneziano ao meio-dia; carteiros agora tiram brevê de caiaque. Sirenes tocaram Alerta nº 2—sem diques, nuvem ou decks antes de 2070, o mapa fica azul fundo.',
+    text: 'Quinze anos depois, a Avenida Central vira estrada na maré baixa e canal veneziano ao meio-dia; carteiros tiram brevê de caiaque. O Alerta nº 2 soa forte: migrar para uma Nação em Nuvem soberana agora ou esperar a última janela de cidade flutuante em 2062 antes de 2070.',
     media: { state: 'Janela de sobrevivência insular chega ao marco de 2050', market: 'Casas flutuantes modulares e residência digital disparam', tabloid: 'Entregador rema canoa elétrica entregando marmita sem derramar' },
     options: {
-      cloud_nation: { label: 'Concluir migração total da Nação em Nuvem', outcome: 'Soberania ganhou imortalidade à prova de ondas em cofres globais.', originTitle: 'Nação Cloud Concluída' },
-      super_seawall: { label: 'Erguer megadiques e drenar bairros aterrados', outcome: 'Quebra-mares altivos barraram vagas, mantendo casas secas na ilha.', originTitle: 'Fortaleza Megadique' },
-      floating_city: { label: 'Içar decks modulares da Cidade Flutuante', outcome: 'Bairros de aço boiaram fáceis na maré alta, espantando turistas.', originTitle: 'Cidade Flutuante Erguida', fallbackOutcome: 'Com dívida emergencial, equipes soldaram decks flutuantes acima das ondas.' },
-      wait_and_see: { label: 'Transformar ida diária de caiaque em esporte', outcome: 'Remo atingiu nível olímpico enquanto ondas lambiam batentes.', originTitle: 'Segundo Atraso Marinho' },
+      cloud_nation: { label: 'Migrar para uma Nação em Nuvem soberana', outcome: 'A soberania ganhou imortalidade à prova de ondas em servidores externos, deixando antigos saudosos.', originTitle: 'Nação Cloud Concluída' },
+      wait_and_see: { label: 'Esperar em terra a cidade flutuante de 2062', outcome: 'O orçamento ficou em terra firme e o remo atingiu o auge, restando uma última janela costeira.', originTitle: 'Segundo Atraso Marinho' },
     },
   },
   sea_level_warning_2062: {
     title: 'Alerta Final nº 3: Só a Torre de Rádio Aparece',
-    text: 'Copas de palmeira no banco de areia mais alto agora servem de poleiro a gaivotas; só a torre vermelha de rádio do clima aponta sobre a espuma. Última chamada antes do prazo de 2070: digitalize, murar o oceano ou flutue.',
+    text: 'Copas de palmeira no banco de areia mais alto agora servem de poleiro a gaivotas; só a torre vermelha de rádio do clima aponta sobre a espuma. Última chamada antes do prazo de 2070: erguer uma Cidade Flutuante acima das ondas ou deixar a história rebatizar o recife.',
     media: { state: 'Ilha rasa entra na janela final de decisão vital', market: 'Transição em nuvem e arcas flutuantes disparam', tabloid: 'Único metro quadrado seco da capital fica no teto da rádio' },
     options: {
-      cloud_nation: { label: 'Ativar Nação em Nuvem & tratados de sede', outcome: 'Mesmo se palmeiras submergirem, {country} vive eterna como República Cloud.', originTitle: 'Arca República Cloud' },
-      super_seawall: { label: 'Fechar comportas finais do Superdique agora', outcome: 'Equipes selaram o perímetro contra paredões do mar, salvando casas.', originTitle: 'Trava Final Superdique' },
-      floating_city: { label: 'Ligar propulsores da Cidade Flutuante no mar', outcome: 'Bairros inteiros flutuaram livres sobre vagas altas, mudando o destino.', originTitle: 'Cidade Flutuante Final', fallbackOutcome: 'No limite da dívida, últimos flutuadores ergueram o centro acima das ondas.' },
-      wait_and_see: { label: 'Distribuir snorkels e esperar a maré de 2070', outcome: 'Diante do prazo chegando, o silêncio gelou mais que água do mar.', originTitle: 'Pulo do Resgate Final' },
+      floating_city: { label: 'Ativar decks da Cidade Flutuante nas ondas', outcome: 'Bairros inteiros flutuaram livres sobre vagas altas, mudando o destino a pesado custo fiscal e ecológico.', originTitle: 'Cidade Flutuante Final', fallbackOutcome: 'No limite da dívida, últimos flutuadores de aço ergueram bairros centrais acima das ondas.' },
+      wait_and_see: { label: 'Poupar reservas e apostar contra 2070', outcome: 'Evitar a megadívida manteve o cofre mais calmo, mas o silêncio antes da maré de 2070 gelou.', originTitle: 'Pulo do Resgate Final' },
     },
   },
   sea_coral_nursery_dividend: {

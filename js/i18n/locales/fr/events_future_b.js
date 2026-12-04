@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_FR = {
     media: { state: 'Les plans de rétention scientifique montent d’un cran', market: 'Primes chercheurs et logements campus grimpent net', tabloid: 'Le chef de labo partage le panier cadeau rival avec ses thésards et reste' },
     options: {
       double_lab_housing_grants: { label: 'Doubler bourses de recherche et logements labo', outcome: 'Les équipes fidèles restent au poste et gardent les lumières allumées.', originTitle: 'Plan Rétention Recherche' },
-      bribe_back_with_secret_grants: { label: 'Retenir les chefs par primes suisses discrètes', outcome: 'Les talents restent sans bruit mais le registre secret épaissit.', originTitle: 'Primes Talents Discrètes' },
+      bribe_back_with_secret_grants: { label: 'Retenir les chefs par primes suisses discrètes', outcome: 'Les talents restent sans bruit mais le registre secret épaissit.', originTitle: 'Primes Talents Discrètes', fallbackOutcome: 'Le coffre suisse étant trop maigre pour suivre les offres, deux chefs de labo ont plié bagage vers des villas côtières.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_FR = {
     media: { state: 'Le contrôle biosécurité aux frontières se durcit', market: 'Les scanners portuaires d’ADN rapide se généralisent', tabloid: 'Le beagle des douanes médaillé pour avoir flairé un mug trop givré' },
     options: {
       prosecute_data_brokers_publicly: { label: 'Poursuivre l’espion en public pour défendre la loi', outcome: 'Des tribunaux clairs saluent l’État de droit sur les campus.', originTitle: 'Procès Public Bio-Espion' },
-      hush_leak_with_swiss_vault: { label: 'Régler et taire l’affaire via la caisse suisse', outcome: 'Les unes restent immaculées — mais le registre secret pèse plus lourd.', originTitle: 'Fuite Bio Étouffée' },
+      hush_leak_with_swiss_vault: { label: 'Régler et taire l’affaire via la caisse suisse', outcome: 'Les unes restent immaculées — mais le registre secret pèse plus lourd.', originTitle: 'Fuite Bio Étouffée', fallbackOutcome: 'Faute de fonds suisses pour acheter le silence, les photos du mug isotherme ont fait l’ouverture du journal télévisé.' },
     },
   },
   tech_agi_singularity_dawn: {

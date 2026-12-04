@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_ES = {
     media: { state: 'Paquetes de retención científica suben con fuerza', market: 'Estipendios sénior y vivienda de campus al alza', tabloid: 'Jefe de lab reparte cesta regalo rival con becarios y se queda' },
     options: {
       double_lab_housing_grants: { label: 'Doblar becas de investigación y vivienda en campus', outcome: 'Equipos leales permanecieron firmes con luces encendidas.', originTitle: 'Auge Retención Científica' },
-      bribe_back_with_secret_grants: { label: 'Retener líderes con discretos bonos suizos', outcome: 'Talento retenido en silencio engrosando el libro reservado.', originTitle: 'Bonos Discretos Talento' },
+      bribe_back_with_secret_grants: { label: 'Retener líderes con discretos bonos suizos', outcome: 'Talento retenido en silencio engrosando el libro reservado.', originTitle: 'Bonos Discretos Talento', fallbackOutcome: 'Con la bóveda suiza muy justa para igualar ofertas, dos científicos líderes volaron a labs playeros.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_ES = {
     media: { state: 'Control fronterizo de bioseguridad genética se endurece', market: 'Escáneres rápidos de secuencia en puertos se extienden', tabloid: 'Perro aduanero gana medalla por oler termo sospechoso helado' },
     options: {
       prosecute_data_brokers_publicly: { label: 'Procesar espía en público protegiendo ciencia', outcome: 'Tribunales limpios reafirmaron imperio de la ley en campus.', originTitle: 'Juicio Público Bioespía' },
-      hush_leak_with_swiss_vault: { label: 'Sellar arreglo discreto con fondo suizo', outcome: 'Titulares pulcros hoy sumando palanca en libro secreto.', originTitle: 'Fuga Bio Silenciada' },
+      hush_leak_with_swiss_vault: { label: 'Sellar arreglo discreto con fondo suizo', outcome: 'Titulares pulcros hoy sumando palanca en libro secreto.', originTitle: 'Fuga Bio Silenciada', fallbackOutcome: 'La bóveda suiza no dio para silencio; las fotos del termo salieron puntuales en el noticiero.' },
     },
   },
   tech_agi_singularity_dawn: {

@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_buffered: 'Une économie solide et des ingénieurs aguerris absorbent le choc et recrutent à bon compte.',
         outcome_bruised: 'Des parcs tech fragiles plient sous les pertes et débranchent leurs néons neufs.',
       },
+      poach_dotcom_engineers: { label: 'Débaucher les codeurs licenciés par visas express', outcome: 'Les indices vacillent tandis que les labos recrutent d’ex-millionnaires papier à moitié prix.', originTitle: 'Débauchage Talents Dot-Com', fallbackOutcome: 'Les canaux fermés limitent les embauches au retour de quelques anciens diplômés.' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_held: 'Des nerfs institutionnels fermes et le partage radar allié ramènent calme et tenue.',
         outcome_rattled: 'Le blocage soudain du ciel grippe le fret et secoue commerce et confiance.',
       },
+      keep_civil_aviation_rights: { label: 'Plafonner la vigie et garder les vols fluides', outcome: 'Les voyageurs gardent chaussures et dignité pendant que les chefs sécu fulminent en audition.', originTitle: 'Clause de Caducité Sûreté', fallbackOutcome: 'La tension rogne la loi jusqu’à exempter seulement les romans de poche du contrôle.' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_deterred: 'Une préparation redoutable et des lignes rudes freinent les convois avec peu de pertes.',
         outcome_shocked: 'La supériorité aérienne perce les cols et meurtrit production, moral et ordre.',
       },
+      seek_tribal_neutrality_pact: { label: 'Négocier un corridor neutre avec les anciens', outcome: 'Les vallées s’apaisent, mais les faucons dénoncent une capitulation polie.', originTitle: 'Pacte de Neutralité Tribal', fallbackOutcome: 'Trois théières achètent un fragile sentier muletier pour les convois de farine d’hiver.' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_upgraded: 'Haute maîtrise tech et capital hissent les usines vers des marges juteuses.',
         outcome_hollowed: 'Les imports à bas coût raflent les commandes et éteignent les façades.',
       },
+      impose_safeguard_quotas: { label: 'Poser des quotas de sauvegarde pour nos usines', outcome: 'Les villes textiles tournent encore tandis que les chaussettes renchérissent sans bruit.', originTitle: 'Quotas Sauvegarde Usines', fallbackOutcome: 'Les douaniers tamponnent de modestes freins saisonniers sur les balles de fil importées.' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_insulated: 'Réserves profondes et marchés agiles captent les flux refuges avec prestige.',
         outcome_pressured: 'La gravité du grand bloc pèse sur nos petits exportateurs par le change.',
       },
+      shadow_euro_clearing_corridor: { label: 'Ouvrir une compensation euro offshore rentable', outcome: 'La monnaie reste souveraine tandis que vos bureaux raflent la compensation obligataire.', originTitle: 'Compensation Euro Offshore', fallbackOutcome: 'Des canaux étroits limitent l’essai à quelques guichets bi-devises pour touristes.' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_deterred: 'Dissuasion solide ou cartes clés évitent l’effondrement et haussent le prestige.',
         outcome_shocked: 'La puissance de frappe brise les axes de transport et plombe l’économie.',
       },
+      open_un_inspector_corridors: { label: 'Diffuser en direct les visites d’entrepôts', outcome: 'Les caméras ne trouvent que du vieil engrais ; les faucons grimacent et les envoyés se détendent.', originTitle: 'Visites d’Inspecteurs Libres', fallbackOutcome: 'Les inspecteurs photographient des cadenas poussiéreux et rédigent de prudentes notes.' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_contained: 'Réserves solides et discipline civique cassent tôt la chaîne et hissent la vie.',
         outcome_strained: 'Salles saturées et budgets minces secouent les vitrines et pèsent sur le moral.',
       },
+      keep_ports_open_with_masks: { label: 'Garder les ports ouverts avec masques et suivi', outcome: 'Quais et galeries bourdonnent tandis que les lignes d’urgence clignotent rouge toute la nuit.', originTitle: 'Ports Ouverts & Masques', fallbackOutcome: 'Les contrôles restent légers pendant que les pharmacies écoulent tous les masques à midi.' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_resilient: 'D’amples réserves financent vite digues et bouées, sauvant vies et estime.',
         outcome_scarred: 'Le manque de fonds laisse les ports meurtris et la pêche en berne.',
       },
+      relocate_towns_inland: { label: 'Déplacer les villages bas et planter la mangrove', outcome: 'La mangrove reprend la grève à bas coût, laissant les vieux pêcheurs soupirer sur la colline.', originTitle: 'Relocalisation Vers les Terres', fallbackOutcome: 'De maigres fonds aménagent quelques terrasses sèches de tentes au-dessus des crues.' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_exempted: 'Influence ou blocs obtiennent de larges exemptions — sauvant les usines sous les huées vertes.',
         outcome_pressured: 'La pression force des fours propres coûteux : l’écologie monte au prix fort.',
       },
+      pilot_domestic_clean_standards: { label: 'Lancer des pilotes locaux d’efficacité propre', outcome: 'Les cheminées s’éclaircissent tandis que l’industrie lourde colle ses factures au parlement.', originTitle: 'Pilote Efficacité Propre', fallbackOutcome: 'Les labos modestes se bornent à changer les ampoules de couloir ministériel en basse conso.' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_deterred: 'Forces solides, parapluies ou parité apaisent les nerfs et renforcent la garde.',
         outcome_rattled: 'Une couverture mince donne des sueurs froides aux marchés et pèse sur le moral.',
       },
+      open_six_party_hotline: { label: 'Rouvrir la ligne à six et les pourparlers', outcome: 'Les marchés soufflent un peu tandis que les généraux pestent sur les radars reportés.', originTitle: 'Ligne Directe à Six', fallbackOutcome: 'Les envoyés échangent des notes raides sur une ligne grésillante, calmant les courtiers.' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_pivoted: 'R&D profonde et capital basculent les plateformes en douceur vers le tactile.',
         outcome_disrupted: 'La nostalgie matérielle ferme la porte aux applis et coule les profits.',
       },
+      license_touch_os_early: { label: 'Arrêter les touches et licencier tôt un OS tactile', outcome: 'Les pertes piquent fort, mais vos ingénieurs gardent leur siège dans l’ère smartphone.', originTitle: 'Virage OS Tactile Précoce', fallbackOutcome: 'Des labos pressés sortent un hybride gauche muni à la fois de mini-touches et d’un stylet.' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_buffered: 'Coussins épais et économie réelle absorbent la contagion sans panique.',
         outcome_frozen: 'Les banques trop levier étouffent en une nuit ; emploi gelé et dette en hausse.',
       },
+      guarantee_retail_deposits: { label: 'Emprunter fort pour garantir les dépôts civils', outcome: 'Les files de retrait s’évaporent mais la dette bondit sous les procès étrangers.', originTitle: 'Bouclier Dépôts Ménages', fallbackOutcome: 'Des plafonds calment à peine la panique tandis que les épargnants retirent une part en liquide.' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_anchored: 'Trésors profonds et exports forts ancrent la devise et le prestige.',
         outcome_drained: 'Couvrir les déficits voisins entame le budget et irrite les éditoriaux.',
       },
+      insist_on_treaty_haircuts: { label: 'Refuser les chèques en blanc et exiger des coupes', outcome: 'Les contribuables applaudissent tandis que la presse du sud caricature vos tableurs.', originTitle: 'Ligne Ferme Décote Dette', fallbackOutcome: 'Les débats de l’aube n’accouchent que d’un mémo de report glacé que nul n’ose fêter.' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_rerouted: 'Un rail robuste et calme résorbe les goulots avec bonus écologique.',
         outcome_grounded: 'Un rail trop mince bloque les délégués et grignote les recettes de voyage.',
       },
+      subsidize_airlines_and_hotels: { label: 'Subventionner les hôtels et assouplir la reprise', outcome: 'Les voyageurs sourient au buffet offert tandis que factures et filtres à cendres s’usent.', originTitle: 'Aide Hôtels & Compagnies', fallbackOutcome: 'Les caisses maigres paient tout juste des couvertures d’aéroport et du café soluble.' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_stabilized: 'Coussins budgétaires épais et sang-froid absorbent l’onde sans rupture.',
         outcome_fractured: 'Les caisses vides ne comblent pas la faille et figent les avenues.',
       },
+      fast_track_municipal_elections: { label: 'Accélérer les scrutins locaux pour calmer la rue', outcome: 'Les hashtags deviennent tracts — la liberté progresse à travers une transition cahoteuse.', originTitle: 'Scrutin Local Accéléré', fallbackOutcome: 'Des votes pressés installent un conseil pilote rempli de blogueurs infatigables.' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_hardened: 'L’ingénierie de pointe blinde les digues et dope la sûreté du réseau.',
         outcome_crisis: 'Les arrêts rapides devancent les relais, piquant industrie et écologie.',
       },
+      import_emergency_lng_bridge: { label: 'Arrêter les tranches et importer du GNL cher', outcome: 'Les foyers gardent la lumière mais factures méthanières et courbes de suie grimpent.', originTitle: 'Relais GNL d’Urgence', fallbackOutcome: 'Le fret tendu force à rallumer de vieilles chaudières charbon poussiéreuses tout l’hiver.' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_leveraged: 'Des prévisions solides muent le port rénové en vache à lait régionale.',
         outcome_indebted: 'Un trafic mince change les remboursements en migraine budgétaire durable.',
       },
+      co_finance_domestic_feeder_rail: { label: 'Éviter le long bail et financer notre rail local', outcome: 'La souveraineté des quais reste intacte, mais le budget avance à allure de train touristique.', originTitle: 'Rail d’Apport National', fallbackOutcome: 'Un budget serré se borne à changer traverses et horaires dans quelques vieilles gares.' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_sovereign_fund: 'L’épargne souveraine lisse la perte sans toucher aux fiches de paie.',
         outcome_budget_crunch: 'Les bas de laine vides imposent des coupes rudes et secouent la devise.',
       },
+      devalue_and_push_non_oil_exports: { label: 'Dévaluer pour doper les exports hors pétrole', outcome: 'Les produits importés renchérissent dur pendant que les ateliers locaux raflent des commandes.', originTitle: 'Pivot Exports Hors Pétrole', fallbackOutcome: 'Les à-coups de change secouent les clients tandis qu’agriculture et services rebondissent.' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_funded: 'Influence et blocs alliés débloquent de vrais fonds pour digues et écologie.',
         outcome_exposed: 'Des promesses creuses laissent la marée frapper plus fort aux plages basses.',
       },
+      issue_blue_sovereignty_bonds: { label: 'Émettre nous-mêmes des obligations bleues tôt', outcome: 'Sans attendre les promesses, les digues démarrent avec un coupon de dette bien rangé.', originTitle: 'Obligations Bleues Souveraines', fallbackOutcome: 'Des acheteurs prudents financent juste assez pour le premier anneau de bouées marégraphes.' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_attracted: 'Des institutions prévisibles attirent banques et flux droit au Trésor.',
         outcome_tangled: 'Les nœuds transmanche coincent les chaînes fragiles et entament l’activité.',
       },
+      offer_fast_track_ferry_waivers: { label: 'Subventionner des dispenses douanières ferry', outcome: 'Poissons et fromages arrivent à l’heure tandis que les juristes froncent le sourcil.', originTitle: 'Dispenses Douane Ferry', fallbackOutcome: 'Les ports se contentent d’une étroite voie express nocturne pour camions réfrigérés.' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_rerouted: 'Des exportateurs agiles changent les droits en tremplin technologique.',
         outcome_squeezed: 'Les barrières douanières mordent les marges et réduisent les équipes.',
       },
+      negotiate_bilateral_exemptions: { label: 'Troquer des achats agricoles contre exemptions', outcome: 'Les exportateurs soufflent pendant que les faucons raillent le ticket de caisse poli.', originTitle: 'Exemption Tarifaire Bilatérale', fallbackOutcome: 'Les envoyés reviennent avec de vagues lettres de dispense qui calment les quais.' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_reclaimed: 'Une gestion stable renvoie hydro bon marché et GPU aux labos publics.',
         outcome_stranded: 'Des barrages surdimensionnés tournent à vide après la fuite des mineurs.',
       },
+      convert_hangars_to_render_farms: { label: 'Reconvertir les mines en fermes de rendu VFX', outcome: 'Les GPU troquent jetons contre films de monstres — compteurs bruyants, GDP plus vif.', originTitle: 'Pivot Mine vers Rendu', fallbackOutcome: 'Quelques hangars louent leurs cartes aux modèles météo des facs pour payer le courant.' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_buffered: 'Tampons profonds et caisses solides passent deux semaines bloquées sans peine.',
         outcome_delayed: 'Les flux tendus coincent un peu et poussent les prix de gros.',
       },
+      airlift_critical_parts_express: { label: 'Affréter des avions cargo pour pièces vitales', outcome: 'Usines et cliniques restent fournies tandis que fret aérien et suie grimpent.', originTitle: 'Pont Aérien Pièces Urgentes', fallbackOutcome: 'Des fonds modestes paient deux vieux cargos chargés d’insuline et de grains d’expresso.' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_held: 'Soutien allié et défense tenace sauvent les villes sous l’estime mondiale.',
         outcome_strained: 'Coupures d’énergie et isolement frappent dur production et calme civique.',
       },
+      broker_emergency_grain_corridor: { label: 'Prioriser corridors blé et aide chauffage hiver', outcome: 'Pain et radiateurs tiennent bon pendant que la défense voit ses crédits rognés.', originTitle: 'Secours Corridor Céréales', fallbackOutcome: 'Les trains frontaliers rampent lentement, gardant la farine sous le seuil de panique.' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_defended: 'Réserves pleines et faible dette externe balaient les sorties de capitaux.',
         outcome_devalued: 'La spéculation perce des réserves minces, gonflant prix import et dette.',
       },
+      float_currency_for_exporters: { label: 'Laisser flotter la devise pour sauver les réserves', outcome: 'Exportateurs et stations balnéaires jubilent tandis que le café importé double en une nuit.', originTitle: 'Tampon Devise Flottante', fallbackOutcome: 'Après un mois agité, les coffres centraux restent intacts sans brûler d’or.' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_augmented: 'Une solide culture tech change l’IA en carburant de productivité export.',
         outcome_displaced: 'Les postes juniors fondent vite et rident le calme des cols blancs.',
       },
+      certify_human_crafted_services: { label: 'Certifier des pôles « 100 % fait par humains »', outcome: 'Les clients las des bots paient plus cher, mais la course à l’IA frontière prend du retard.', originTitle: 'Label Fait Main Humain', fallbackOutcome: 'Les guildes impriment des badges « Zéro Hallucination » pour rassurer les clients nerveux.' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_essential: 'Une niche irremplaçable change les aides étrangères en redevances sûres.',
         outcome_sidelined: 'Faute de goulot décisif, les chèques géants aspirent les commandes ailleurs.',
       },
+      sign_multilateral_chip_commons: { label: 'Préférer des pactes puces ouverts aux pressions', outcome: 'Les sommets applaudissent chaudement, réduisant votre levier dans la guerre aux aides.', originTitle: 'Communs Ouverts Puces', fallbackOutcome: 'Les envoyés applaudissent pour la photo de groupe puis subventionnent leurs usines.' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_FR = {
         outcome_monetized: 'Un courant vert abondant frappe taxes d’export et rayonnement tech.',
         outcome_browned_out: 'Les postes saturés vacillent les soirs d’été et irritent les électeurs.',
       },
+      mandate_waste_heat_district_grid: { label: 'Plafonner les baies et chauffer les logements', outcome: 'Les habitants se douchent à l’eau tiédie par GPU pendant que le cloud visite le désert.', originTitle: 'Chauffage Chaleur Serveurs', fallbackOutcome: 'Un budget serré raccorde gratuitement au chauffage deux pâtés de maisons voisins.' },
     },
   },
   hist_2025_lunar_south_pole_race: {

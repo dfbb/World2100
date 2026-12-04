@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_JA = {
     media: { state: '経費監査が奇抜な領収書を巡り全額返還を命令', market: '公共調達監視団が電子領収書の厳格管理を要求', tabloid: 'ペット鴨の飼い主「役所の鴨の方が俺たちの賃貸より良い玄関」' },
     options: {
       make_clerk_repay_duck_house: { label: '全額の公費返還と厳格な監査体制を命じる', outcome: '明快な説明責任により国民の信頼が大きく跳ね上がった。', originTitle: 'アヒル小屋費返還命令' },
-      bury_audit_with_media_lunch: { label: 'スイス秘密口座資金で編集幹部を懐柔・封印', outcome: '新聞は今日静かになったが、裏帳簿にまた重い1行が刻まれた。', originTitle: 'アヒル醜聞の揉み消し' },
+      bury_audit_with_media_lunch: { label: 'スイス秘密口座資金で編集幹部を懐柔・封印', outcome: '新聞は今日静かになったが、裏帳簿にまた重い1行が刻まれた。', originTitle: 'アヒル醜聞の揉み消し', fallbackOutcome: 'スイス秘密口座の残高不足で、編集長は昼食を丁重に辞退し翌朝一面にアヒル御殿を掲載した。' },
     },
   },
   com_pol_daylight_savings_repeal: {

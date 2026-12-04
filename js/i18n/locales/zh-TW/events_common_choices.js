@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_TW = {
     media: { state: '政務經費公開核查機制嚴審異常個人報帳項目', market: '公共部門透明廉政審計獲得輿論堅定支持', tabloid: '全國寵鴨網友吐槽那隻鴨住得比人還講究' },
     options: {
       make_clerk_repay_duck_house: { label: '責令自掏腰包繳回並公開道歉立規矩', outcome: '透明度滿分，清廉威望與民眾信任度飆升。', originTitle: '公款鴨屋自費退賠' },
-      bury_audit_with_media_lunch: { label: '動用瑞士私房錢擺平總編撤下頭條', outcome: '今天報紙安靜了，但秘密帳本又重重記了一筆把柄。', originTitle: '黑金買斷鴨屋醜聞' },
+      bury_audit_with_media_lunch: { label: '動用瑞士私房錢擺平總編撤下頭條', outcome: '今天報紙安靜了，但秘密帳本又重重記了一筆把柄。', originTitle: '黑金買斷鴨屋醜聞', fallbackOutcome: '瑞士暗帳餘額不足，總編禮貌拒吃了這頓工作餐，隔日頭版高畫質刊出鴨屋全景。' },
     },
   },
   com_pol_daylight_savings_repeal: {

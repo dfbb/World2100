@@ -1,35 +1,29 @@
 export const EVENTS_CULTURE_A_ES = {
   sea_level_warning_2035: {
     title: 'Alerta Marina #1: La Marea Viva Inunda el Parlamento',
-    text: 'En la pleamar de primavera, los ministros de {country} hallaron sus sedanes oficiales burbujeando con agua salada hasta las rodillas mientras cangrejos curiosos deliberaban en la escalinata. Meteorología emitió la Alerta #1 antes de 2070: toca actuar mientras el hormigón siga asequible.',
+    text: 'En la pleamar de primavera, los ministros de {country} hallaron sus sedanes oficiales burbujeando con agua salada hasta las rodillas mientras cangrejos curiosos deliberaban en la escalinata. Meteorología emitió la Alerta #1 antes de 2070: alzar diques de hormigón ahora o esperar futuras ventanas tech costeras en 2050 y 2062.',
     media: { state: 'La resiliencia costera entra en su primera fase de obra', market: 'Contratistas de diques y respaldo en la nube atraen pujas', tabloid: 'Ministro vadea rumbo al pleno en chanclas y traje de raya' },
     options: {
-      cloud_nation: { label: 'Arrendar tierra firme y lanzar Nación Nube', outcome: 'Registros e identidades migraron a salvo a servidores distribuidos.', originTitle: 'Inicio de Nación Nube' },
-      super_seawall: { label: 'Financiar un anillo de Superdiques de hormigón', outcome: 'Los diques con escudo coralino alzaron su muro y secaron el aparcamiento.', originTitle: 'Obra de Superdiques' },
-      floating_city: { label: 'Proyectar una Ciudad Isla Flotante futurista', outcome: 'Megaestructuras flotantes modulares entraron en astilleros entre vítores.', originTitle: 'Plano Ciudad Flotante', fallbackOutcome: 'Sin liquidez inmediata, emitiste pagarés soberanos urgentes para flotar pontones básicos.' },
-      wait_and_see: { label: 'Comprar diez mil botas de agua y vigilar', outcome: 'La caja quedó intacta mientras la pleamar avanzó medio metro más.', originTitle: 'Aplazamiento Marino' },
+      super_seawall: { label: 'Financiar un anillo de Superdiques de hormigón', outcome: 'Los diques reforzados subieron limpios, secando el aparcamiento con alto coste fiscal y coralino.', originTitle: 'Obra de Superdiques' },
+      wait_and_see: { label: 'Guardar fondos para vías tech costeras futuras', outcome: 'La caja quedó en casa mientras la marea subía; siguen abiertas las opciones nube y flotante.', originTitle: 'Aplazamiento Marino' },
     },
   },
   sea_level_warning_2050: {
     title: 'Alerta Marina #2: Ciudadanos Van en Canoa al Trabajo',
-    text: 'Quince años después, la Avenida Capital funciona como autovía en bajamar y canal veneciano al mediodía; los carteros ya portan licencia de kayak. Sonó la Alerta #2: sin diques de hormigón, soberanía en la nube o cubiertas flotantes antes de 2070, el mapa se teñirá de azul.',
+    text: 'Quince años después, la Avenida Capital funciona como autovía en bajamar y canal veneciano al mediodía; los carteros ya portan licencia de kayak. Sonó la Alerta #2: migrar ya a una Nación Nube soberana o esperar una última ventana de ciudad flotante en 2062 antes de 2070.',
     media: { state: 'La ventana insular alcanza su punto crítico en 2050', market: 'Vivienda flotante y residencia digital disparan su demanda', tabloid: 'Mensajero rema en piragua eléctrica sorteando olas con el curry intacto' },
     options: {
-      cloud_nation: { label: 'Completar la migración soberana Nación Nube', outcome: 'El Estado alcanzó inmortalidad a prueba de olas en bóvedas globales.', originTitle: 'Nación Nube Completa' },
-      super_seawall: { label: 'Elevar megadiques y bombear tierra ganada', outcome: 'Rompeolas colosales contuvieron el oleaje y mantuvieron secos los barrios.', originTitle: 'Fortaleza Megadique' },
-      floating_city: { label: 'Izar cubiertas modulares de Ciudad Flotante', outcome: 'Distritos de acero boyante se alzaron sobre las olas fascinando al turismo.', originTitle: 'Ciudad Flotante Alzada', fallbackOutcome: 'Apoyados en deuda urgente, los operarios soldaron cubiertas flotantes sobre el oleaje.' },
-      wait_and_see: { label: 'Volver deporte nacional el trayecto en kayak', outcome: 'La técnica de remo rozó nivel olímpico mientras el agua lamía portales.', originTitle: 'Segunda Demora Marina' },
+      cloud_nation: { label: 'Migrar a una Nación Nube soberana', outcome: 'El Estado alcanzó inmortalidad a prueba de olas en servidores externos, dejando nostalgia en mayores.', originTitle: 'Nación Nube Completa' },
+      wait_and_see: { label: 'Esperar en tierra la tech flotante de 2062', outcome: 'El presupuesto siguió en tierra y el remo brilló; queda una última ventana costera.', originTitle: 'Segunda Demora Marina' },
     },
   },
   sea_level_warning_2062: {
     title: 'Alerta Final #3: Solo Asoma la Torre de Radio',
-    text: 'Las copas de palmera del banco de arena más alto ya sirven de posadero a las gaviotas; solo la aguja roja de la estación meteorológica asoma entre la espuma. Es la última llamada antes de 2070: digitalizarse, amurallar el Pacífico o despegar del mar.',
+    text: 'Las copas de palmera del banco de arena más alto ya sirven de posadero a las gaviotas; solo la aguja roja de la estación meteorológica asoma entre la espuma. Es la última llamada antes de 2070: alzar una Ciudad Flotante sobre las olas o dejar que la historia rebautice el arrecife.',
     media: { state: 'Isla ultrabaja entra en su ventana final de supervivencia', market: 'Nube soberana y arcas flotantes aceleran al límite', tabloid: 'El único metro seco de la capital queda sobre el techo de la radio' },
     options: {
-      cloud_nation: { label: 'Activar Nación Nube plena y sedes arrendadas', outcome: 'Aunque caigan las palmeras, {country} perdura como primera República en la Nube.', originTitle: 'Arca República Nube' },
-      super_seawall: { label: 'Cerrar ya las compuertas del Superdique final', outcome: 'Cuadrillas sellaron el perímetro frente a muros de mar rugientes.', originTitle: 'Cierre Superdique Final' },
-      floating_city: { label: 'Encender impulsores y alzar Ciudad Flotante', outcome: 'Barrios enteros flotaron orgullosos sobre las olas, reescribiendo el destino.', originTitle: 'Ciudad Flotante Final', fallbackOutcome: 'Al límite de deuda, los últimos pontones alzaron los barrios centrales sobre el mar.' },
-      wait_and_see: { label: 'Repartir tubos de buceo y esperar a 2070', outcome: 'Ante el plazo fatal, el silencio heló más hondo que el agua marina.', originTitle: 'Rescate Final Omitido' },
+      floating_city: { label: 'Izar cubiertas de Ciudad Flotante sobre el mar', outcome: 'Barrios enteros flotaron sobre el oleaje, reescribiendo el destino con alto coste fiscal y ecológico.', originTitle: 'Ciudad Flotante Final', fallbackOutcome: 'Al límite de deuda, los últimos pontones alzaron los barrios centrales sobre el mar.' },
+      wait_and_see: { label: 'Guardar reservas y apostar contra la marea 2070', outcome: 'Evitar la megadeuda calmó las arcas, pero el silencio ante la marea de 2070 heló la sangre.', originTitle: 'Rescate Final Omitido' },
     },
   },
   sea_coral_nursery_dividend: {

@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (ja).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading chars across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: '外礁の岬群',
+    asset: '深水岸壁の係留権',
+    chokePoint: '週次補給の海上航路',
+    localLobby: '船主・ホテル連合',
+    exportPartner: '本土コールドチェーン拠点',
+    crisisTrigger: '嵐による寄港停止',
+    megaproject: '浮体式防波堤グリッド',
+    folkSaying: '風向きは予算より速く変わる',
+    globalNiche: 'ブルーカーボン海運',
+    era3Dream: '自立発電する環礁都市',
+  },
+  landlocked: {
+    geoFeature: '内陸分水嶺の峠道',
+    asset: '保税ドライポート群',
+    chokePoint: '国境鉄道の軌間切替',
+    localLobby: '通過トラック組合',
+    exportPartner: '条約提携の沿岸隣国',
+    crisisTrigger: '関所通行料の値上げ',
+    megaproject: '全天候型の基幹トンネル',
+    folkSaying: '海なき国は鉄路が海',
+    globalNiche: '内陸港の貨物中継',
+    era3Dream: '貨物飛行船の天空港',
+  },
+  microstate: {
+    geoFeature: '急峻な段丘の狭地',
+    asset: '機動的な登記認可網',
+    chokePoint: '逼迫する市街用地',
+    localLobby: '金庫室オーナー協会',
+    exportPartner: '近隣の週末観光客',
+    crisisTrigger: '外国税制の急な改正',
+    megaproject: '多層地下空洞の街区',
+    folkSaying: 'くしゃみ一つで議会が揺れる',
+    globalNiche: '信託エスクロー調停',
+    era3Dream: '垂直庭園の都市国家',
+  },
+  minerals: {
+    geoFeature: '鉱脈豊かな高地盆地',
+    asset: '希少金属の精錬ライン',
+    chokePoint: '尾鉱ダム沿いの運搬線',
+    localLobby: '鉱山シンジケート労組',
+    exportPartner: '世界の電池セル買付団',
+    crisisTrigger: '金属市況の急落劇',
+    megaproject: '無排水スマート精錬園',
+    folkSaying: '石が騰がればクレーンが立つ',
+    globalNiche: '産地追跡の合金精錬',
+    era3Dream: '軌道鉱石の清算ハブ',
+  },
+  oil: {
+    geoFeature: '原油を蓄える堆積盆地',
+    asset: '炭化水素の政府基金',
+    chokePoint: '幹線パイプライン弁所',
+    localLobby: '石油化学コンソーシアム',
+    exportPartner: '海外の製油船団',
+    crisisTrigger: '原油価格の瞬間急落',
+    megaproject: '緑水素・炭素回収拠点',
+    folkSaying: 'ポンプが回るうちに明日を植えよ',
+    globalNiche: '低漏出の燃料原料',
+    era3Dream: '転用型の地熱発電井',
+  },
+  populous: {
+    geoFeature: '人口稠密な沖積平野',
+    asset: '巨大な国内消費市場',
+    chokePoint: '大都市圏の幹線水道',
+    localLobby: '製造業・労働ブロック',
+    exportPartner: '国際小売チェーン網',
+    crisisTrigger: '穀物と電力の同時逼迫',
+    megaproject: '流域横断の導水網',
+    folkSaying: '一杯の節約が大河をなす',
+    globalNiche: '一貫生産の量産工場',
+    era3Dream: '渋滞ゼロの生態巨大都市',
+  },
+};
+
+export default RESOURCE_PACKS;

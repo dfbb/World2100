@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_PT = {
     media: { state: 'Pacotes de retenção científica recebem forte reforço', market: 'Bolsas sêniores e moradia em campus sobem firme', tabloid: 'Chefe do lab divide cesta de frutas rival e fica no país' },
     options: {
       double_lab_housing_grants: { label: 'Dobrar bolsas de pesquisa e moradia docente', outcome: 'Equipes leais ficaram firmes, mantendo luzes acesas nos labs.', originTitle: 'Boom de Retenção Científica' },
-      bribe_back_with_secret_grants: { label: 'Segurar líderes com bônus discretos suíços', outcome: 'Labs retiveram talentos em silêncio e o livro oculto engordou.', originTitle: 'Bônus Discretos a Talentos' },
+      bribe_back_with_secret_grants: { label: 'Segurar líderes com bônus discretos suíços', outcome: 'Labs retiveram talentos em silêncio e o livro oculto engordou.', originTitle: 'Bônus Discretos a Talentos', fallbackOutcome: 'Com o cofre suíço curto para cobrir ofertas, dois cientistas líderes embarcaram para labs na praia.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_PT = {
     media: { state: 'Triagem biológica de fronteira aperta cerco genético', market: 'Scanners rápidos de sequência chegam aos aeroportos', tabloid: 'Beagle da aduana ganha medalha ao farejar copo suspeito' },
     options: {
       prosecute_data_brokers_publicly: { label: 'Processar espião em público pela lei limpa', outcome: 'Tribunais firmes celebraram Estado de direito nos campi.', originTitle: 'Julgamento Bioespião' },
-      hush_leak_with_swiss_vault: { label: 'Abafar em sigilo pelo fundo suíço discreto', outcome: 'Manchetes ficaram intactas—e o livro oculto ganhou peso.', originTitle: 'Vazamento Bio Abafado' },
+      hush_leak_with_swiss_vault: { label: 'Abafar em sigilo pelo fundo suíço discreto', outcome: 'Manchetes ficaram intactas—e o livro oculto ganhou peso.', originTitle: 'Vazamento Bio Abafado', fallbackOutcome: 'Faltou saldo no cofre suíço para o sigilo; fotos do copo térmico abriram o jornal da noite.' },
     },
   },
   tech_agi_singularity_dawn: {

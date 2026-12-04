@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_JA = {
     media: { state: '戦略研究人材の引き留め処遇パッケージを大幅強化', market: '上級研究員の手当と学内住宅水準が急上昇', tabloid: '研究所長、競合他社の贈答フルーツ籠を学生と平らげて残留宣言' },
     options: {
       double_lab_housing_grants: { label: '研究助成金と研究者向け住宅支援を倍増する', outcome: '忠誠心厚き精鋭チームが残り、研究所の明かりは力強く灯り続けた。', originTitle: '研究人材引き留め策' },
-      bribe_back_with_secret_grants: { label: '秘密資金から主要幹部へ密かな特別手当を支給', outcome: '人材は無言で引き留められたが、秘密帳簿がわずかに分厚くなった。', originTitle: '秘密人材手当の支給' },
+      bribe_back_with_secret_grants: { label: '秘密資金から主要幹部へ密かな特別手当を支給', outcome: '人材は無言で引き留められたが、秘密帳簿がわずかに分厚くなった。', originTitle: '秘密人材手当の支給', fallbackOutcome: 'スイス金庫の残高が競合提示に届かず、主任研究員2名は手際よく荷造りして海辺の研究所へ旅立った。' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_JA = {
     media: { state: '遺伝知財を巡り国境のバイオセキュリティ検査が厳格化', market: '港湾・空港の迅速生体配列スキャナー配備が拡大', tabloid: '税関のビーグル犬、不自然に冷たい珈琲マグを嗅ぎ当て勲章受章' },
     options: {
       prosecute_data_brokers_publicly: { label: '研究法を守るためスパイを堂々と公開起訴する', outcome: 'クリーンな司法が透明な法の支配を示し、研究現場が歓呼した。', originTitle: 'バイオスパイ公開裁判' },
-      hush_leak_with_swiss_vault: { label: 'スイス口座資金で静かに示談にし漏洩を封じる', outcome: '見出しは平穏を保ったが、秘密帳簿の重荷が一つ増えた。', originTitle: 'バイオ漏洩の揉み消し' },
+      hush_leak_with_swiss_vault: { label: 'スイス口座資金で静かに示談にし漏洩を封じる', outcome: '見出しは平穏を保ったが、秘密帳簿の重荷が一つ増えた。', originTitle: 'バイオ漏洩の揉み消し', fallbackOutcome: 'スイス金庫に口止め料が足りず、保温マグの写真が定刻通り夕方のニュース番組を飾った。' },
     },
   },
   tech_agi_singularity_dawn: {

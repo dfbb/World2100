@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_KO = {
     media: { state: '경비 감사로 황당 관저 청구액 환수 명령', market: '공공 조달 감시단, 전자 영수증 검증 강화 요구', tabloid: '반려오리 주인들 “장관 오리가 세입자보다 좋은 현관 쓰네”' },
     options: {
       make_clerk_repay_duck_house: { label: '전액 공적 환수 및 감사 기준 대폭 강화', outcome: '엄정한 책임 행정 덕분에 국민 신뢰도가 치솟았습니다.', originTitle: '오리 집 경비 환수' },
-      bury_audit_with_media_lunch: { label: '비자금 조용히 풀어 편집장 입막음', outcome: '오늘 신문은 조용했으나 비밀 장부엔 더 무거운 기록이 남았습니다.', originTitle: '오리 스캔들 입막음' },
+      bury_audit_with_media_lunch: { label: '비자금 조용히 풀어 편집장 입막음', outcome: '오늘 신문은 조용했으나 비밀 장부엔 더 무거운 기록이 남았습니다.', originTitle: '오리 스캔들 입막음', fallbackOutcome: '스위스 계좌 잔고가 모자라 편집장들이 정중히 점심을 거절하고 1면에 오리 별장을 실었습니다.' },
     },
   },
   com_pol_daylight_savings_repeal: {

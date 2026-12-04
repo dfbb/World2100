@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_KO = {
     media: { state: '전략 연구 인재 잔류 보상 패키지 대폭 격상', market: '수석 연구원 수당 및 캠퍼스 주거 지원 확대', tabloid: '연구소장, 경쟁사가 보낸 선물 과일 바구니 제자들과 나눠 먹고 잔류' },
     options: {
       double_lab_housing_grants: { label: '연구비와 교수·연구원 주거 지원 두 배 증액', outcome: '의리 있는 최정예 팀이 자리를 지키며 연구소 불빛을 환히 밝혔습니다.', originTitle: '연구 인재 잔류 대책' },
-      bribe_back_with_secret_grants: { label: '은밀한 해외 보너스로 핵심 책임자 붙잡기', outcome: '비밀 장부가 살짝 두꺼워지는 동안 연구소는 조용히 인재를 지켰습니다.', originTitle: '은밀한 인재 수당' },
+      bribe_back_with_secret_grants: { label: '은밀한 해외 보너스로 핵심 책임자 붙잡기', outcome: '비밀 장부가 살짝 두꺼워지는 동안 연구소는 조용히 인재를 지켰습니다.', originTitle: '은밀한 인재 수당', fallbackOutcome: '스위스 금고가 얇아 조건을 못 맞추자 수석 연구원 두 명이 말끔히 짐을 싸 해변 연구소로 떠났습니다.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_KO = {
     media: { state: '유전자 지식재산 보호 위해 공항 생물안보 검색 강화', market: '항만 신속 염기서열 스캐너 전면 보급 돌입', tabloid: '세관 탐지견 비글, 유난히 차가운 커피 텀블러 찾아내 훈장 수여' },
     options: {
       prosecute_data_brokers_publicly: { label: '연구 법질서 수호 위해 공개 법정 기소', outcome: '투명한 법치에 캠퍼스 전역과 법조계가 시원하게 환호했습니다.', originTitle: '공개 바이오 스파이 재판' },
-      hush_leak_with_swiss_vault: { label: '비자금으로 조용히 합의해 유출 사실 봉인', outcome: '신문 1면은 깨끗했으나 비밀 장부에는 새로운 지렛대가 쌓였습니다.', originTitle: '은폐된 바이오 유출' },
+      hush_leak_with_swiss_vault: { label: '비자금으로 조용히 합의해 유출 사실 봉인', outcome: '신문 1면은 깨끗했으나 비밀 장부에는 새로운 지렛대가 쌓였습니다.', originTitle: '은폐된 바이오 유출', fallbackOutcome: '스위스 금고에 입막음 자금이 모자라 보온 텀블러 사진이 저녁 뉴스에 정각 방송됐습니다.' },
     },
   },
   tech_agi_singularity_dawn: {

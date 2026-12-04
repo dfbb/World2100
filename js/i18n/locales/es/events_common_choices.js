@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_ES = {
     media: { state: 'Auditoría exige devolución por curioso gasto palaciego', market: 'Vigilancia pide recibos digitales estrictos en compras', tabloid: 'Dueños de patos notan que el pato oficial tenía mejor porche' },
     options: {
       make_clerk_repay_duck_house: { label: 'Exigir devolución pública íntegra y auditorías', outcome: 'Confianza cívica despegó con rendición de cuentas clara.', originTitle: 'Caseta Pato Devuelta' },
-      bury_audit_with_media_lunch: { label: 'Usar fondos suizos discretos para callar prensa', outcome: 'Los diarios callaron hoy sumando apunte en libro secreto.', originTitle: 'Escándalo Pato Tapado' },
+      bury_audit_with_media_lunch: { label: 'Usar fondos suizos discretos para callar prensa', outcome: 'Los diarios callaron hoy sumando apunte en libro secreto.', originTitle: 'Escándalo Pato Tapado', fallbackOutcome: 'La cuenta suiza quedó corta; editores declinaron el almuerzo y sacaron la villa de patos en portada.' },
     },
   },
   com_pol_daylight_savings_repeal: {

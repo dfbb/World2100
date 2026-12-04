@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (ko).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: '외곽 산호초 곶',
+    asset: '심수 선석 접안권',
+    chokePoint: '주간 보급 해운 항로',
+    localLobby: '선주·해변 호텔 연합',
+    exportPartner: '본토 콜드체인 허브',
+    crisisTrigger: '폭풍 기항 중단',
+    megaproject: '부유식 방파제 전력망',
+    folkSaying: '바람이 예산안보다 빨리 바뀐다',
+    globalNiche: '블루카본 해운',
+    era3Dream: '자가발전 산호초 환초군',
+  },
+  landlocked: {
+    geoFeature: '내륙 분수령 고개',
+    asset: '보세 내륙항 야적장',
+    chokePoint: '국경 철도 궤간 환적소',
+    localLobby: '경유 화물 트럭 조합',
+    exportPartner: '조약 경유 외항 파트너',
+    crisisTrigger: '통관 관문 통행료 인상',
+    megaproject: '전천후 산악 기저 터널',
+    folkSaying: '바다가 없으니 철길이 곧 바다',
+    globalNiche: '내륙항 화물 중계',
+    era3Dream: '화물 비행선 스카이포트',
+  },
+  microstate: {
+    geoFeature: '가파른 소형 단구',
+    asset: '신속 법인 등기 면허',
+    chokePoint: '희소한 시가지 용지',
+    localLobby: '부티크 금고 운영자회',
+    exportPartner: '인접국 주말 방문객',
+    crisisTrigger: '해외 조세 규정 변경',
+    megaproject: '다층 지하 동굴 지구',
+    folkSaying: '재채기 한 번에 국회가 흔들린다',
+    globalNiche: '부티크 에스크로 포럼',
+    era3Dream: '수직 정원 도시국가',
+  },
+  minerals: {
+    geoFeature: '광맥 고원 분지',
+    asset: '희소금속 정련 라인',
+    chokePoint: '광미 댐·광산 철도',
+    localLobby: '광업 신디케이트 노조',
+    exportPartner: '글로벌 배터리 팩 구매사',
+    crisisTrigger: '현물 금속 시세 급락',
+    megaproject: '무방류 제련 산업단지',
+    folkSaying: '돌값이 뛰면 크레인이 솟는다',
+    globalNiche: '이력 추적 합금 정련',
+    era3Dream: '궤도 광석 청산소',
+  },
+  oil: {
+    geoFeature: '원유 퇴적 분지',
+    asset: '탄화수소 국부펀드',
+    chokePoint: '간선 송유관 분기점',
+    localLobby: '석유화학 컨소시엄',
+    exportPartner: '해외 정유 선단',
+    crisisTrigger: '배럴당 유가 급락',
+    megaproject: '그린수소·탄소 포집 허브',
+    folkSaying: '펌프가 돌 때 내일을 심어라',
+    globalNiche: '저배출 연료 원료',
+    era3Dream: '지열 발전 전환 유정',
+  },
+  populous: {
+    geoFeature: '과밀 충적 평야',
+    asset: '거대 내수 소비 기반',
+    chokePoint: '초대형 도시 상수 본관',
+    localLobby: '대형 공장·노동계 진영',
+    exportPartner: '다국적 유통 체인 바이어',
+    crisisTrigger: '곡물·전력 피크 압박',
+    megaproject: '유역 간 수로 연결망',
+    folkSaying: '한 컵씩 아끼면 강이 찬다',
+    globalNiche: '풀스택 대규모 제조',
+    era3Dream: '무정체 생태 메가시티',
+  },
+};
+
+export default RESOURCE_PACKS;
