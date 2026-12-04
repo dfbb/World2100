@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_DE = {
       unveil_touchscreen: { label: 'Vollglas-Taschencomputer feierlich starten', outcome: 'Mitternachtsschlangen umrundeten den Block, ein Tech-Graben entstand.', originTitle: 'Smartphone-Revolution', fallbackOutcome: 'Die schlanke Keynote verzauberte Käufer rund um den Globus.' },
       refuse_glass_gimmick: { label: 'Glasplatte stoppen & Klapphandys pushen', outcome: 'Retrofans jubelten, Fünfjahres-Umsatzkurven sahen düster aus.', originTitle: 'Verpasste Touch-Ära', fallbackOutcome: 'Klapphandy-Scharniere klickten stolz, während Rivalen Glas zeichneten.' },
       defend_keypad_flagship: {
-        label: 'Kult-Tastenhandys verteidigen oder Betriebssystem drehen',
+        label: 'Voll auf robuste Tasten-Flaggschiffe setzen',
         outcome: 'Altgediente Handy-Ingenieure stritten bis Mitternacht über T9-Tasten.',
         originTitle: 'Tastenhandy-Umsturz',
         fallbackOutcome: 'Ein holpriger Halb-Touch-Halb-Tasten-Hybrid erntete höfliches Gähnen.',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_DE = {
       enact_emergency_austerity: { label: 'Troika-Sparpakt für Notliquidität unterschreiben', outcome: 'Automaten blieben gefüllt, Töpfe und Pfannen schepperten vorm Parlament.', originTitle: 'Troika-Sparpakt', fallbackOutcome: 'Unterzeichnete einen unbehaglichen Ausgabenstopp fürs Bankenclearing.' },
       refuse_creditor_diktat: { label: 'Troika-Kürzungen ablehnen & Renten schützen', outcome: 'Plätze brüllten Trotz gegen Gläubiger, Anleiherenditen schossen hoch.', originTitle: 'Gläubiger-Diktat abgelehnt', fallbackOutcome: 'Ordnete Zahlungswarteschlangen um, damit Licht und Kliniken weiterliefen.' },
       underwrite_bailout_desk: {
-        label: 'Nachbaranleihen verbürgen oder harte Schnitte fordern',
+        label: 'Nachbaranleihen verbürgen, um die Zone zu stützen',
         outcome: 'Kernland-Finanzchefs wogen Unionsstabilität gegen wütende Sparer ab.',
         originTitle: 'Euro-Rettungslast',
         fallbackOutcome: 'Bewilligte enges Kreditfenster gekettet an monatliche Prüfungsordner.',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_DE = {
       audit_coastal_reactors: { label: 'Deiche und Notstrompumpen rundum sanieren', outcome: 'Baufirmen rechneten fett ab, Küstenstädte schliefen etwas ruhiger.', originTitle: 'Reaktor-Flutsanierung', fallbackOutcome: 'Schmale Tech-Etats stapelten Sandsäcke und drosselten ruhig.' },
       coal_backstop_rush: { label: 'Thermalkraftwerke für Grundlast voll hochfahren', outcome: 'Laternen blieben hell, Luftmessstationen husteten merklich.', originTitle: 'Fossiler Backup-Schub', fallbackOutcome: 'Hielt Kessel sicher am Brummen, auch wenn Schornsteinrauch dichter wurde.' },
       phase_out_or_harden: {
-        label: 'Netzresilienz härten oder Ausstiegsschock steuern',
+        label: 'Küstenreaktoren härten oder schrittweise abbauen',
         outcome: 'Hightech-Netze flickten sicher; fragilere rangen mit Teilabschaltungen.',
         originTitle: 'Post-Tsunami-Netzwende',
         fallbackOutcome: 'Gesteuerte Abschaltungen hielten Kliniken hell, Fabriken pausierten.',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_DE = {
       finance_mega_corridors: { label: 'Transkontinentale Bahn & Docks groß finanzieren', outcome: 'Bauhelme tauchten auf drei Kontinenten auf, Einfluss sprang hoch.', originTitle: 'Mega-Korridor-Bauherr', fallbackOutcome: 'Bündelte Mittel auf einen Vorzeigehafen für stetes Wohlwollen.' },
       refuse_overseas_loans: { label: 'Auslandskredite straffen & heimische Rohre flicken', outcome: 'Heimische Kassenpolster wuchsen, ausländische Baufirmen pausierten.', originTitle: 'Gebremste Auslandskredite', fallbackOutcome: 'Hütete Inlandsgeld eng zum Flicken alter Wasserleitungen.' },
       audit_port_concession: {
-        label: 'Hafen-Amortisation prüfen vor Pachtvergabe an Kais',
+        label: 'Amortisation prüfen & Tiefhafen-Konzession zeichnen',
         outcome: 'Senkkästen sanken ins Hafenbecken, Kämmerer rechneten Break-even.',
         originTitle: 'Hafenkonzessions-Prüfung',
         fallbackOutcome: 'Baute zwei schlichte Liegeplätze und wartete geduldig auf Reedereien.',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_DE = {
       pump_at_full_throttle: { label: 'Hähne voll offen lassen gegen Rivalen', outcome: 'Rivalen bluteten Margen, eigene Ökowerte bekamen Dellen.', originTitle: 'Öl-Marktanteilkrieg', fallbackOutcome: 'Hielt Förderung stetig zum Verteidigen asiatischer Raffinerieplätze.' },
       refuse_price_war: { label: 'Förderung drosseln für ruhige Öldiplomatie', outcome: 'Diplomaten lobten Maß, Bohrkonzerne schmollten.', originTitle: 'Ölförder-Zurückhaltung', fallbackOutcome: 'Ruhige Diplomatie hielt Ölgespräche herzlich.' },
       absorb_petrodollar_slump: {
-        label: 'Staatsfonds anzapfen oder Ausgaben hart kürzen',
+        label: 'Staatsfonds anzapfen, um den Ölschock zu dämpfen',
         outcome: 'Tiefe Kassen hielten stand; von der Hand in den Mund lebende Exporteure ächzten.',
         originTitle: 'Petrodollar-Einbruch',
         fallbackOutcome: 'Pausierte vergoldete Brunnenbauten für den Billigöl-Winter.',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_DE = {
       slam_rate_hikes: { label: 'Zinsen aggressiv gegen Teuerung hochreißen', outcome: 'Hauspreise kühlten ab, während Finanzminister im Ausland husteten.', originTitle: 'Aggressive Zinspresse', fallbackOutcome: 'Steile Zinsen zähmten Inlandspreise auf Kosten fremder Partner.' },
       refuse_tightening: { label: 'Zinsen locker lassen für brummendes Wachstum', outcome: 'Aktienticker warfen Konfetti, Eierpreise kletterten weiter.', originTitle: 'Lockere Zinswette', fallbackOutcome: 'Billiges Geld hielt Jobs rege inmitten zäher Ladeninflation.' },
       defend_fx_reserves: {
-        label: 'Devisenreserven einsetzen oder Kurs weich senken',
+        label: 'Devisenreserven zur Rettung der Währung einsetzen',
         outcome: 'Tilgungspläne pflasterten den Gouverneurstisch, Devisenhändler schwitzten.',
         originTitle: 'Devisenreserve-Abwehr',
         fallbackOutcome: 'Schmale Reserven deckten Kornimporte, Straßenkurse drifteten leicht.',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_DE = {
       unleash_foundation_models: { label: 'Kommerzielle Basismodelle voll freigeben', outcome: 'Tech-Indizes schossen hoch, Bürokräfte blätterten in Schweißkursen.', originTitle: 'Basismodell-Boom', fallbackOutcome: 'Modellstartups sprossen rasch, Prompt-Ingenieure wurden Partystars.' },
       refuse_untested_rollout: { label: 'Sicherheitspause für öffentliche Einsätze verhängen', outcome: 'Ethiker jubelten, Investoren fuhren GPU-Racks still ins Nachbarland.', originTitle: 'Sicherheits-Bremse', fallbackOutcome: 'Vorsichtige Prüfung bremste Bots sauber, Unis debattierten Ethik.' },
       pivot_outsourcing_workforce: {
-        label: 'Outsourcing- & Softwarehubs zu KI-Orchestrierern schulen',
+        label: 'Tech-Hubs für KI-Agenten-Orchestrierung umschulen',
         outcome: 'Nachtschicht-Büros wechselten fieberhaft vom Ticket-Abarbeiten zur Bot-Aufsicht.',
         originTitle: 'KI-Outsourcing-Wandel',
         fallbackOutcome: 'Crashkurse hielten klassische Wartungsverträge stabil.',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_DE = {
       build_gigawatt_clusters: { label: 'Gigawatt-KI-Staatscampus voll freigeben', outcome: 'Techwerte sprangen weit vor, Nachbarflüsse wurden zwei Grad wärmer.', originTitle: 'Gigawatt-KI-Campus', fallbackOutcome: 'Engere Deckel lieferten einen schicken mittelgroßen Rechenpark.' },
       refuse_grid_rationing: { label: 'Serverfarmen eigenen Ökostrom bauen lassen', outcome: 'Haushalte behielten Strom, Techriesen zeichneten eigene Windräder.', originTitle: 'Selbstversorgte Server', fallbackOutcome: 'Schonte Bürgerstrom, Serverfarmen kauften Dachsolar zu.' },
       auction_clean_rack_power: {
-        label: 'Saubere Rechen-Kilowatt an globale KI-Labore versteigern',
+        label: 'Saubere Rack-Kilowatt mit Aufschlag versteigern',
         outcome: 'Zähler wirbelten bis Mitternacht, Techkuriere boten Geldkoffer.',
         originTitle: 'Sauberstrom-Rechenauktion',
         fallbackOutcome: 'Vermietete freie Trafohallen bescheiden gegen Trafowartung.',

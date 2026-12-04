@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_KO = {
       unveil_touchscreen: { label: '전면 유리 포켓 컴퓨터 전격 공개', outcome: '자정 대기 줄이 블록을 감싸며 10년짜리 기술 해자가 열렸습니다.', originTitle: '스마트폰 혁명', fallbackOutcome: '매끈한 발표 키노트가 전 세계 구매자들을 단숨에 매료시켰습니다.' },
       refuse_glass_gimmick: { label: '유리 판 프로젝트 접고 폴더폰 집중', outcome: '레트로 팬들은 환호했으나 5년 뒤 실적 차트는 암울했습니다.', originTitle: '놓쳐버린 터치 시대', fallbackOutcome: '경쟁사가 유리 화면을 그릴 때도 폴더 경첩은 당당히 딸깍거렸습니다.' },
       defend_keypad_flagship: {
-        label: '상징적 키패드폰 사수 또는 운영체제 전환 결단',
+        label: '튼튼한 물리 키패드 플래그십에 올인',
         outcome: '정든 구형 단말기 엔지니어들이 자정 넘도록 3×4 키를 버릴지 격론을 벌였습니다.',
         originTitle: '구형 단말기 격변',
         fallbackOutcome: '어정쩡한 반터치·반키패드 혼종폰이 점잖은 하품 속에 출시됐습니다.',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_KO = {
       enact_emergency_austerity: { label: '긴급 유동성 위해 트로이카 긴축 협정 서명', outcome: '국회 광장서 냄비와 프라이팬 시위가 울리는 동안 현금인출기 현금은 지켰습니다.', originTitle: '트로이카 긴축 협정', fallbackOutcome: '은행 결제망만 살리려고 껄끄러운 절충형 지출 동결에 서명했습니다.' },
       refuse_creditor_diktat: { label: '트로이카 삭감 거부 및 가계 연금 방어', outcome: '채권 금리가 치솟는 가운데 광장은 채권 추심단에 맞서 포효했습니다.', originTitle: '채권단 지시 거부', fallbackOutcome: '전등과 병원이 멈추지 않도록 국가 지급 순서를 전면 재배치했습니다.' },
       underwrite_bailout_desk: {
-        label: '이웃국 채권 보증 또는 엄격한 재정 삭감 요구',
+        label: '통화권 안정 위해 이웃국 국채 보증',
         outcome: '핵심국 재무장관들이 분노한 예금주와 연합 안정 사이에서 만년필을 움켜쥐었습니다.',
         originTitle: '유로존 구제 부담',
         fallbackOutcome: '매달 감사 바인더가 묶인 좁은 신용 창구만 승인했습니다.',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_KO = {
       audit_coastal_reactors: { label: '방파제와 비상 펌프 전면 재정비', outcome: '시공사 청구서는 무거웠으나 해안 마을들은 한결 편히 잠들었습니다.', originTitle: '원전 방수 전면 개보수', fallbackOutcome: '적은 기술 예산으로 모래주머니를 쌓고 해안 출력을 차분히 낮췄습니다.' },
       coal_backstop_rush: { label: '기저 전력 메우려 화력발전소 풀가동', outcome: '대기질 측정기가 콜록거리는 동안 가로등은 환하게 켜졌습니다.', originTitle: '화석 예비 발전 급증', fallbackOutcome: '굴뚝 연기가 짙어지는 와중에도 보일러를 꾸준히 돌렸습니다.' },
       phase_out_or_harden: {
-        label: '전력망 복원력 강화 또는 탈원전 충격 관리',
+        label: '해안 원전 집중 보강 또는 단계적 감축',
         outcome: '첨단 전력망은 안전히 보수됐고 취약망은 순환 정전과 씨름했습니다.',
         originTitle: '쓰나미 이후 전력 전환',
         fallbackOutcome: '계획된 부분 제한 송전으로 공장이 쉬는 동안 핵심 병원은 불을 지켰습니다.',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_KO = {
       finance_mega_corridors: { label: '대륙 횡단 철도와 부두 건설 자금 대대적 공여', outcome: '세 대륙에 안전모가 늘어나며 외교적 영향력이 치솟았습니다.', originTitle: '초대형 회랑 건설국', fallbackOutcome: '꾸준한 우호를 다지려 대표 시범 항구 한 곳에 자금을 집중했습니다.' },
       refuse_overseas_loans: { label: '해외 차관 조이고 국내 수도관 보수 집중', outcome: '해외 시공사가 노는 동안 국내 현금 완충고는 두둑해졌습니다.', originTitle: '해외 차관 억제', fallbackOutcome: '노후 시립 상수도 본관을 고치려 국내 재원을 꽉 쥐었습니다.' },
       audit_port_concession: {
-        label: '부두 운영권 넘기기 전 항만 손익분기 정밀 감사',
+        label: '회수성 감사 후 심수항 운영권 계약 체결',
         outcome: '재무 서기들이 손익표를 돌리는 동안 케이슨이 항만 진흙 속에 안착했습니다.',
         originTitle: '항만 운영권 감사',
         fallbackOutcome: '선사를 차분히 기다리는 소박한 컨테이너 선석 두 개만 지었습니다.',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_KO = {
       pump_at_full_throttle: { label: '경쟁국 압박 위해 밸브 끝까지 열어 증산', outcome: '경쟁사 마진은 피를 흘렸으나 아국 녹색 지표도 한 대 맞았습니다.', originTitle: '원유 점유율 치킨게임', fallbackOutcome: '아시아 정유사 진열대 지분을 지키려 꾸준한 산출량을 유지했습니다.' },
       refuse_price_war: { label: '원유 외교 안정 위해 감산 조율 선택', outcome: '시추 재벌들이 토라질 때 외교관들은 절제미를 칭송했습니다.', originTitle: '산유량 절제', fallbackOutcome: '차분한 외교로 산유국 대화를 원만히 이어갔습니다.' },
       absorb_petrodollar_slump: {
-        label: '국부 완충 기금 인출 또는 지출 삭감',
+        label: '국부 완충 기금 인출해 유가 급락 완충',
         outcome: '곳간 두둑한 산유국은 버텼고 하루 벌어 하루 쓰는 수출국은 쪼들렸습니다.',
         originTitle: '오일머니 침체',
         fallbackOutcome: '저유가 겨울을 버티려 도금 분수대 대형 사업을 중단했습니다.',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_KO = {
       slam_rate_hikes: { label: '물가 잡으려 공격적 금리 인상 강행', outcome: '외국 재무장관들이 감기에 걸리는 사이 국내 집값은 식었습니다.', originTitle: '공격적 금리 조이기', fallbackOutcome: '글로벌 우방들의 희생 속에 가파른 금리로 국내 물가를 잡았습니다.' },
       refuse_tightening: { label: '성장 이어가려 완화적 금리 기조 유지', outcome: '달걀 값이 계속 오르는 가운데 주식 전광판만 꽃가루를 뿌렸습니다.', originTitle: '완화 금리 도박', fallbackOutcome: '끈적한 식료품 인플레 속에서도 고용 활기만큼은 지켜냈습니다.' },
       defend_fx_reserves: {
-        label: '외환보유고 풀어 환율 방어 또는 변동 용인',
+        label: '외환보유고 투입해 자국 통화 방어',
         outcome: '총재 책상이 부채 상환 일정표로 덮이며 외환 데스크가 매일 진땀을 뺐습니다.',
         originTitle: '외환보유고 방어전',
         fallbackOutcome: '얇은 보유고로 필수 곡물 수입만 막아내며 시중 환율이 밀렸습니다.',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_KO = {
       unleash_foundation_models: { label: '상업용 파운데이션 모델 개발 전면 개방', outcome: '사무직들이 용접 학원을 검색하는 사이 기술 지수는 로켓처럼 솟았습니다.', originTitle: '파운데이션 모델 호황', fallbackOutcome: '프롬프트 엔지니어가 만찬 스타가 되며 모델 스타트업이 우후죽순 피었습니다.' },
       refuse_untested_rollout: { label: '대중 배포 전 안전성 검증 유예 기간 설정', outcome: '윤리학자가 환호할 때 벤처캐피탈은 조용히 옆 나라로 GPU 랙을 보냈습니다.', originTitle: '안전 유예 감속', fallbackOutcome: '대학이 윤리를 숙고하는 동안 신중한 심사로 봇 확산을 완만히 늦췄습니다.' },
       pivot_outsourcing_workforce: {
-        label: '아웃소싱·소프트웨어 거점을 AI 조율 인력으로 재교육',
+        label: 'IT 거점을 AI 에이전트 오케스트레이션으로 업스킬',
         outcome: '야간 BPO 타워들이 단순 상담에서 봇 감독 업무로 필사적 전환을 꾀했습니다.',
         originTitle: 'AI 아웃소싱 전환',
         fallbackOutcome: '긴급 재교육반으로 핵심 구형 유지보수 계약을 안정적으로 지켜냈습니다.',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_KO = {
       build_gigawatt_clusters: { label: '기가와트급 주권 AI 캠퍼스 건설 승인', outcome: '인근 강물 수온이 2도 오른 대신 기술 점수가 껑충 뛰었습니다.', originTitle: '기가와트 AI 캠퍼스', fallbackOutcome: '전력 상한 규제 덕에 아담한 중형 연산 단지가 들어섰습니다.' },
       refuse_grid_rationing: { label: '서버 농장이 자체 청정 발전소 짓도록 의무화', outcome: '가정 전력은 지켰고 빅테크들은 뒷마당 풍력 터빈을 그리기 시작했습니다.', originTitle: '자가 발전 서버', fallbackOutcome: '서버 농장이 옥상 태양광을 사들이며 가정 전기요금을 아껴주었습니다.' },
       auction_clean_rack_power: {
-        label: '목마른 글로벌 AI 연구소에 청정 연산 전력 경매',
+        label: '청정 서버 랙 전력을 프리미엄에 경매',
         outcome: '기술 특사들이 현금 가방을 내미는 사이 자정 넘도록 계량기가 맹렬히 돌았습니다.',
         originTitle: '청정 연산 전력 경매',
         fallbackOutcome: '변압기 수리비를 대려 여분 변전소 창고를 소박하게 임대했습니다.',

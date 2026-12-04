@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_TW = {
       unveil_touchscreen: { label: '發布劃時代全觸控智慧終端', outcome: '全球消費者連夜排隊買單，科技賽道直接拉開代差。', originTitle: '觸控革命引爆', fallbackOutcome: '新品發表會順利落幕，整條產業鏈隨之步入觸控年代。' },
       refuse_glass_gimmick: { label: '砍掉觸控立項，專攻折疊掀蓋機', outcome: '情懷黨狂喜，只是利潤表在五年後顯得格外刺眼。', originTitle: '錯過觸控浪潮', fallbackOutcome: '守住了經典掀蓋工程哲學，可惜未來訂單悄然縮水。' },
       defend_keypad_flagship: {
-        label: '捍衛老牌實體鍵盤王國還是緊急調頭跟進',
+        label: '押注耐摔實體鍵盤旗艦守住老粉',
         outcome: '昔日霸主研發部徹夜亮燈，高管們爭吵著要不要扔掉引以為傲的九宮格按鈕。',
         originTitle: '鍵盤巨頭觸控衝擊',
         fallbackOutcome: '傳統大廠勉力推出一款半觸控半鍵盤怪胎機，不料銷量慘澹。',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_TW = {
       enact_emergency_austerity: { label: '簽下緊縮備忘錄換取緊急紓困', outcome: '銀行提款機保住了現鈔供應，國會台階前瞬間擺滿了抗議鍋碗瓢盆。', originTitle: '主權債緊縮諒解', fallbackOutcome: '含淚簽署折衷削支法案，勉強換回國際清算通道繼續呼吸。' },
       refuse_creditor_diktat: { label: '拒絕債權人緊縮清單，堅持保住民生底線', outcome: '廣場市民熱烈鼓掌喊出「不當帳單奴隸」，公債殖利率瞬間衝破兩位數。', originTitle: '拒簽緊縮清單', fallbackOutcome: '在違約邊緣硬著頭皮重排償付次序，留住一絲政治喘息。' },
       underwrite_bailout_desk: {
-        label: '出手擔保外圍主權債還是冷眼逼其先砍福利',
+        label: '出手擔保外圍主權債穩住貨幣區',
         outcome: '北方財政部長攥著支票本眉頭緊鎖，每天都在算政治代價與匯率穩健度。',
         originTitle: '核心國紓困抉擇',
         fallbackOutcome: '只批出小額附帶嚴苛審計條款的流動性貸款，被南歐報紙畫成鐵公雞。',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_TW = {
       audit_coastal_reactors: { label: '全面體檢並加高所有反應爐堤防', outcome: '工程帳單驚人，但至少居民夜裡不用盯著海浪失眠。', originTitle: '核電防災全面體檢', fallbackOutcome: '科技力有限下先築高沙包，並下調沿海機組出力求穩。' },
       coal_backstop_rush: { label: '緊急重啟火力電廠頂住供電缺口', outcome: '燈泡倒是繼續亮著，空氣品質指標與碳排放表一起爆表。', originTitle: '火電應急替代', fallbackOutcome: '煤堆緊急入爐勉力不斷電，只是天空灰濛濛一片。' },
       phase_out_or_harden: {
-        label: '在關停廢核與硬派加固間二選一',
+        label: '按技術能力硬派加固或有序關停機組',
         outcome: '高研發國家咬牙攻克安全修補，薄弱電網則陷入漫長電荒。',
         originTitle: '震後能源路線重塑',
         fallbackOutcome: '緊急分區限電保底線，城市夜晚暫時暗淡了幾分。',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_TW = {
       finance_mega_corridors: { label: '重金輸出跨洲港口鐵路網', outcome: '全球版圖上到處立起施工牌，國際話語權肉眼可見飆升。', originTitle: '全球基建大輸出', fallbackOutcome: '收縮至重點港口示範段，穩健提升了外部商譽。' },
       refuse_overseas_loans: { label: '收緊海外放貸優先修國內管線', outcome: '國庫現金流無比充沛，對外工程局卻提前進入了休假。', originTitle: '收縮海外基建貸', fallbackOutcome: '守緊本國錢袋子，留給內部老舊社區換水管。' },
       audit_port_concession: {
-        label: '核查新港獲利前景決定借船出海還是背債承壓',
+        label: '核查新港獲利並簽約跨洲特許經營',
         outcome: '深水岸線吊車一天接一天把混凝土打入海底，帳本上的數字也在同步狂奔。',
         originTitle: '大港特許經營審計',
         fallbackOutcome: '只夠先建起兩座簡易貨櫃泊位，慢慢等船東上門。',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_TW = {
       pump_at_full_throttle: { label: '絕不減產，開足馬力搶市佔', outcome: '把高成本對手擠出市場，順便把自家的環保指標也擠碎了。', originTitle: '原油市佔價格戰', fallbackOutcome: '保持常規產能穩住基本盤，靜待對手撐不住。' },
       refuse_price_war: { label: '主動穩產避免資源賤賣', outcome: '外交聲望溫和回升，雖然財團抱怨錯過搶地盤良機。', originTitle: '克制石油價格戰', fallbackOutcome: '穩健克制穩住了聲望，帳本上靜靜看著。' },
       absorb_petrodollar_slump: {
-        label: '動用主權基金或硬扛財政腰斬',
+        label: '動用主權緩衝基金平抑油價衝擊',
         outcome: '有厚實存錢筒的國家還能微笑，月光族產油國被迫當場緊縮。',
         originTitle: '油價腰斬財政衝擊',
         fallbackOutcome: '只夠先停建幾座豪華噴泉，緊巴巴熬過這個石油寒冬。',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_TW = {
       slam_rate_hikes: { label: '狠手連續升息摁死國內通膨', outcome: '本國物價慢慢降溫，地球另一端的財政部長卻集體打了個噴嚏。', originTitle: '激進升息吸金', fallbackOutcome: '連續高息終於穩住國內物價，雖然順帶震碎了幾個海外債市。' },
       refuse_tightening: { label: '按兵不動維持寬鬆刺激消費', outcome: '股市立刻撒花慶祝，代價是雞蛋與房租價格繼續一路飆升。', originTitle: '拒不升息放水', fallbackOutcome: '繼續保持柔和貨幣水位，經濟成長喘了口緩氣。' },
       defend_fx_reserves: {
-        label: '拋出外匯存底穩住本幣還是被迫大幅貶值',
+        label: '動用外匯存底出手捍衛本幣匯率',
         outcome: '外債償付表排滿了總裁辦公桌，每天收盤都像是一場外匯保衛戰。',
         originTitle: '外匯存底保衛戰',
         fallbackOutcome: '只夠穩住主要進口食品匯兌，其餘匯率隨市場震盪起伏。',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_TW = {
       unleash_foundation_models: { label: '放開基礎大模型跑馬圈地', outcome: '科技指數火箭般竄升，白領與工程師開始重讀水電考照指南。', originTitle: '生成式AI大爆發', fallbackOutcome: '大模型產業迅猛拔節生長，全社會爭論起提示詞工程學。' },
       refuse_untested_rollout: { label: '設立安全紅線暫緩公開發布', outcome: '倫理學者鼓掌致敬，創投圈則連夜把顯卡搬去了隔壁國。', originTitle: '暫緩大模型商用', fallbackOutcome: '用安全聽證換來一段慢思冷靜期，科研依然按部就班。' },
       pivot_outsourcing_workforce: {
-        label: '引導軟體與外包大軍升級智慧代理編排還是遭遇衝擊',
+        label: '推動軟體與外包大軍升級智慧代理編排',
         outcome: '夜班外包園區裡的客服與程式碼校對台一夜間都在學怎麼調教智慧助手。',
         originTitle: 'AI對軟體外包衝擊',
         fallbackOutcome: '匆忙開設夜校培訓班，勉力留住部分老客戶的初級維護單子。',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_TW = {
       build_gigawatt_clusters: { label: '特批吉瓦級園區，全力餵飽大模型', outcome: '科技力突飛猛進，只是郊區河水溫度順便升高了兩度。', originTitle: '吉瓦算力園區', fallbackOutcome: '預算緊縮下批出一座中型園，順便稍微拉高了點河水溫。' },
       refuse_grid_rationing: { label: '否決拉閘給居民，逼機房自建綠電', outcome: '群眾滿意度保住了，算力公司被迫連夜研究起屋頂風機。', originTitle: '拒絕拉閘供算力', fallbackOutcome: '堅定不給居民電表動刀子，算力企業乖乖自掏腰包加電池。' },
       auction_clean_rack_power: {
-        label: '按高溢價拍賣綠電機房託管權還是電網吃緊限流',
+        label: '按高溢價拍賣綠電機房託管配額',
         outcome: '全國的電表在半夜集體加速旋轉，矽谷算力買家揮著美鈔敲開了電力局大門。',
         originTitle: '綠電算力機櫃競拍',
         fallbackOutcome: '只賣出幾排冷清機櫃位置，勉力貼補了變電所維修費。',

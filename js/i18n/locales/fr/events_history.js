@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_FR = {
       unveil_touchscreen: { label: 'Lancer l’ordinateur de poche tout en verre', outcome: 'Les files de minuit font le tour du pâté ; un fossé tech de dix ans s’ouvre.', originTitle: 'Révolution Smartphone', fallbackOutcome: 'La présentation épurée éblouit les acheteurs partout.' },
       refuse_glass_gimmick: { label: 'Tuer le projet verre et pousser les clapets', outcome: 'Les nostalgiques exultent mais les courbes à cinq ans grisent.', originTitle: 'Ère Tactile Manquée', fallbackOutcome: 'Les charnières claquent fièrement pendant que les rivaux dessinent du verre.' },
       defend_keypad_flagship: {
-        label: 'Défendre les fleurons à touches ou muter l’OS',
+        label: 'Miser gros sur les fleurons robustes à touches',
         outcome: 'Les ingénieurs débattent passé minuit de l’abandon des touches T9.',
         originTitle: 'Rupture Mobiles Clavier',
         fallbackOutcome: 'Un hybride maladroit mi-tactile mi-clavier sort dans l’indifférence polie.',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_FR = {
       enact_emergency_austerity: { label: 'Signer le pacte troïka pour obtenir des liquidités', outcome: 'Les guichets gardent du cash pendant que les casseroles résonnent place.', originTitle: 'Pacte Austérité Troïka', fallbackOutcome: 'Signe un gel budgétaire crispé pour maintenir la compensation bancaire.' },
       refuse_creditor_diktat: { label: 'Rejeter les coupes et protéger les pensions', outcome: 'Les places rugissent contre les créanciers ; les taux flambent vite.', originTitle: 'Refus Diktat Créanciers', fallbackOutcome: 'Réordonne les paiements pour garder ampoules et cliniques allumées.' },
       underwrite_bailout_desk: {
-        label: 'Garantir les titres voisins ou exiger la rigueur',
+        label: 'Garantir les obligations voisines pour stabiliser la zone',
         outcome: 'Les grands argentiers pèsent stabilité de l’union contre colère d’épargnants.',
         originTitle: 'Fardeau Sauvetage Zone',
         fallbackOutcome: 'Ouvre un couloir étroit lié à des classeurs d’audit mensuels.',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_FR = {
       audit_coastal_reactors: { label: 'Refondre digues et pompes de secours côtières', outcome: 'Les chantiers facturent lourd mais les ports dorment plus sereins.', originTitle: 'Refonte Crue Réacteurs', fallbackOutcome: 'Des budgets sobres empilent sacs de sable et baissent la charge avec calme.' },
       coal_backstop_rush: { label: 'Relancer les centrales thermiques de base', outcome: 'Les lampadaires tiennent bon pendant que les capteurs d’air toussent.', originTitle: 'Ruée Secours Fossile', fallbackOutcome: 'Maintient les chaudières sous des cheminées plus épaisses.' },
       phase_out_or_harden: {
-        label: 'Durcir la résilience réseau ou gérer la sortie',
+        label: 'Blinder les réacteurs côtiers ou les réduire',
         outcome: 'Les réseaux solides colmatent ; les fragiles luttent contre les coupures.',
         originTitle: 'Virage Réseau Post-Tsunami',
         fallbackOutcome: 'Des délestages maîtrisés gardent les hôpitaux allumés.',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_FR = {
       finance_mega_corridors: { label: 'Financer rail transcontinental et bassins', outcome: 'Les casques de chantier fleurissent sur trois continents avec influence.', originTitle: 'Bâtisseur Méga-Corridors', fallbackOutcome: 'Concentre les fonds sur un port vitrine pour un rayonnement stable.' },
       refuse_overseas_loans: { label: 'Serrer les prêts étrangers et refaire nos tuyaux', outcome: 'Les réserves locales gonflent tandis que les chantiers dehors chôment.', originTitle: 'Frein Prêts Outre-Mer', fallbackOutcome: 'Garde les fonds pour colmater les conduites d’eau municipales.' },
       audit_port_concession: {
-        label: 'Auditer la rentabilité portuaire avant de céder les quais',
+        label: 'Auditer le retour et signer la concession portuaire',
         outcome: 'Les caissons coulent dans la vase pendant que le Trésor calcule le seuil.',
         originTitle: 'Audit Concession Port',
         fallbackOutcome: 'Bâtit deux quais simples qui attendent sagement les armateurs.',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_FR = {
       pump_at_full_throttle: { label: 'Garder vannes ouvertes pour étouffer les rivaux', outcome: 'Les concurrents saignent mais vos propres voyants verts reculent.', originTitle: 'Guerre Parts Pétrole', fallbackOutcome: 'Maintient la cadence pour défendre les parts en raffineries d’Asie.' },
       refuse_price_war: { label: 'Réduire l’extraction pour calmer la diplomatie', outcome: 'Les diplomates saluent la retenue tandis que les groupes boudent.', originTitle: 'Modération Pétrolière', fallbackOutcome: 'La diplomatie apaisée garde les échanges pétroliers cordiaux.' },
       absorb_petrodollar_slump: {
-        label: 'Puiser dans les fonds ou tailler les dépenses',
+        label: 'Puiser dans les fonds souverains pour amortir la chute',
         outcome: 'Les producteurs riches tiennent ; les exportateurs au jour le jour serrent.',
         originTitle: 'Creux Pétrodollars',
         fallbackOutcome: 'Gèle les fontaines dorées pour traverser l’hiver du baril bas.',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_FR = {
       slam_rate_hikes: { label: 'Remonter fort les taux pour casser l’inflation', outcome: 'L’immobilier refroidit tandis que les ministres étrangers s’enrhument.', originTitle: 'Tour de Vis Agressif', fallbackOutcome: 'Les taux raides calment les prix locaux aux dépens des partenaires.' },
       refuse_tightening: { label: 'Garder les taux bas pour soutenir l’activité', outcome: 'La bourse lance des confettis pendant que les œufs grimpent encore.', originTitle: 'Pari Taux Souples', fallbackOutcome: 'L’argent facile soutient l’embauche sous une inflation tenace.' },
       defend_fx_reserves: {
-        label: 'Dépenser les réserves de change ou laisser flotter bas',
+        label: 'Dépenser les réserves de change pour défendre la devise',
         outcome: 'Les échéanciers de dette tapissent le bureau du gouverneur en sueur.',
         originTitle: 'Défense Réserves Change',
         fallbackOutcome: 'De minces réserves paient le blé vital pendant que le change glisse.',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_FR = {
       unleash_foundation_models: { label: 'Libérer les modèles commerciaux de fondation', outcome: 'La tech s’envole tandis que les cols blancs regardent la soudure.', originTitle: 'Boom Modèles Fondation', fallbackOutcome: 'Les jeunes pousses fleurissent et les prompt-ingénieurs brillent en dîner.' },
       refuse_untested_rollout: { label: 'Imposer une pause de sûreté sur les déploiements', outcome: 'Les éthiciens applaudissent pendant que les fonds expédient les GPU à côté.', originTitle: 'Pause Sûreté IA', fallbackOutcome: 'L’examen prudent freine les bots pendant que les facs débattent.' },
       pivot_outsourcing_workforce: {
-        label: 'Hisser les pôles logiciels en superviseurs d’IA',
+        label: 'Reconvertir les pôles en orchestration d’agents IA',
         outcome: 'Les tours de support basculent vite du tri de tickets au pilotage de bots.',
         originTitle: 'Virage Sous-Traitance IA',
         fallbackOutcome: 'Des stages éclair maintiennent les vieux contrats de maintenance.',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_FR = {
       build_gigawatt_clusters: { label: 'Autoriser des campus IA souverains au gigawatt', outcome: 'Le niveau tech s’envole, mais les rivières gagnent deux degrés.', originTitle: 'Campus IA Gigawatt', fallbackOutcome: 'Des plafonds plus sages livrent un joli parc de calcul moyen.' },
       refuse_grid_rationing: { label: 'Obliger les fermes à bâtir leur énergie propre', outcome: 'Les foyers gardent leur courant ; les géants posent du solaire sur toit.', originTitle: 'Serveurs Auto-Alimentés', fallbackOutcome: 'Épargne les factures des ménages pendant que les baies s’équipent.' },
       auction_clean_rack_power: {
-        label: 'Adjuger les kilowatts propres aux labos IA mondiaux',
+        label: 'Vendre aux enchères les kilowatts propres avec prime',
         outcome: 'Les compteurs tournent fort passé minuit devant des mallettes de cash.',
         originTitle: 'Enchère Courant Calcul Propre',
         fallbackOutcome: 'Loue des hangars libres pour payer l’entretien des transformateurs.',

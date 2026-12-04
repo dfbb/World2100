@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_PT = {
       unveil_touchscreen: { label: 'Lançar o computador de bolso todo em vidro', outcome: 'Filas dobraram o quarteirão de madrugada e abriu fosso de década.', originTitle: 'Revolução Smartphone', fallbackOutcome: 'A apresentação elegante deslumbrou compradores por toda parte.' },
       refuse_glass_gimmick: { label: 'Cancelar placa de vidro e manter flip', outcome: 'Retrôs vibraram, mas gráficos de lucro em cinco anos deram medo.', originTitle: 'Era Tátil Perdida', fallbackOutcome: 'Dobradiças estalaram orgulhosas enquanto rivais desenhavam vidro.' },
       defend_keypad_flagship: {
-        label: 'Defender aparelhos clássicos ou mudar sistema',
+        label: 'Dobrar aposta em clássicos robustos de teclado',
         outcome: 'Engenheiros discutiram até madrugada se largavam o teclado T9.',
         originTitle: 'Ruptura dos Celulares',
         fallbackOutcome: 'Um híbrido desajeitado meio tela, meio botão saiu sob bocejos.',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_PT = {
       enact_emergency_austerity: { label: 'Assinar pacto da troika por liquidez urgente', outcome: 'Caixas seguiram com dinheiro e panelas bateram na praça do congresso.', originTitle: 'Pacto de Austeridade Troika', fallbackOutcome: 'Assinou congelamento tenso de gastos para manter bancos girando.' },
       refuse_creditor_diktat: { label: 'Recusar cortes da troika e blindar pensões', outcome: 'Praças rugiram desafio aos credores enquanto juros disparavam.', originTitle: 'Recusa ao Diktat Credor', fallbackOutcome: 'Reordenou filas de pagamento para manter luz e postos abertos.' },
       underwrite_bailout_desk: {
-        label: 'Garantir títulos vizinhos ou exigir cortes duros',
+        label: 'Garantir títulos vizinhos para firmar o bloco',
         outcome: 'Ministros centrais apertaram canetas pesando união contra poupadores irados.',
         originTitle: 'Peso do Resgate na Zona',
         fallbackOutcome: 'Aprovou janela estreita presa a pastas mensais de auditoria.',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_PT = {
       audit_coastal_reactors: { label: 'Reformar diques e bombas de reserva', outcome: 'Obras custaram caro, mas vilas costeiras dormiram mais calmas.', originTitle: 'Reforma Cheia Nuclear', fallbackOutcome: 'Verba curta empilhou sacos de areia e baixou carga costeira calma.' },
       coal_backstop_rush: { label: 'Ligar térmicas para cobrir energia de base', outcome: 'Postes seguiram acesos enquanto sensores do ar tossiam.', originTitle: 'Corrida Térmica Fóssil', fallbackOutcome: 'Manteve caldeiras firmes mesmo com fumaça grossa nas chaminés.' },
       phase_out_or_harden: {
-        label: 'Blindar rede elétrica ou gerir saída rápida',
+        label: 'Blindar reatores costeiros ou reduzir operação',
         outcome: 'Redes avançadas blindaram limpo; redes frágeis encararam rodízios.',
         originTitle: 'Virada Pós-Tsunami',
         fallbackOutcome: 'Cortes rotativos mantiveram hospitais acesos enquanto fábricas pausavam.',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_PT = {
       finance_mega_corridors: { label: 'Financiar ferrovias e docas transcontinentais', outcome: 'Capacetes brotaram em três continentes e peso externo disparou.', originTitle: 'Construtor Megacorredor', fallbackOutcome: 'Focou verba num porto vitrine principal por boa vontade firme.' },
       refuse_overseas_loans: { label: 'Frear crédito externo e trocar canos locais', outcome: 'Reservas internas cresceram e empreiteiras de fora esperaram.', originTitle: 'Freio em Crédito Externo', fallbackOutcome: 'Protegeu verba interna para consertar adutoras antigas na cidade.' },
       audit_port_concession: {
-        label: 'Auditar retorno antes de ceder berços do porto',
+        label: 'Auditar retorno e assinar concessão de porto fundo',
         outcome: 'Caixões de concreto afundaram no lodo enquanto fiscais faziam contas.',
         originTitle: 'Auditoria Concessão Porto',
         fallbackOutcome: 'Ergueu dois berços simples esperando com paciência linhas marítimas.',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_PT = {
       pump_at_full_throttle: { label: 'Manter torneiras abertas para quebrar rivais', outcome: 'Rivais perderam margem enquanto seus índices verdes levaram tranco.', originTitle: 'Guerra de Fatia do Óleo', fallbackOutcome: 'Manteve bombeamento firme defendendo clientes na Ásia.' },
       refuse_price_war: { label: 'Cortar produção para acalmar diplomacia', outcome: 'Diplomatas louvaram calma e conglomerados emburraram.', originTitle: 'Contenção Petrolífera', fallbackOutcome: 'Diplomacia serena manteve conversas do barril cordiais.' },
       absorb_petrodollar_slump: {
-        label: 'Usar reservas soberanas ou cortar gastos',
+        label: 'Acionar fundos soberanos para amortecer a queda do óleo',
         outcome: 'Produtores ricos seguraram; quem vivia da mão pra boca apertou.',
         originTitle: 'Queda do Petrodólar',
         fallbackOutcome: 'Pausou megafontes douradas para atravessar inverno do óleo baixo.',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_PT = {
       slam_rate_hikes: { label: 'Puxar juros duro para domar inflação', outcome: 'Imóveis esfriaram enquanto ministros lá fora pegavam resfriado.', originTitle: 'Aperto Agressivo de Juros', fallbackOutcome: 'Juros altos domaram preços internos à custa de parceiros fora.' },
       refuse_tightening: { label: 'Manter juros soltos pelo ritmo de alta', outcome: 'Bolsas jogaram confete enquanto o preço do ovo seguia subindo.', originTitle: 'Aposta dos Juros Frouxos', fallbackOutcome: 'Dinheiro solto manteve vagas vivas sob inflação teimosa no prato.' },
       defend_fx_reserves: {
-        label: 'Gastar reservas cambiais ou deixar moeda cair',
+        label: 'Gastar reservas cambiais para defender a moeda',
         outcome: 'Vencimentos da dívida forraram a mesa do presidente entre suores.',
         originTitle: 'Defesa Reservas Cambiais',
         fallbackOutcome: 'Reservas curtas pagaram grãos básicos enquanto câmbio derivava.',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_PT = {
       unleash_foundation_models: { label: 'Liberar modelos fundacionais comerciais', outcome: 'Índices tech dispararam e colarinhos brancos olharam cursos de solda.', originTitle: 'Boom Modelos Fundacionais', fallbackOutcome: 'Startups brotaram rápido com engenheiros de prompt virando estrelas.' },
       refuse_untested_rollout: { label: 'Impor pausa de segurança ao uso público', outcome: 'Eticistas aplaudiram e fundos despacharam racks de GPU ao vizinho.', originTitle: 'Pausa Segura de AI', fallbackOutcome: 'Revisão cautelosa freou bots enquanto universidades debatiam ética.' },
       pivot_outsourcing_workforce: {
-        label: 'Reciclar polos de serviço em gestores de AI',
+        label: 'Qualificar polos para orquestrar agentes de AI',
         outcome: 'Torres noturnas de atendimento viraram supervisoras de bots rápido.',
         originTitle: 'Virada Terceirização AI',
         fallbackOutcome: 'Aulas relâmpago seguraram contratos legados de manutenção estáveis.',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_PT = {
       build_gigawatt_clusters: { label: 'Liberar campi soberanos de AI em gigawatts', outcome: 'Notas tech saltaram adiante e rios vizinhos ficaram dois graus mornos.', originTitle: 'Campus AI de Gigawatts', fallbackOutcome: 'Tetos firmes entregaram um parque elegante de médio porte.' },
       refuse_grid_rationing: { label: 'Exigir que datacenters gerem energia limpa própria', outcome: 'Casas mantiveram luz e gigantes esboçaram eólicas no quintal.', originTitle: 'Servidores Autossuficientes', fallbackOutcome: 'Poupou contas residenciais com galpões comprando placas solares.' },
       auction_clean_rack_power: {
-        label: 'Leiloar quilowatts limpos a labs globais sedentos',
+        label: 'Leiloar quilowatts limpos de rack com ágio',
         outcome: 'Medidores giraram furiosos após meia-noite com maletas de dinheiro.',
         originTitle: 'Leilão Energia Cómputo',
         fallbackOutcome: 'Alugou subestações sobrando para pagar reparo de transformador.',

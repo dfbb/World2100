@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_ID = {
       unveil_touchscreen: { label: 'Luncurkan komputer saku serba kaca', outcome: 'Antrean tengah malam mengitari blok dan parit teknologi sedekade terbuka.', originTitle: 'Revolusi Ponsel Pintar', fallbackOutcome: 'Presentasi peluncuran ramping memukau pembeli di mana-mana.' },
       refuse_glass_gimmick: { label: 'Batalkan proyek lempeng dan dorong ponsel lipat', outcome: 'Penggemar retro bersorak, meski grafik laba lima tahun tampak suram.', originTitle: 'Terlewat Era Sentuh', fallbackOutcome: 'Engsel lipat berbunyi klik bangga bahkan saat rival menggambar layar kaca.' },
       defend_keypad_flagship: {
-        label: 'Pertahankan ponsel tombol ikonik atau alihkan sistem operasi',
+        label: 'Gas pol pertahankan ponsel tombol tahan banting',
         outcome: 'Insinyur ponsel lawas kesayangan berdebat lewat tengah malam soal membuang tombol T9.',
         originTitle: 'Disrupsi Ponsel Lama',
         fallbackOutcome: 'Hibrida setengah sentuh setengah tombol canggung meluncur disambut kuap santun.',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_ID = {
       enact_emergency_austerity: { label: 'Teken pakta hemat troika demi likuiditas darurat', outcome: 'ATM tetap penuh tunai selagi panci dan wajan dibunyikan di plaza parlemen.', originTitle: 'Pakta Hemat Troika', fallbackOutcome: 'Meneken beku belanja kompromi cemas demi menjaga kliring bank tetap hidup.' },
       refuse_creditor_diktat: { label: 'Tolak pemotongan troika dan lindungi pensiun warga', outcome: 'Alun-alun mengaum menentang penagih utang saat imbal hasil melesat naik.', originTitle: 'Tolak Dikte Kreditor', fallbackOutcome: 'Menata ulang antrean bayar negara demi menjaga lampu dan klinik tetap nyala.' },
       underwrite_bailout_desk: {
-        label: 'Jamin obligasi tetangga atau tuntut pemotongan fiskal ketat',
+        label: 'Jamin obligasi tetangga demi tenangkan kawasan',
         outcome: 'Menkeu negara inti genggam pulpen, menimbang stabilitas serikat lawan penabung berang.',
         originTitle: 'Beban Talangan Kawasan Euro',
         fallbackOutcome: 'Menyetujui jendela kredit sempit terikat map audit bulanan.',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_ID = {
       audit_coastal_reactors: { label: 'Rombak tanggul laut dan pompa cadangan', outcome: 'Kontraktor menagih mahal, namun kota pesisir tidur sedikit lebih nyenyak.', originTitle: 'Perombakan Banjir Reaktor', fallbackOutcome: 'Anggaran teknologi sedang menumpuk karung pasir dan turunkan daya pesisir tenang.' },
       coal_backstop_rush: { label: 'Nyalakan pembangkit termal untuk tutup beban dasar', outcome: 'Lampu jalan tetap terang selagi monitor kualitas udara terbatuk.', originTitle: 'Lonjakan Cadangan Fosil', fallbackOutcome: 'Menjaga ketel berdengung mantap meski asap cerobong menebal.' },
       phase_out_or_harden: {
-        label: 'Perkuat ketahanan jaringan atau kelola guncangan keluar',
+        label: 'Perkokoh reaktor pesisir atau kurangi bertahap',
         outcome: 'Jaringan berteknologi tinggi ditambal aman; jaringan rapuh bergulat pemadaman bergilir.',
         originTitle: 'Pergeseran Jaringan Pascatsunami',
         fallbackOutcome: 'Pemadaman bergilir terkendali menjaga rumah sakit vital menyala saat pabrik jeda.',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_ID = {
       finance_mega_corridors: { label: 'Danai rel lintas benua dan dermaga raksasa', outcome: 'Helm proyek bermunculan di tiga benua dan pengaruh diplomatik melonjak.', originTitle: 'Pembangun Mega-Koridor', fallbackOutcome: 'Fokuskan dana ke satu pelabuhan pamer unggulan demi niat baik stabil.' },
       refuse_overseas_loans: { label: 'Perketat pinjaman luar negeri dan perbaiki pipa lokal', outcome: 'Bantalan tunai dalam negeri menebal selagi kontraktor asing menganggur.', originTitle: 'Kendali Pinjaman Asing', fallbackOutcome: 'Menjaga ketat dana domestik untuk menambal saluran air kota menua.' },
       audit_port_concession: {
-        label: 'Audit hitungan balik modal sebelum serahkan sewa dermaga',
+        label: 'Audit balik modal & teken konsesi pelabuhan dalam',
         outcome: 'Kaison tenggelam rapi ke lumpur pelabuhan saat staf kas jalankan tabel impas.',
         originTitle: 'Audit Konsesi Pelabuhan',
         fallbackOutcome: 'Bangun dua tambatan kontainer polos menanti sabar jalur kapal datang.',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_ID = {
       pump_at_full_throttle: { label: 'Buka keran penuh demi hancurkan pesaing', outcome: 'Rival berdarah margin selagi indikator hijau Anda sendiri terpukul.', originTitle: 'Perang Harga Pangsa Minyak', fallbackOutcome: 'Pertahankan keluaran mantap menjaga ruang rak di kilang Asia.' },
       refuse_price_war: { label: 'Pangkas produksi demi tenangkan diplomasi minyak', outcome: 'Diplomat puji pengendalian diri saat konglomerat bor merajuk.', originTitle: 'Pengendalian Produksi Minyak', fallbackOutcome: 'Diplomasi tenang menjaga pembicaraan minyak tetap akrab.' },
       absorb_petrodollar_slump: {
-        label: 'Gunakan bantalan berdaulat atau pangkas belanja',
+        label: 'Cairkan dana penyangga demi redam anjloknya minyak',
         outcome: 'Produsen berkantong tebal bertahan stabil; eksportir gaji-ke-gaji terjepit.',
         originTitle: 'Lesu Petrodolar',
         fallbackOutcome: 'Jedakan megaproyek air mancur emas demi lewati musim dingin minyak rendah.',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_ID = {
       slam_rate_hikes: { label: 'Dongkrak bunga agresif demi jinakkan inflasi', outcome: 'Harga rumah mendingin sementara menkeu luar negeri terserang flu.', originTitle: 'Tekanan Bunga Agresif', fallbackOutcome: 'Bunga pinjam curam jinakkan harga lokal atas biaya sekutu global.' },
       refuse_tightening: { label: 'Tahan bunga longgar agar pertumbuhan tetap berdengung', outcome: 'Papan saham melempar konfeti saat harga telur terus mendaki.', originTitle: 'Taruhan Bunga Longgar', fallbackOutcome: 'Uang akomodatif jaga perekrutan ramai di tengah inflasi belanja lengket.' },
       defend_fx_reserves: {
-        label: 'Pakai valas tenangkan kurs atau biarkan turun',
+        label: 'Kuras cadangan devisa demi bela mata uang lokal',
         outcome: 'Jadwal cicilan utang memenuhi meja gubernur saat meja valas berkeringat harian.',
         originTitle: 'Pertahanan Cadangan Valas',
         fallbackOutcome: 'Cadangan tipis tutup impor gandum pokok saat kurs jalanan melayang.',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_ID = {
       unleash_foundation_models: { label: 'Lepaskan model fondasi komersial', outcome: 'Indeks teknologi meroket saat pekerja kerah putih lirik kursus las.', originTitle: 'Ledakan Model Fondasi', fallbackOutcome: 'Startup model bermekaran cepat saat insinyur prompt jadi bintang jamuan makan.' },
       refuse_untested_rollout: { label: 'Terapkan jeda keselamatan pada rilis publik', outcome: 'Ahli etika bersorak selagi pemodal diam-diam kirim rak GPU ke negara sebelah.', originTitle: 'Perlambatan Jeda Aman', fallbackOutcome: 'Tinjauan hati-hati memperlambat bot rapi selagi kampus renungkan etika.' },
       pivot_outsourcing_workforce: {
-        label: 'Tingkatkan keahlian pusat alih daya & peranti lunak jadi pengarah AI',
+        label: 'Latih pusat teknologi ke orkestrasi agen AI',
         outcome: 'Menara BPO sif malam berputar sigap dari pilah tiket menjadi pengawasan bot.',
         originTitle: 'Pergeseran Alih Daya AI',
         fallbackOutcome: 'Kelas latih kilat menjaga kontrak perawatan warisan inti tetap mantap.',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_ID = {
       build_gigawatt_clusters: { label: 'Beri lampu hijau kampus AI berdaulat gigawatt', outcome: 'Skor teknologi melompat maju, walau sungai terdekat naik dua derajat hangatnya.', originTitle: 'Kampus AI Gigawatt', fallbackOutcome: 'Batas lebih ketat hadirkan taman komputasi ukuran sedang ramping.' },
       refuse_grid_rationing: { label: 'Wajibkan ladang peladen bangun listrik bersih sendiri', outcome: 'Rumah tangga pertahankan listrik selagi raksasa teknologi sketsa turbin angin halaman.', originTitle: 'Peladen Bertenaga Mandiri', fallbackOutcome: 'Lindungi tagihan warga saat ladang peladen membeli surya atap.' },
       auction_clean_rack_power: {
-        label: 'Lelang kilowatt komputasi bersih ke lab AI global yang putus asa',
+        label: 'Lelang kilowatt rak bersih dengan harga premium',
         outcome: 'Meteran listrik berputar kencang lewat tengah malam saat kurir teknologi tawarkan koper tunai.',
         originTitle: 'Lelang Daya Komputasi Bersih',
         fallbackOutcome: 'Sewakan gudang gardu induk cadangan secukupnya untuk bayar perbaikan trafo.',

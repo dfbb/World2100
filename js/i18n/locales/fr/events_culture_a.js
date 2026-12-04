@@ -1,34 +1,28 @@
 export const EVENTS_CULTURE_A_FR = {
   sea_level_warning_2035: {
     title: 'Alerte Mer n°1 : La Grande Marée Inonde le Parking du Parlement',
-    text: 'Par un matin de grande marée, les ministres de {country} trouvent leurs berlines noyées sous trente centimètres d’eau salée pendant que des crabes tiennent séance sur le marbre. La météo lance l’alerte n°1 avant 2070 : agissez tant que le béton reste abordable.',
+    text: 'Par un matin de grande marée, les ministres de {country} trouvent leurs berlines noyées jusqu’aux genoux dans l’eau salée pendant que des crabes tiennent séance sur les marches. La météo lance l’alerte n°1 avant 2070 : ériger des digues en béton dès maintenant, ou attendre les fenêtres technologiques côtières de 2050 et 2062.',
     media: { state: 'Le plan de résilience côtière entre en phase un', market: 'Digues maritimes et clouds souverains attirent les offres', tabloid: 'Un ministre patauge en tongs vers le débat budgétaire' },
     options: {
-      cloud_nation: { label: 'Louer des terres et lancer un État Cloud', outcome: 'Registres d’État et identités civiles migrent sans accroc sur serveurs répartis.', originTitle: 'Lancement État Cloud' },
-      super_seawall: { label: 'Financer un anneau de Super-Digues en béton', outcome: 'Des digues renforcées sèchent net le parvis du parlement.', originTitle: 'Chantier Super-Digues' },
-      floating_city: { label: 'Tracer les plans d’une Cité Flottante', outcome: 'Des mégastructures modulaires entrent en chantier sous les vivats.', originTitle: 'Plans Cité Flottante', fallbackOutcome: 'À court de cash, vous émettez des IOU d’urgence pour assembler des pontons côtiers.' },
+      super_seawall: { label: 'Financer un anneau de Super-Digues en béton', outcome: 'Des digues renforcées assèchent net le parking du parlement, au prix fort pour le budget et les récifs.', originTitle: 'Chantier Super-Digues' },
       wait_and_see: { label: 'Garder les fonds pour les futurs choix côtiers', outcome: 'L’argent reste au pays tandis que la marée monte ; les voies cloud et flottantes restent ouvertes.', originTitle: 'Report Marée Haute' },
     },
   },
   sea_level_warning_2050: {
     title: 'Alerte Mer n°2 : Les Citoyens Rament au Bureau',
-    text: 'Quinze ans plus tard, le grand boulevard sert d’avenue à marée basse et de canal vénitien à midi ; les facteurs passent leur brevet de kayak. La sirène lance l’alerte n°2 : sans digues, État cloud ou quartiers flottants avant 2070, la carte virera au bleu profond.',
+    text: 'Quinze ans plus tard, le grand boulevard sert d’avenue à marée basse et de canal vénitien à midi ; les facteurs passent leur brevet de kayak. L’alerte n°2 résonne : migrer dès maintenant vers un État Cloud souverain, ou attendre l’ultime fenêtre de cité flottante en 2062 avant 2070.',
     media: { state: 'La survie insulaire atteint son cap critique de 2050', market: 'Logements flottants et résidence numérique s’envolent', tabloid: 'Un livreur pagaie dans le clapot sans renverser le curry' },
     options: {
-      cloud_nation: { label: 'Achever la migration vers l’État Cloud', outcome: 'La souveraineté acquiert une immortalité étanche dans des serveurs mondiaux.', originTitle: 'État Cloud Achevé' },
-      super_seawall: { label: 'Rehausser les digues et pomper les terres', outcome: 'D’immenses brise-lames repoussent la houle et gardent les quartiers au sec.', originTitle: 'Forteresse de Digues' },
-      floating_city: { label: 'Hisser les ponts de la Cité Flottante', outcome: 'Les quartiers d’acier flottent sans effort au gré de la houle, fascinant les touristes.', originTitle: 'Essor Cité Flottante', fallbackOutcome: 'Appuyés sur des obligations d’urgence, les chantiers soudent des pontons hors d’atteinte des vagues.' },
+      cloud_nation: { label: 'Migrer vers un État Cloud souverain', outcome: 'La souveraineté acquiert une immortalité étanche sur des serveurs étrangers, laissant les aînés songeurs.', originTitle: 'État Cloud Achevé' },
       wait_and_see: { label: 'Attendre à terre la cité flottante de 2062', outcome: 'Les budgets restent sur place et les coups de rame s’affûtent ; il reste une ultime fenêtre côtière.', originTitle: 'Second Report Marée' },
     },
   },
   sea_level_warning_2062: {
     title: 'Ultime Alerte n°3 : Seule l’Antenne Radio Dépasse',
-    text: 'Les palmiers du plus haut banc de sable servent désormais de perchoirs aux mouettes ; seule la flèche rouge de la station météo perce l’écume. Dernier embarquement avant l’échéance de 2070 : numériser, murer le Pacifique ou décoller sur l’eau.',
+    text: 'Les palmiers du plus haut banc de sable servent désormais de perchoirs flottants aux mouettes ; seule la flèche rouge en acier de la station météo perce l’écume. Dernier embarquement avant l’échéance de 2070 : élever une Cité Flottante hors des vagues, ou laisser l’histoire rebaptiser le récif.',
     media: { state: 'L’archipel bas entre dans son ultime fenêtre de survie', market: 'Transition cloud et arches flottantes en sprint final', tabloid: 'Le seul mètre carré sec trône sur le toit de la radio' },
     options: {
-      cloud_nation: { label: 'Activer l’État Cloud et les baux d’accueil', outcome: 'Même si les palmiers sombrent, {country} perdure comme première République Cloud.', originTitle: 'Arche République Cloud' },
-      super_seawall: { label: 'Verrouiller les dernières écluses des Digues', outcome: 'Les équipes scellent le périmètre face aux murs d’eau et sauvent les foyers.', originTitle: 'Fermeture Super-Digues' },
-      floating_city: { label: 'Activer les propulseurs de la Cité Flottante', outcome: 'Des districts entiers s’élèvent fièrement au-dessus du ressac et réécrivent le destin.', originTitle: 'Cité Flottante Finale', fallbackOutcome: 'Au bord de la tension de dette, les derniers pontons soulèvent le cœur urbain hors de l’eau.' },
+      floating_city: { label: 'Élever les ponts de la Cité Flottante hors des vagues', outcome: 'Des districts entiers flottent hors d’atteinte de la houle, réécrivant le destin au lourd prix budgétaire et écologique.', originTitle: 'Cité Flottante Finale', fallbackOutcome: 'Sous tension de dette maximale, les derniers pontons d’acier soulèvent les quartiers centraux hors des vagues.' },
       wait_and_see: { label: 'Sauver les réserves et parier contre 2070', outcome: 'Éviter la méga-dette calme les coffres, mais le silence avant la marée de 2070 reste glacial.', originTitle: 'Dernier Sauvetage Ignoré' },
     },
   },

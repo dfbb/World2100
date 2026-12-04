@@ -261,7 +261,7 @@ export const EVENTS_HISTORY_JA = {
       unveil_touchscreen: { label: '全面ガラスのポケット計算機を発表する', outcome: '深夜の行列が街区を一周し、10年続く技術の堀が開かれた。', originTitle: 'スマートフォン革命', fallbackOutcome: '洗練された発表会の基調講演が世界中の買い手を魅了した。' },
       refuse_glass_gimmick: { label: 'ガラス板計画を廃案にし二つ折り携帯を推す', outcome: 'レトロファンは喝采したが、5年後の決算表は寂しい姿となった。', originTitle: 'タッチ時代の見送り', fallbackOutcome: '競合がガラス画面を描く中、折りたたみ蝶番が誇らしげにカチッと鳴った。' },
       defend_keypad_flagship: {
-        label: '名機物理キー端末を守るか OS 転換か',
+        label: '頑丈な物理キー名機路線に全力投球',
         outcome: '往年の名機技術陣がT9キーを捨てるべきか深夜過ぎまで激論を戦わせた。',
         originTitle: '旧型携帯の破壊的衝撃',
         fallbackOutcome: '半タッチ半キーのぎこちない折衷機が発売され、礼儀正しい欠伸を誘った。',
@@ -324,7 +324,7 @@ export const EVENTS_HISTORY_JA = {
       enact_emergency_austerity: { label: '緊急流動性のためトロイカ緊縮協定に署名', outcome: 'ATMに現金は残ったが、議会広場で鍋とフライパンの抗議が鳴り響いた。', originTitle: 'トロイカ緊縮協定', fallbackOutcome: '銀行決済を生かすため、苦渋の歳出凍結妥協案に署名した。' },
       refuse_creditor_diktat: { label: '債権団の削減要求を拒否し家計年金を守る', outcome: '広場が借金取りへの反抗で沸き立ち、国債利回りは垂直に跳ね上がった。', originTitle: '債権団指図の拒絶', fallbackOutcome: '電球と診療所を動かし続けるため、国の支払い順位を並べ替えた。' },
       underwrite_bailout_desk: {
-        label: '隣国債を保証するか厳格な歳出削減を迫るか',
+        label: '通貨圏安定へ隣国の国債を全面保証',
         outcome: '中核国の財務官は万年筆を握り、通貨圏の安定と怒れる預金者の間で揺れた。',
         originTitle: 'ユーロ圏救済の負担',
         fallbackOutcome: '月次監査ファイルに縛られた狭い与信枠だけを承認した。',
@@ -407,7 +407,7 @@ export const EVENTS_HISTORY_JA = {
       audit_coastal_reactors: { label: '防潮堤と予備ポンプを全面的に改修する', outcome: '業者の請求書は重かったが、沿岸の町は少し安心して眠れるようになった。', originTitle: '原子炉津波対策改修', fallbackOutcome: '乏しい技術予算で土嚢を積み上げ、沿岸炉の出力を静かに絞った。' },
       coal_backstop_rush: { label: '基底電源を補うため火力発電所を急遽稼働', outcome: '街灯の明かりは保たれたが、大気質モニターが激しく咳き込んだ。', originTitle: '化石燃料緊急増発', fallbackOutcome: '煙突の煙が濃くなる中、ボイラーを止めずに電力を維持した。' },
       phase_out_or_harden: {
-        label: '電力網の強靭化か段階的廃止ショック管理か',
+        label: '沿岸原発を徹底補強または段階的に縮減',
         outcome: '先端電力網は安全に補修され、脆弱な網は計画停電と格闘した。',
         originTitle: '津波後の電力網転換',
         fallbackOutcome: '工場が稼働を止める中、計画停電で主要病院の明かりだけは守り抜いた。',
@@ -446,7 +446,7 @@ export const EVENTS_HISTORY_JA = {
       finance_mega_corridors: { label: '大陸横断鉄道と港湾建設へ巨額融資を実施', outcome: '3大陸に安全ヘルメットが並び、外交的影響力が目に見えて跳ね上がった。', originTitle: 'メガ回廊建設主導', fallbackOutcome: '手堅い親善を築くため、象徴となる1つのモデル港へ資金を集中させた。' },
       refuse_overseas_loans: { label: '対外融資を引き締め国内の水道管を修繕', outcome: '国内の現金準備が潤沢になる一方、海外建設業者は手持ち無沙汰に。', originTitle: '対外融資の抑制', fallbackOutcome: '老朽化した自治体の上水道管を直すため、国内資金をしっかり守った。' },
       audit_port_concession: {
-        label: '桟橋貸与前に港湾の採算計算を徹底監査',
+        label: '採算を精査し深水港の運営権契約に調印',
         outcome: 'ケーソンが港の泥に沈む中、財務係は損益分岐点の試算表を弾き続けた。',
         originTitle: '港湾利権の採算監査',
         fallbackOutcome: '船会社が寄港してくれるのを気長に待つ簡素なコンテナバース2基を建設。',
@@ -470,7 +470,7 @@ export const EVENTS_HISTORY_JA = {
       pump_at_full_throttle: { label: 'ライバルを潰すため蛇口全開で増産を継続', outcome: '競合他社が出血する一方、自国の環境指標も手痛い打撃を受けた。', originTitle: '原油シェア価格戦争', fallbackOutcome: 'アジアの製油所での棚取りを守るため、安定した生産量を維持した。' },
       refuse_price_war: { label: '原油外交安定のため自主的に減産調整する', outcome: '石油コングロマリットが拗ねる中、外交官は節度ある姿勢を称賛した。', originTitle: '石油生産の自制協調', fallbackOutcome: '落ち着いた外交が産油国間の協議を和やかに保った。' },
       absorb_petrodollar_slump: {
-        label: '政府系ファンドを取り崩すか歳出を削るか',
+        label: '政府系緩衝基金を取り崩し原油安を吸収',
         outcome: '懐の深い産油国は耐え抜き、自転車操業の輸出国は急激に窮屈になった。',
         originTitle: 'オイルマネー急落打撃',
         fallbackOutcome: '原油安の冬を乗り切るため、豪華噴水などの巨大事業を一時停止した。',
@@ -679,7 +679,7 @@ export const EVENTS_HISTORY_JA = {
       slam_rate_hikes: { label: 'インフレ鎮圧へ強硬な連続利上げを断行', outcome: '国内の住宅価格は冷えたが、海外の財務大臣たちが一斉に風邪を引いた。', originTitle: '強硬利上げ引き締め', fallbackOutcome: '高金利が海外の同盟国の犠牲の上に国内物価をねじ伏せた。' },
       refuse_tightening: { label: '成長維持のため金融緩和の金利を据え置く', outcome: '株価表示板が紙吹雪を飛ばす横で、卵の値段は上がり続けた。', originTitle: '金融緩和の賭け', fallbackOutcome: '粘り強い食品インフレの中でも、緩和マネーが雇用を活発に保った。' },
       defend_fx_reserves: {
-        label: '外貨準備を投じて通貨を支えるか下落容認か',
+        label: '外貨準備を投じて自国通貨を防衛する',
         outcome: '総裁の机が外債返済計画で埋まり、為替担当は毎日冷や汗を流した。',
         originTitle: '外貨準備防衛戦',
         fallbackOutcome: '薄い準備金で必須の穀物輸入だけを賄い、市場レートは漂流した。',
@@ -703,7 +703,7 @@ export const EVENTS_HISTORY_JA = {
       unleash_foundation_models: { label: '商用基盤モデルの開発・利用を全面解禁', outcome: 'ハイテク指数がロケット発射する中、事務職は溶接学校の案内を眺めた。', originTitle: '基盤モデル大爆発', fallbackOutcome: 'AIベンチャーが乱立し、プロンプト技師が晩餐会の花形となった。' },
       refuse_untested_rollout: { label: '公開展開に対し安全確認の一時停止を命令', outcome: '倫理学者が喝采する裏で、VCは隣国へこっそりGPUラックを発送した。', originTitle: '安全確認の一時減速', fallbackOutcome: '大学が倫理を熟考する間、慎重な審査がAIの展開を穏やかに遅らせた。' },
       pivot_outsourcing_workforce: {
-        label: 'IT 外注人材を AI オーケストレーターへ転換',
+        label: 'IT 拠点を AI エージェント統括へ高度化',
         outcome: '夜勤BPOビルがチケット処理からボット監督業務へ猛スピードで転換した。',
         originTitle: 'AI 外注産業転換',
         fallbackOutcome: '突貫の再訓練講座で、中核となる旧システム保守契約だけは維持した。',
@@ -751,7 +751,7 @@ export const EVENTS_HISTORY_JA = {
       build_gigawatt_clusters: { label: 'ギガワット級国家 AI 計算園区の建設を許可', outcome: '技術スコアが跳躍する一方、近くの川の水温が2度ほど上昇した。', originTitle: 'ギガワット AI 園区', fallbackOutcome: '予算上限の中で、小粋な中型計算パークを無事に稼働させた。' },
       refuse_grid_rationing: { label: 'サーバー農場にクリーン電源の自前調達を義務化', outcome: '家庭電力は無傷を守り、テック企業は裏庭の風車設計図を描き始めた。', originTitle: '計算施設の電源自給', fallbackOutcome: 'サーバー農場が屋根に太陽光を載せたため、家庭の電気代は上がらなかった。' },
       auction_clean_rack_power: {
-        label: '切羽詰まった海外 AI 研へグリーン電力を競売',
+        label: 'クリーンなラック電力を高値で競売する',
         outcome: 'テック企業の使いが現金入りの鞄を抱える中、電気メーターが深夜も猛回転。',
         originTitle: 'クリーン計算電力競売',
         fallbackOutcome: '変電所の修繕費を穴埋めすべく、予備の変電小屋を控えめに賃貸した。',
