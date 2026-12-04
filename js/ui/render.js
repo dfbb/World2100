@@ -1827,20 +1827,20 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     const jumpBtn = appEl.querySelector('[data-rank-action="jump-player"]');
     if (jumpBtn) {
       jumpBtn.onclick = () => {
+        rankState.query = '';
+        if (rankSearch) rankSearch.value = '';
         const probe = buildDetailedRankings(vm.world || {}, vm.st, vm.peers || [], {
           sortBy: rankState.sortBy,
           continent: rankState.continent,
           status: rankState.status,
-          query: rankState.query,
+          query: '',
           lang: getLang(),
         });
         if (probe.playerIndex < 0) {
           rankState.continent = 'all';
           rankState.status = 'all';
-          rankState.query = '';
           if (contSel) contSel.value = 'all';
           if (statusSel) statusSel.value = 'all';
-          if (rankSearch) rankSearch.value = '';
         }
         rankState.viewMode = 'window';
         updateEndRankingsDom({ scrollToPlayer: true });
@@ -1849,6 +1849,10 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     const expandBtn = appEl.querySelector('[data-rank-action="toggle-expand"]');
     if (expandBtn) {
       expandBtn.onclick = () => {
+        if (String(rankState.query || '').trim().length > 0) {
+          rankState.query = '';
+          if (rankSearch) rankSearch.value = '';
+        }
         rankState.viewMode = rankState.viewMode === 'all' ? 'top20' : 'all';
         updateEndRankingsDom();
       };

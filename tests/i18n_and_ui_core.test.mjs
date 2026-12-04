@@ -742,4 +742,85 @@ describe('v6-P1 three-column game screen & detailed end screen rendering', () =>
 
     await i18n.setLang('zh-CN');
   });
+
+  it('orders chronicle-item modifiers after base .chronicle-item rule in css/main.css', () => {
+    const css = fs.readFileSync(path.join(ROOT_DIR, 'css/main.css'), 'utf8');
+    const baseIdx = css.indexOf('.chronicle-item {');
+    const warnIdx = css.indexOf('.chronicle-item--warn {');
+    assert.ok(baseIdx > 0, 'Missing base .chronicle-item rule');
+    assert.ok(warnIdx > baseIdx, 'Expected .chronicle-item--warn after base rule');
+    for (const mod of ['.chronicle-item--ambient {', '.chronicle-item--headline {', '.chronicle-item--choice {']) {
+      const modIdx = css.indexOf(mod);
+      assert.ok(modIdx > baseIdx, `Expected ${mod} after base .chronicle-item rule`);
+      assert.ok(modIdx < warnIdx, `Expected ${mod} before .chronicle-item--warn rule`);
+    }
+  });
+
+  it('clears active search query matching player when clicking Jump to ±5 or toggle-expand', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('USA', makeRng(41));
+    const st = createCountryState('USA', makeRng(42));
+    st.year = 2100;
+
+    const makeStubEl = () => ({
+      value: '',
+      innerHTML: '',
+      textContent: '',
+      attributes: {},
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      querySelector() { return null; },
+    });
+    const tableWrap = makeStubEl();
+    const countEl = makeStubEl();
+    const searchEl = makeStubEl();
+    const contEl = makeStubEl();
+    contEl.value = 'all';
+    const statusEl = makeStubEl();
+    statusEl.value = 'all';
+    const jumpBtn = makeStubEl();
+    const expandBtn = makeStubEl();
+    const map = new Map([
+      ['#end-ranking-table-wrap', tableWrap],
+      ['#end-ranking-count', countEl],
+      ['#end-rank-search', searchEl],
+      ['[data-rank-filter="continent"]', contEl],
+      ['[data-rank-filter="status"]', statusEl],
+      ['[data-rank-action="jump-player"]', jumpBtn],
+      ['[data-rank-action="toggle-expand"]', expandBtn],
+    ]);
+    const appEl = {
+      innerHTML: '',
+      querySelector: (sel) => map.get(sel) || null,
+      querySelectorAll: () => [],
+    };
+
+    renderApp(appEl, null, null, { screen: 'end', st, world, peers: [], selfStack: [] });
+
+    // Search narrows to player's own country ('USA' -> 1 row)
+    searchEl.value = 'USA';
+    searchEl.oninput({ target: { value: 'USA' } });
+    assert.equal((tableWrap.innerHTML.match(/<tr class="rank-row/g) || []).length, 1);
+
+    // Clicking ±5 must unconditionally clear search and display the ±5 neighborhood window (> 1 row)
+    jumpBtn.onclick();
+    assert.equal(searchEl.value, '');
+    const jumpRows = (tableWrap.innerHTML.match(/<tr class="rank-row/g) || []).length;
+    assert.ok(jumpRows > 1 && jumpRows <= 11, `Expected ±5 window (>1 and <=11 rows), got ${jumpRows}`);
+    assert.ok(tableWrap.innerHTML.includes('is-player'));
+    assert.ok(tableWrap.innerHTML.includes('data-iso3="USA"'));
+
+    // Also clears active search when clicking toggle-expand so view matches All 193
+    searchEl.value = 'USA';
+    searchEl.oninput({ target: { value: 'USA' } });
+    assert.equal((tableWrap.innerHTML.match(/<tr class="rank-row/g) || []).length, 1);
+    expandBtn.onclick();
+    assert.equal(searchEl.value, '');
+    assert.equal((tableWrap.innerHTML.match(/<tr class="rank-row/g) || []).length, 193);
+
+    await i18n.setLang('zh-CN');
+  });
 });
