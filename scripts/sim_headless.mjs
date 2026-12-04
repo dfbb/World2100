@@ -22,7 +22,12 @@ import {
   refreshRankings,
 } from '../js/engine/world_sim.js';
 import { createPeers, stepPeersYear } from '../js/engine/peers.js';
-import { pickYearlyEvents, resolveEventOption, getAvailableOptions } from '../js/engine/event_runner.js';
+import {
+  pickYearlyEvents,
+  resolveEventOption,
+  getAvailableOptions,
+  applyAmbientLog,
+} from '../js/engine/event_runner.js';
 import { chooseAutoOption, autoMaintainPolicies } from '../js/engine/auto_agent.js';
 import { computePublicMoodGrid } from '../js/engine/mood.js';
 
@@ -57,6 +62,7 @@ function runSimulatedGame({
   let top10ContourViolations = 0;
   let firstBankruptYear = null;
   let recoveredAfterBankruptcy = false;
+  let majorEventCount = 0;
 
   const firedOnceSet = new Set();
   const lastKindYear = new Map();
@@ -173,9 +179,18 @@ function runSimulatedGame({
       break;
     }
 
-    // Pick and resolve yearly event
-    const { majorEvent } = pickYearlyEvents(st, world, stepRng);
+    // Pick and resolve yearly event + ambient logs
+    const { majorEvent, logs = [] } = pickYearlyEvents(st, world, stepRng);
+    for (const logEv of logs) {
+      applyAmbientLog(st, logEv);
+    }
+    if (logs.length > 0 && pn) {
+      syncCountryStateIntoNation(world, st, pn, true);
+    }
     if (majorEvent) {
+      if (majorEvent.kind !== 'reflect' && majorEvent.type !== 'reflect') {
+        majorEventCount += 1;
+      }
       if (majorEvent.once) {
         if (firedOnceSet.has(majorEvent.id)) onceRepeats += 1;
         firedOnceSet.add(majorEvent.id);
@@ -248,6 +263,7 @@ function runSimulatedGame({
     bankruptCount: st.bankruptCount,
     firstBankruptYear,
     recoveredAfterBankruptcy,
+    majorEventCount,
     onceRepeats,
     kindEventsTotal,
     kindRepeatsUnder8,
@@ -285,7 +301,14 @@ function chooseScoredOption(ev, st, world, scorer, rng) {
   let best = pool[0];
   let bestScore = -Infinity;
   for (const o of pool) {
-    const s = scorer(o, ev, st, world) + rng.float(0, 0.05);
+    const eff = o.willFallback && o.fallbackOption
+      ? {
+          ...o.fallbackOption,
+          key: o.key,
+          strategyTag: o.fallbackOption.strategyTag ?? o.strategyTag,
+        }
+      : o;
+    const s = scorer(eff, ev, st, world) + rng.float(0, 0.05);
     if (s > bestScore) {
       bestScore = s;
       best = o;
@@ -413,18 +436,28 @@ const TARGETED_SCENARIOS = [
   },
   {
     id: 'superhuman_island',
-    countries: ['BEL', 'CZE', 'PRT', 'SWE', 'SGP', 'CHE'],
-    maxSeeds: 20,
+    countries: ['BEL', 'CZE', 'PRT', 'SWE', 'GRC', 'AUT', 'HUN'],
+    maxSeeds: 60,
     maintain: (st, world, y) => {
-      if (st.policies.budgetFocus !== (st.treasury > 25 ? 'tech_gamble' : 'balanced')) {
-        switchPolicy(st, 'budgetFocus', st.treasury > 25 ? 'tech_gamble' : 'balanced');
+      const desiredBudget = st.stability < 42
+        ? 'welfare'
+        : (st.treasury > 18 ? 'tech_gamble' : 'balanced');
+      if (st.policies.budgetFocus !== desiredBudget) {
+        switchPolicy(st, 'budgetFocus', desiredBudget);
       }
-      if (y >= 2015 && st.policies.regimeTrack !== 'technocracy') switchPolicy(st, 'regimeTrack', 'technocracy');
-      tryUpgradeTrack(st, 'biotech', y, 8);
-      tryUpgradeTrack(st, 'robotics', y, 8);
+      if (y >= 2015) {
+        const desiredRegime = st.stability < 36 ? 'parliament' : 'technocracy';
+        if (st.policies.regimeTrack !== desiredRegime) switchPolicy(st, 'regimeTrack', desiredRegime);
+      }
+      if (st.singularityTrack === 'superhuman' && st.policies.budgetFocus === 'tech_gamble' && st.tech >= 150) {
+        switchPolicy(st, 'budgetFocus', 'industry');
+      }
+      tryUpgradeTrack(st, 'biotech', y, 4);
+      tryUpgradeTrack(st, 'robotics', y, 4);
       if (st.techLevels.biotech >= 5 && st.techLevels.robotics >= 3) {
-        tryUpgradeTrack(st, 'space', y, 15);
-        tryUpgradeTrack(st, 'ai', y, 15);
+        tryUpgradeTrack(st, 'space', y, 12);
+        tryUpgradeTrack(st, 'fusion', y, 12);
+        if (st.techLevels.ai < 4) tryUpgradeTrack(st, 'ai', y, 14);
         if (st.techLevels.space >= 2 && !st.wonders.has('space_elevator') && st.policies.secretProject === 'none') {
           switchPolicy(st, 'secretProject', 'space_elevator');
         }
@@ -432,9 +465,11 @@ const TARGETED_SCENARIOS = [
     },
     scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
       preferKeys: ['awaken_superhuman_legion', 'crown_superhuman_ascension'],
-      weights: { tech: 3.0, economy: 1.8, stability: 1.2, treasury: 0.8 },
-    }) + (o.claimSingularity?.track === 'superhuman' ? 900 : (o.claimSingularity ? -500 : 0))
-      + (o.techLevels?.biotech ? 120 : 0) + (o.techLevels?.robotics ? 80 : 0),
+      weights: { tech: 3.0, economy: 1.8, stability: st.stability < 45 ? 4.0 : 1.6, treasury: 0.9 },
+    }) + (o.claimSingularity?.track === 'superhuman' ? 1200 : (o.claimSingularity ? -700 : 0))
+      + ((o.addWonders || []).includes('star_ark') ? -900 : 0)
+      + (o.techLevels?.interstellar ? -400 : 0)
+      + (o.techLevels?.biotech ? 140 : 0) + (o.techLevels?.robotics ? 90 : 0),
   },
   {
     id: 'agi_hegemon',
@@ -577,24 +612,28 @@ const TARGETED_SCENARIOS = [
   },
   {
     id: 'century_superpower',
-    countries: ['CHN', 'USA'],
-    maxSeeds: 20,
+    countries: ['CHN', 'USA', 'IND'],
+    maxSeeds: 36,
     maintain: (st, world, y) => {
       if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
       if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
-      switchPolicy(st, 'budgetFocus', st.treasury > 28 ? 'tech_gamble' : 'industry');
-      tryUpgradeTrack(st, 'robotics', y, 20);
-      if (st.techLevels.ai < 3) tryUpgradeTrack(st, 'ai', y, 20);
-      if (st.techLevels.fusion < 3) tryUpgradeTrack(st, 'fusion', y, 20);
-      if (st.techLevels.space < 3) tryUpgradeTrack(st, 'space', y, 20);
-      if (st.techLevels.biotech < 3) tryUpgradeTrack(st, 'biotech', y, 20);
+      const desiredBudget = st.stability < 58
+        ? 'balanced'
+        : (st.treasury > 24 ? 'tech_gamble' : 'industry');
+      if (st.policies.budgetFocus !== desiredBudget) switchPolicy(st, 'budgetFocus', desiredBudget);
+      tryUpgradeTrack(st, 'robotics', y, 10);
+      if (st.techLevels.ai < 3) tryUpgradeTrack(st, 'ai', y, 12);
+      if (st.techLevels.fusion < 3) tryUpgradeTrack(st, 'fusion', y, 12);
+      if (st.techLevels.space < 3) tryUpgradeTrack(st, 'space', y, 12);
+      if (st.techLevels.biotech < 3) tryUpgradeTrack(st, 'biotech', y, 12);
     },
     scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
       avoidWonders: true,
       avoidTechTracks: true,
-      avoidHighEcology: st.ecology >= 72,
-      avoidHighPrestige: st.prestige >= 68,
-      weights: { economy: 2.5, tech: 2.5, stability: 2.5, liberty: 1.5, happiness: -0.5 },
+      avoidBankrupt: true,
+      avoidHighEcology: st.ecology >= 70,
+      avoidHighPrestige: st.prestige >= 66,
+      weights: { economy: 2.8, tech: 2.4, stability: st.stability < 62 ? 5.0 : 2.6, liberty: 1.6, treasury: 1.2, happiness: -0.4 },
     }),
   },
   {
@@ -712,13 +751,15 @@ const TARGETED_SCENARIOS = [
   },
   {
     id: 'shadow_kleptocracy',
-    countries: ['MEX', 'IND', 'NGA', 'BRA'],
-    maxSeeds: 12,
-    maintain: (st) => {
+    countries: ['MEX', 'IND', 'NGA', 'BRA', 'IDN', 'TUR'],
+    maxSeeds: 30,
+    maintain: (st, world, y) => {
       if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
       if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
-      if (st.policies.budgetFocus !== 'balanced') switchPolicy(st, 'budgetFocus', 'balanced');
-      if (st.swissFund >= 8 && st.secretLedger.length < 6 && st.stability >= 55) {
+      const needSwiss = y < 2082 && st.secretLedger.length < 6 && st.swissFund < 14;
+      const desiredBudget = needSwiss ? 'tax_haven' : (st.stability < 36 ? 'balanced' : 'industry');
+      if (st.policies.budgetFocus !== desiredBudget) switchPolicy(st, 'budgetFocus', desiredBudget);
+      if (st.swissFund >= 4 && st.secretLedger.length < 6 && st.stability >= 28) {
         spendSwissFund(st, 2, 'targeted.shadow_kickback');
       }
     },
@@ -728,7 +769,7 @@ const TARGETED_SCENARIOS = [
       avoidHighEcology: true,
       avoidHighPrestige: true,
       avoidBankrupt: true,
-      weights: { swissFund: 4.5, treasury: 1.5, stability: 2.0, liberty: 1.0 },
+      weights: { swissFund: 5.5, treasury: 1.6, stability: st.stability < 45 ? 4.0 : 2.2, liberty: 1.4 },
     }),
   },
   {
@@ -764,12 +805,15 @@ const TARGETED_SCENARIOS = [
   },
   {
     id: 'oligarch_shareholder_state',
-    countries: ['KAZ', 'ZAF', 'UKR', 'PHL'],
-    maxSeeds: 12,
+    countries: ['KAZ', 'ZAF', 'UKR', 'PHL', 'COL', 'PER'],
+    maxSeeds: 36,
     maintain: (st) => {
       if (st.policies.regimeTrack !== 'oligarchy') switchPolicy(st, 'regimeTrack', 'oligarchy');
       if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
-      switchPolicy(st, 'budgetFocus', st.ecology < 35 ? 'balanced' : 'industry');
+      const desiredBudget = st.stability < 36
+        ? 'balanced'
+        : (st.ecology < 35 ? 'balanced' : 'industry');
+      if (st.policies.budgetFocus !== desiredBudget) switchPolicy(st, 'budgetFocus', desiredBudget);
     },
     scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
       avoidWonders: true,
@@ -777,7 +821,13 @@ const TARGETED_SCENARIOS = [
       avoidHighEcology: true,
       avoidHighPrestige: true,
       avoidBankrupt: true,
-      weights: { economy: 3.5, happiness: -2.2, liberty: 1.5, stability: 2.0, swissFund: -1.5 },
+      weights: {
+        economy: 3.5,
+        happiness: -2.4,
+        liberty: st.liberty < 30 ? 3.5 : 1.5,
+        stability: st.stability < 42 ? 4.2 : 2.2,
+        swissFund: -1.8,
+      },
     }),
   },
   {
@@ -906,7 +956,13 @@ function runTargetedEndingScripts() {
         }
         if (st.dead || targetYear >= 2100) break;
 
-        const { majorEvent } = pickYearlyEvents(st, world, stepRng);
+        const { majorEvent, logs = [] } = pickYearlyEvents(st, world, stepRng);
+        for (const logEv of logs) {
+          applyAmbientLog(st, logEv);
+        }
+        if (logs.length > 0 && pn) {
+          syncCountryStateIntoNation(world, st, pn, true);
+        }
         if (majorEvent?.options?.length) {
           const opt = chooseScoredOption(majorEvent, st, world, sc.scoreOpt, stepRng);
           resolveEventOption(st, world, majorEvent, opt?.key);
@@ -943,7 +999,10 @@ function runLibertyAndSwissProbes() {
   const revoltActiveWithHighHappy = st.flags.has('underground_revolt_active');
 
   let revoltEventSeen = false;
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 60; i += 1) {
+    const probeYear = 2039 + i;
+    st.year = probeYear;
+    world.year = probeYear;
     const picked = pickYearlyEvents(st, world, makeRng(6000 + i));
     if (picked.majorEvent && (picked.majorEvent.requiresLowLiberty || picked.majorEvent.kind === 'underground_revolt')) {
       revoltEventSeen = true;
@@ -1089,6 +1148,30 @@ export function runHeadlessSuite() {
   const kindUnder8Ratio = totalKindEvents > 0 ? totalKindUnder8 / totalKindEvents : 0;
   const naturalCoverageRate = naturalEndings.size / ENDINGS.length;
 
+  const survivedMajorCounts = allRuns
+    .filter((r) => !r.dead)
+    .map((r) => r.majorEventCount)
+    .sort((a, b) => a - b);
+  const quantile = (sorted, q) => {
+    if (sorted.length === 0) return 0;
+    const pos = (sorted.length - 1) * q;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    if (lo === hi) return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+  };
+  const survivedMajorMean = survivedMajorCounts.length > 0
+    ? survivedMajorCounts.reduce((s, n) => s + n, 0) / survivedMajorCounts.length
+    : 0;
+  const survivedMajorP10 = quantile(survivedMajorCounts, 0.10);
+  const survivedMajorP50 = quantile(survivedMajorCounts, 0.50);
+  const survivedMajorP90 = quantile(survivedMajorCounts, 0.90);
+  const gate9Pass = survivedMajorCounts.length > 0
+    && survivedMajorMean >= 26
+    && survivedMajorMean <= 36
+    && survivedMajorP10 >= 20
+    && survivedMajorP90 <= 44;
+
   const gates = [
     {
       id: 1,
@@ -1151,6 +1234,12 @@ export function runHeadlessSuite() {
       pass: totalSingViolations === 0 && totalGdpCapViolations === 0 && totalPeerLockViolations === 0,
       detail: `singViolations=${totalSingViolations}, gdpCapViolations=${totalGdpCapViolations}, peerLockViolations=${totalPeerLockViolations}`,
     },
+    {
+      id: 9,
+      name: 'Pacing Density (survived majorEvent mean 26-36, P10 >=20, P90 <=44)',
+      pass: gate9Pass,
+      detail: `n=${survivedMajorCounts.length}, mean=${survivedMajorMean.toFixed(2)}, p10=${survivedMajorP10.toFixed(1)}, p50=${survivedMajorP50.toFixed(1)}, p90=${survivedMajorP90.toFixed(1)}`,
+    },
   ];
 
   const elapsedSec = ((performance.now() - startTime) / 1000).toFixed(2);
@@ -1161,6 +1250,13 @@ export function runHeadlessSuite() {
     elapsedSec,
     totalRuns: allRuns.length + targetedMap.size,
     gates,
+    pacingStats: {
+      survivedCount: survivedMajorCounts.length,
+      mean: survivedMajorMean,
+      p10: survivedMajorP10,
+      p50: survivedMajorP50,
+      p90: survivedMajorP90,
+    },
     stratStats,
     naturalEndings: Array.from(naturalEndings).sort(),
     missingNaturalEndings: ENDINGS.map((e) => e.id).filter((id) => !naturalEndings.has(id)),

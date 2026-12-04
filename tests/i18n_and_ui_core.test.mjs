@@ -587,8 +587,159 @@ describe('newspaper.js vintage EXTRA! modal', () => {
           st,
           {},
         );
-        assert.equal(partialModel.moodReason.startsWith('mood.reason.'), false);
+        assert.equal(
+          partialModel.moodReason.startsWith('mood.reason.'),
+          false,
+        );
       }
     }
+  });
+
+  it('shows localized gentle fallback badges for cond, pc, and swissFund while keeping buttons clickable', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const newspaper = await import('../js/ui/newspaper.js');
+    const { chooseAutoOption } = await import('../js/engine/auto_agent.js');
+    await i18n.initI18n('en');
+
+    const st = createCountryState('SGP', makeRng(11));
+    st.year = 2040;
+    st.pc = 0;
+    st.swissFund = 0;
+    const synthEv = {
+      id: 'hist_2000_dotcom_bust',
+      category: 'economy',
+      subtype: 'market',
+      speakerRole: 'finance',
+      options: [
+        {
+          key: 'opt_cond',
+          cond: () => false,
+          effects: { economy: 12 },
+          fallbackOption: { key: 'opt_cond', effects: { economy: -6, stability: -6 } },
+        },
+        {
+          key: 'opt_pc',
+          cost: { pc: 15 },
+          effects: { economy: 10 },
+          fallbackOption: { key: 'opt_pc', effects: { economy: 2, stability: 2 } },
+        },
+        {
+          key: 'opt_swiss',
+          cost: { swissFund: 20 },
+          effects: { economy: 10 },
+          fallbackOption: { key: 'opt_swiss', effects: { economy: 1 } },
+        },
+      ],
+    };
+
+    const m = newspaper.buildNewspaperModel(synthEv, st, null, { world: { year: 2040 } });
+    const html = newspaper.renderNewspaperMarkup(m);
+    assert.deepEqual(m.options.map((o) => o.fallbackReason), ['cond', 'pc', 'swissFund']);
+    assert.ok(m.options.every((o) => o.enabled === true && o.willFallback === true));
+    assert.equal(html.includes(' disabled'), false, 'Fallback-backed buttons must remain clickable');
+    assert.ok(html.includes('data-fallback-reason="cond"'));
+    assert.ok(html.includes('data-fallback-reason="pc"'));
+    assert.ok(html.includes('data-fallback-reason="swissFund"'));
+    assert.ok(html.includes('newspaper-choice-btn--fallback'));
+
+    // auto_agent must score fallbackOption.effects instead of unreachable primary effects
+    const picked = chooseAutoOption(st, { year: 2040 }, synthEv, 'balanced', makeRng(9));
+    assert.equal(picked.key, 'opt_pc');
+    await i18n.setLang('zh-CN');
+  });
+});
+
+describe('v6-P1 three-column game screen & detailed end screen rendering', () => {
+  it('renders 3-column game layout with inline quick strip, policy drawer, ambient delta chips, and world_headline tag', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderScreenHtml } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('zh-CN');
+
+    const world = createWorldState('JPN', makeRng(21));
+    const st = createCountryState('JPN', makeRng(22));
+    st.year = 2008;
+    const sampleEv = ALL_EVENTS.find((e) => e.id === 'hist_2000_dotcom_bust') || ALL_EVENTS[0];
+    st.historyLog = [
+      { year: 2003, kind: 'world_headline', eventId: sampleEv.id, category: 'economy', subtype: 'market' },
+      { year: 2005, kind: 'ambient', eventId: sampleEv.id, category: 'tech', subtype: 'ai_robot', deltas: { economy: 2, treasury: -4, happiness: 0 } },
+      { year: 2008, kind: 'event', eventId: sampleEv.id, category: 'politics', subtype: 'reform', optionKey: sampleEv.options?.[0]?.key || null },
+    ];
+
+    const html = renderScreenHtml('game', {
+      screen: 'game',
+      st,
+      world,
+      peers: [],
+      speed: 2,
+      paused: false,
+      autoMode: false,
+      fxEnabled: true,
+      reducedMotion: false,
+      selfStack: [],
+      pendingMedia: null,
+    });
+
+    assert.ok(html.includes('game-col--left'));
+    assert.ok(html.includes('game-col--center'));
+    assert.ok(html.includes('game-col--right'));
+    assert.ok(html.includes('data-quick-policy-slot="budgetFocus"'));
+    assert.ok(html.includes('data-quick-policy-slot="diploStance"'));
+    assert.ok(html.includes('policy-drawer-collapse'));
+    assert.ok(html.includes('data-drawer-tab="tech"'));
+    assert.ok(html.includes('data-drawer-tab="regime"'));
+    assert.ok(html.includes('data-drawer-tab="project"'));
+    assert.ok(html.includes('chronicle-item--headline'));
+    assert.ok(html.includes('chronicle-item--ambient'));
+    assert.ok(html.includes('chronicle-cat-pill'));
+    assert.ok(html.includes('data-delta-key="economy"'));
+    assert.ok(html.includes('data-delta-key="treasury"'));
+    assert.equal(html.includes('data-delta-key="happiness"'), false, 'Zero delta must be omitted');
+    assert.equal((html.match(/class="[^"]*\bcentury-cell\b/g) || []).length, 100);
+    assert.equal((html.match(/class="[^"]*\bofficial-card\b/g) || []).length, 6);
+
+    const renderSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/render.js'), 'utf8');
+    assert.equal(/[\u4E00-\u9FFF]/.test(renderSrc), false, 'js/ui/render.js must not contain hardcoded Chinese');
+  });
+
+  it('renders detailed end screen with summary strip, 6-part review, 6 grade cards, and 7-dim 193-nation table modes', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderScreenHtml } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('SGP', makeRng(31));
+    const st = createCountryState('SGP', makeRng(32));
+    st.year = 2100;
+    st.eraStamps = [
+      { year: 2000, era: 1, gdp: st.initGdp, tech: 45, regime: 'parliament' },
+      { year: 2026, era: 2, gdp: st.initGdp * 2, tech: 72, regime: 'technocracy' },
+      { year: 2060, era: 3, gdp: st.initGdp * 4, tech: 118, regime: 'technocracy' },
+    ];
+    const baseVm = { screen: 'end', st, world, peers: [], selfStack: [] };
+
+    const top20Html = renderScreenHtml('end', baseVm);
+    assert.ok(top20Html.includes('end-summary-strip'));
+    assert.ok(top20Html.includes('end-review-panel'));
+    for (const secId of ['origin', 'era_arc', 'turning_points', 'scorecard', 'peers', 'verdict']) {
+      assert.ok(top20Html.includes(`data-review-section="${secId}"`), `Missing review section ${secId}`);
+    }
+    assert.equal((top20Html.match(/class="review-grade-card"/g) || []).length, 6);
+    assert.equal((top20Html.match(/data-rank-sort="/g) || []).length, 7);
+    assert.equal((top20Html.match(/<tr class="rank-row/g) || []).length, 20);
+    assert.ok(top20Html.includes('<bdi dir="ltr">'));
+    assert.ok(top20Html.includes('data-action="export-poster"'));
+    assert.ok(top20Html.includes('data-action="go-home"'));
+
+    const allHtml = renderScreenHtml('end', { ...baseVm, endRankState: { viewMode: 'all', sortBy: 'tech' } });
+    assert.equal((allHtml.match(/<tr class="rank-row/g) || []).length, 193);
+    assert.ok(allHtml.includes('data-sort-by="tech"'));
+
+    const winHtml = renderScreenHtml('end', { ...baseVm, endRankState: { viewMode: 'window', sortBy: 'power' } });
+    const winCount = (winHtml.match(/<tr class="rank-row/g) || []).length;
+    assert.ok(winCount >= 6 && winCount <= 11, `Expected ±5 window of 6-11 rows, got ${winCount}`);
+    assert.ok(winHtml.includes('is-player'));
+
+    await i18n.setLang('zh-CN');
   });
 });

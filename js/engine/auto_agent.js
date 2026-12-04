@@ -242,7 +242,13 @@ export function chooseAutoOption(st, world = {}, ev, strategy = 'balanced', rng 
   let bestScore = -Infinity;
   for (let i = 0; i < pool.length; i++) {
     const cand = pool[i];
-    const s = scoreOption(st, world, cand, strategy, safeRng);
+    const effective = cand.willFallback && cand.fallbackOption
+      ? {
+          ...cand.fallbackOption,
+          strategyTag: cand.fallbackOption.strategyTag ?? cand.strategyTag,
+        }
+      : cand;
+    const s = scoreOption(st, world, effective, strategy, safeRng);
     if (s > bestScore) {
       bestScore = s;
       best = cand;

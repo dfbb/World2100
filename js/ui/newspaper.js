@@ -61,6 +61,13 @@ function resolveSpeakerMood(officialMood, role) {
   return { mood: 'calm', reasonKey: defaultReasonKey };
 }
 
+function resolveFallbackBadgeText(reason) {
+  if (reason === 'pc') return t('newspaper.fallback_reason.pc');
+  if (reason === 'swissFund') return t('newspaper.fallback_reason.swissFund');
+  if (reason === 'cond') return t('newspaper.fallback_reason.cond');
+  return t('newspaper.fallback_badge');
+}
+
 function formatOptionCosts(opt) {
   const pills = [];
   const pcCost = Number(opt?.cost?.pc ?? 0);
@@ -112,6 +119,8 @@ export function buildNewspaperModel(ev, st, officialMood = null, opts = {}) {
           label: optCopy.label || opt.key,
           enabled: opt.enabled,
           willFallback: opt.willFallback,
+          fallbackReason: opt.fallbackReason || null,
+          fallbackBadgeText: opt.willFallback ? resolveFallbackBadgeText(opt.fallbackReason) : null,
           canAfford: opt.canAfford,
           costPills: formatOptionCosts(opt),
           raw: opt,
@@ -123,6 +132,8 @@ export function buildNewspaperModel(ev, st, officialMood = null, opts = {}) {
           label: t('newspaper.ack'),
           enabled: true,
           willFallback: false,
+          fallbackReason: null,
+          fallbackBadgeText: null,
           canAfford: true,
           costPills: [],
           raw: { key: '__ack__' },
@@ -236,14 +247,16 @@ export function renderNewspaperMarkup(m) {
         .map((p) => `<span class="newspaper-cost-pill">${biDiNum(p.text)}</span>`)
         .join('');
       const fb = opt.willFallback
-        ? `<span class="newspaper-fallback-pill">${escapeHtml(t('newspaper.fallback_badge'))}</span>`
+        ? `<span class="newspaper-fallback-pill newspaper-fallback-pill--gentle" data-fallback-reason="${escapeHtml(opt.fallbackReason || 'cond')}">${escapeHtml(opt.fallbackBadgeText || resolveFallbackBadgeText(opt.fallbackReason))}</span>`
         : '';
       const insuf = !opt.enabled
         ? `<span class="newspaper-cost-pill">${escapeHtml(t('newspaper.insufficient'))}</span>`
         : '';
+      const btnCls = opt.willFallback ? 'newspaper-choice-btn newspaper-choice-btn--fallback' : 'newspaper-choice-btn';
+      const fbAttr = opt.willFallback ? ` data-will-fallback="true" data-fallback-reason="${escapeHtml(opt.fallbackReason || 'cond')}"` : '';
       const disabledAttr = opt.enabled ? '' : ' disabled aria-disabled="true"';
       return (
-        `<button type="button" class="newspaper-choice-btn" data-option-key="${escapeHtml(opt.key)}"${disabledAttr}>`
+        `<button type="button" class="${btnCls}" data-option-key="${escapeHtml(opt.key)}"${fbAttr}${disabledAttr}>`
         + `<span class="newspaper-choice-label">${escapeHtml(opt.label)}</span>`
         + `<span class="newspaper-choice-meta">${pills}${fb}${insuf}</span>`
         + '</button>'
@@ -293,10 +306,19 @@ export function closeNewspaperModal() {
 
 function buildChoiceButtonElement(doc, opt, onSelect) {
   const btn = doc.createElement('button');
-  btn.className = 'newspaper-choice-btn';
+  btn.className = opt.willFallback ? 'newspaper-choice-btn newspaper-choice-btn--fallback' : 'newspaper-choice-btn';
   btn.setAttribute('type', 'button');
   btn.setAttribute('data-option-key', opt.key);
   if (btn.dataset) btn.dataset.optionKey = opt.key;
+  if (opt.willFallback) {
+    const reason = opt.fallbackReason || 'cond';
+    btn.setAttribute('data-will-fallback', 'true');
+    btn.setAttribute('data-fallback-reason', reason);
+    if (btn.dataset) {
+      btn.dataset.willFallback = 'true';
+      btn.dataset.fallbackReason = reason;
+    }
+  }
   if (!opt.enabled) {
     btn.disabled = true;
     btn.setAttribute('aria-disabled', 'true');
@@ -317,8 +339,9 @@ function buildChoiceButtonElement(doc, opt, onSelect) {
   }
   if (opt.willFallback) {
     const fb = doc.createElement('span');
-    fb.className = 'newspaper-fallback-pill';
-    fb.textContent = t('newspaper.fallback_badge');
+    fb.className = 'newspaper-fallback-pill newspaper-fallback-pill--gentle';
+    fb.setAttribute('data-fallback-reason', opt.fallbackReason || 'cond');
+    fb.textContent = opt.fallbackBadgeText || resolveFallbackBadgeText(opt.fallbackReason);
     metaEl.appendChild(fb);
   }
   if (!opt.enabled) {

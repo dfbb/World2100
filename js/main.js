@@ -524,6 +524,9 @@ export class GameController {
       const last = this.st.historyLog[this.st.historyLog.length - 1];
       if (last && last.kind === 'event' && last.eventId === ev.id) {
         last.outcomeKey = res.outcomeKey;
+        if (!last.category && ev.category) last.category = ev.category;
+        if (!last.subtype && ev.subtype) last.subtype = ev.subtype;
+        if (ev.type) last.eventType = ev.type;
       }
     }
     if (this.world?.nations?.[this.st.iso3]) {
@@ -1119,7 +1122,12 @@ export async function bootstrapWorld2100() {
         showPeerArchiveModal(iso3, { container: modalRoot });
       },
       onExitExperience: () => ctrl.exitExperience(),
-      onExportPoster: () => downloadPoster(ctrl.st, ctrl.world, ctrl.st?.reflectionQuotes || []),
+      onExportPoster: () => downloadPoster(
+        ctrl.st,
+        ctrl.world,
+        ctrl.st?.reflectionQuotes || [],
+        { peers: ctrl.peers, ending: ctrl.ending },
+      ),
     });
   };
 

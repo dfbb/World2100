@@ -347,6 +347,19 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
       const quoteDraw = wrapFx.draws.find((d) => d.text.includes('Timeless statecraft.'));
       assert.ok(quoteDraw);
       assert.equal(quoteDraw.text, '“Timeless statecraft.”');
+
+      // 4. Poster sync: overall grade badge, ▲/▼ rank delta, and 1-line satirical verdict in zh-CN, en, ar
+      st.initPowerRank = 18;
+      st.powerRank = 4;
+      for (const code of ['zh-CN', 'en', 'ar']) {
+        await setLang(code);
+        const syncFx = createFontAwareCanvasFactory();
+        await buildPosterCanvas(st, world, quotes, { canvasFactory: syncFx.canvasFactory });
+        assert.ok(syncFx.draws.some((d) => /▲14/.test(d.text)), `Missing ▲14 rank delta in ${code}`);
+        assert.ok(syncFx.draws.some((d) => /\b[SABCD]\b/.test(d.text)), `Missing grade badge in ${code}`);
+        assert.ok(syncFx.draws.some((d) => d.text.includes('✦')), `Missing 1-line verdict accent in ${code}`);
+        assert.ok(syncFx.draws.every((d) => d.width <= 940 || d.maxW <= 940), `Overflow in ${code}`);
+      }
     } finally {
       await setLang('zh-CN');
     }

@@ -191,6 +191,11 @@
   block-size: 66px;
 }
 
+.game-col--right .official-card .official-portrait-wrap {
+  inline-size: 62px;
+  block-size: 62px;
+}
+
 .newspaper-seal-accent {
   display: none;
   position: absolute;
@@ -297,6 +302,15 @@
   border-image-repeat: stretch;
   background: transparent;
   color: #2a1804;
+}
+
+@media (max-width: 760px) {
+  .m2-art-ready .end-card.dq-parchment {
+    border-block-width: 8px;
+    border-inline-width: 8px;
+    border-image-width: 8px;
+    padding: 12px;
+  }
 }
 
 .m2-art-ready .newspaper-seal-accent {

@@ -9,6 +9,7 @@ import { t, countryName, getLang, getDir, biDiIsolate } from '../i18n/index.js';
 import { evaluateEnding } from '../data/endings.js';
 import { EVENTS_BY_ID } from '../data/events/index.js';
 import { computeOfficialMoods } from '../engine/mood.js';
+import { buildCenturyReview } from '../engine/chronicle_review.js';
 import {
   getAtlasFrame,
   getAtlasManifest,
@@ -86,7 +87,7 @@ const FONT_MONO_STACK = [
   'monospace',
 ].join(',');
 
-const LTR_CORE = '(?:#\\d+|[A-Za-z0-9$][A-Za-z0-9.,:%$+\\-–—/#]*[A-Za-z0-9%$]|[+-]?\\d+(?:[.,]\\d+)?%?|[A-Za-z0-9])';
+const LTR_CORE = '(?:[▲▼]\\d+|#\\d+|[A-Za-z0-9$][A-Za-z0-9.,:%$+\\-–—/#]*[A-Za-z0-9%$]|[+-]?\\d+(?:[.,]\\d+)?%?|[A-Za-z0-9])';
 const LTR_SPAN_RE = new RegExp(`${LTR_CORE}(?:[ \\t]+(?:[–—\\-][ \\t]+)?${LTR_CORE})*`, 'g');
 
 function makeFont(sizePx, { weight = '400', style = '', family = FONT_SANS_STACK } = {}) {
@@ -484,6 +485,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     ? safeWorld.getWorldCtx(safeSt.iso3)
     : safeWorld;
   const ending = options.ending || evaluateEnding(safeSt, worldCtx);
+  const review = options.review || buildCenturyReview(safeSt, safeWorld, options.peers || [], ending);
 
   const lang = getLang();
   const dir = getDir(lang);
@@ -704,8 +706,66 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   fitFontToWidth(x, spanSummary, { maxSize: 22, minSize: 14, maxWidth: innerW, weight: '600', family: FONT_MONO_STACK });
   x.fillText(spanSummary, W / 2, curY, innerW);
 
+  // Compact Overall Grade + Rank Delta badge strip (auto-fitted, RTL-ordered)
+  const gradeToneMap = {
+    S: { bg: 'rgba(232, 176, 75, 0.28)', stroke: '#9a6700', text: '#5c3a00' },
+    A: { bg: 'rgba(22, 101, 52, 0.14)', stroke: '#166534', text: '#14532d' },
+    B: { bg: 'rgba(29, 78, 95, 0.12)', stroke: PALETTE.ink, text: PALETTE.ink },
+    C: { bg: 'rgba(180, 83, 9, 0.12)', stroke: '#92400e', text: '#78350f' },
+    D: { bg: 'rgba(179, 53, 44, 0.14)', stroke: PALETTE.red, text: '#7f1d1d' },
+  };
+  const gradeKey = String(review.overallGrade || 'B').toUpperCase();
+  const gTone = gradeToneMap[gradeKey] || gradeToneMap.B;
+  const rDelta = Number(review.rankDelta ?? 0);
+  const deltaArrow = rDelta > 0
+    ? `▲${rDelta}`
+    : (rDelta < 0 ? `▼${Math.abs(rDelta)}` : t('end.delta_flat'));
+  const dTone = rDelta > 0
+    ? { bg: 'rgba(22, 101, 52, 0.13)', stroke: '#166534', text: '#14532d' }
+    : (rDelta < 0
+      ? { bg: 'rgba(179, 53, 44, 0.13)', stroke: PALETTE.red, text: '#7f1d1d' }
+      : { bg: 'rgba(90, 96, 104, 0.10)', stroke: PALETTE.inkMuted, text: PALETTE.inkMuted });
+  const gradePillText = isolateRtlText(t('poster.grade_label', { grade: gradeKey }), isRtl);
+  const deltaPillText = isolateRtlText(t('poster.rank_delta_label', { delta: deltaArrow }), isRtl);
+  const metaPills = [
+    { text: gradePillText, tone: gTone },
+    { text: deltaPillText, tone: dTone },
+  ];
+  const pillGap = 16;
+  const pillH = 36;
+  const pillY = curY + 16;
+  let pillFontPx = 19;
+  const measureMetaRow = (px) => {
+    x.font = makeFont(px, { weight: '800', family: FONT_SANS_STACK });
+    const widths = metaPills.map((p) => Math.min(Math.floor((innerW - pillGap) / 2), Math.ceil(safeMeasureWidth(x, p.text, px * 0.6)) + 32));
+    return { widths, total: widths[0] + widths[1] + pillGap };
+  };
+  let metaMetrics = measureMetaRow(pillFontPx);
+  while (pillFontPx > 12 && metaMetrics.total > innerW) {
+    pillFontPx -= 1;
+    metaMetrics = measureMetaRow(pillFontPx);
+  }
+  let mpX = isRtl ? (W / 2 + metaMetrics.total / 2) : (W / 2 - metaMetrics.total / 2);
+  metaPills.forEach((pill, idx) => {
+    const pw = metaMetrics.widths[idx];
+    const boxX = isRtl ? mpX - pw : mpX;
+    x.fillStyle = pill.tone.bg;
+    roundRect(x, boxX, pillY, pw, pillH, pillH / 2);
+    x.fill();
+    x.strokeStyle = pill.tone.stroke;
+    x.lineWidth = 2;
+    roundRect(x, boxX, pillY, pw, pillH, pillH / 2);
+    x.stroke();
+    x.fillStyle = pill.tone.text;
+    x.textAlign = 'center';
+    const maxTextW = Math.max(40, pw - 16);
+    fitFontToWidth(x, pill.text, { maxSize: pillFontPx, minSize: 11, maxWidth: maxTextW, weight: '800', family: FONT_SANS_STACK });
+    x.fillText(pill.text, boxX + pw / 2, pillY + Math.round(pillH * 0.67), maxTextW);
+    mpX = isRtl ? boxX - pillGap : boxX + pw + pillGap;
+  });
+
   // Ornamental Divider
-  const dividerY = curY + 34;
+  const dividerY = pillY + pillH + 22;
   x.fillStyle = PALETTE.gold;
   for (let i = -2; i <= 2; i += 1) {
     x.save();
@@ -716,7 +776,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   }
 
   // 4 Keyword Capsules (1 or 2 auto-fitted centered rows, RTL-ordered when dir=rtl)
-  const kwY = dividerY + 34;
+  const kwY = dividerY + 22;
   const kwLayout = layoutKeywordRows(x, keywords, innerW);
   kwLayout.rows.forEach((rowItems, rowIdx) => {
     const rowY = kwY + rowIdx * (kwLayout.chipH + kwLayout.rowGap);
@@ -744,7 +804,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     : kwY;
 
   // Horizontal 100-year spectrum strip (RTL flows right-to-left)
-  const specLabelY = Math.max(690, kwBottomY + 48);
+  const specLabelY = Math.max(702, kwBottomY + 32);
   x.textAlign = 'center';
   x.fillStyle = PALETTE.inkMuted;
   const specLabelText = isolateRtlText(t('poster.spectrum_label', { year: endYear }), isRtl);
@@ -778,25 +838,62 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   // Satirical summary lines (auto-wrapped & auto-shrunk within available budget)
   x.textAlign = 'center';
   x.fillStyle = PALETTE.ink;
-  const summaryStartY = sy + sh + 66;
+  const summaryStartY = sy + sh + 54;
   const summaryFit = fitWrappedBlock(x, summaryText, {
-    maxSize: 26,
-    minSize: 17,
+    maxSize: 25,
+    minSize: 16,
     step: 2,
     maxWidth: innerW,
     maxLines: 4,
     weight: '400',
     family: FONT_SERIF_STACK,
   });
-  const summaryLineH = Math.round(summaryFit.size * 1.48);
+  const summaryLineH = Math.round(summaryFit.size * 1.42);
   summaryFit.lines.forEach((line, idx) => {
     x.fillText(line, W / 2, summaryStartY + idx * summaryLineH, innerW);
   });
   const summaryBottomY = summaryStartY + Math.max(0, summaryFit.lines.length - 1) * summaryLineH;
 
+  // Compact 1-line satirical verdict from century review engine (auto-fit / wrap up to 2 lines)
+  let verdictBottomY = summaryBottomY;
+  const rawOneLiner = review.posterOneLinerKey
+    ? t(review.posterOneLinerKey, review.posterOneLinerParams || {})
+    : '';
+  if (rawOneLiner && rawOneLiner !== review.posterOneLinerKey) {
+    const verdictText = isolateRtlText(`✦ ${rawOneLiner} ✦`, isRtl);
+    const vBoxW = Math.min(innerW, W - PAD * 2);
+    const vFit = fitWrappedBlock(x, verdictText, {
+      maxSize: 20,
+      minSize: 13,
+      step: 1,
+      maxWidth: vBoxW - 36,
+      maxLines: 2,
+      weight: '700',
+      style: 'italic',
+      family: FONT_SERIF_STACK,
+    });
+    const vLineH = Math.round(vFit.size * 1.32);
+    const vBoxH = vFit.lines.length * vLineH + 18;
+    const vBoxY = summaryBottomY + 20;
+    x.fillStyle = 'rgba(232, 176, 75, 0.14)';
+    roundRect(x, PAD, vBoxY, vBoxW, vBoxH, 10);
+    x.fill();
+    x.strokeStyle = PALETTE.gold;
+    x.lineWidth = 1.6;
+    roundRect(x, PAD, vBoxY, vBoxW, vBoxH, 10);
+    x.stroke();
+    x.fillStyle = PALETTE.red;
+    x.textAlign = 'center';
+    x.font = makeFont(vFit.size, { weight: '700', style: 'italic', family: FONT_SERIF_STACK });
+    vFit.lines.forEach((line, idx) => {
+      x.fillText(line, W / 2, vBoxY + 12 + vFit.size * 0.85 + idx * vLineH, vBoxW - 32);
+    });
+    verdictBottomY = vBoxY + vBoxH;
+  }
+
   // Era Stamps line
   const stamps = Array.isArray(safeSt.eraStamps) ? safeSt.eraStamps : [];
-  let sectionY = Math.max(1024, summaryBottomY + 54);
+  let sectionY = Math.max(1056, verdictBottomY + 34);
   if (stamps.length > 0 && sectionY < H - 220) {
     x.fillStyle = PALETTE.inkMuted;
     const eraLabel = isolateRtlText(t('poster.era_marks_label'), isRtl);
@@ -818,8 +915,8 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     }
     fitFontToWidth(x, line, { maxSize: 20, minSize: 13, maxWidth: innerW, weight: '600', family: FONT_SANS_STACK });
     x.fillStyle = PALETTE.gold;
-    x.fillText(line, W / 2, sectionY + 34, innerW);
-    sectionY += 86;
+    x.fillText(line, W / 2, sectionY + 30, innerW);
+    sectionY += 72;
   }
 
   // Player reflection quotes

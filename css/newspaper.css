@@ -288,6 +288,16 @@
   transform: translateY(-1px);
 }
 
+.newspaper-choice-btn--fallback {
+  border-style: dashed;
+  border-color: #3f6e5c;
+  background: #f5f3ea;
+}
+
+.newspaper-choice-btn--fallback:hover:not(:disabled) {
+  background: #f9f7ef;
+}
+
 .newspaper-choice-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -323,6 +333,13 @@
   color: #215743;
   background: #e3f2ec;
   font-weight: 600;
+}
+
+.newspaper-fallback-pill--gentle[data-fallback-reason="pc"],
+.newspaper-fallback-pill--gentle[data-fallback-reason="swissFund"] {
+  border-color: #7c6232;
+  color: #5a441d;
+  background: #f4ebd4;
 }
 
 /* Three-voice media strip */

@@ -7,7 +7,13 @@ import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { POLICY_SLOTS, FACTION_PAIRS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
 import { TECH_TRACKS, TECH_TRACK_IDS, isTechTrackUnlocked } from '../data/techs.js';
 import { evaluateEnding } from '../data/endings.js';
+import { EVENTS_BY_ID } from '../data/events/index.js';
 import { METRIC_KEYS, ANNUAL_REVENUE_BASE, getPendingInertiaHints } from '../engine/sim.js';
+import {
+  buildCenturyReview,
+  buildDetailedRankings,
+  SORT_DIMENSIONS,
+} from '../engine/chronicle_review.js';
 import {
   SUPPORTED_LANGS,
   t,
@@ -51,7 +57,52 @@ const REGISTRARS = Object.freeze([
   'Sofia Morales',
 ]);
 
+const KNOWN_EVENT_CATEGORIES = new Set([
+  'economy',
+  'politics',
+  'war',
+  'disaster',
+  'tech',
+  'diplomacy',
+  'weird',
+]);
+
+const DRAWER_TABS = Object.freeze(['tech', 'regime', 'project']);
+
 let activeSimpleModal = null;
+let activeDrawerTab = 'tech';
+let endRankRunKey = null;
+let endRankState = createDefaultEndRankState();
+
+function createDefaultEndRankState() {
+  return {
+    sortBy: 'power',
+    continent: 'all',
+    status: 'all',
+    query: '',
+    viewMode: 'top20',
+  };
+}
+
+function getEndRunKey(st) {
+  if (!st) return null;
+  return `${st.iso3 || 'UN'}:${st.year ?? 2100}:${st.dead ? 1 : 0}:${st.choiceCount ?? 0}`;
+}
+
+function resolveEndRankState(st, override = null) {
+  const key = getEndRunKey(st);
+  if (key && key !== endRankRunKey) {
+    endRankRunKey = key;
+    endRankState = createDefaultEndRankState();
+  }
+  if (override && typeof override === 'object') {
+    return {
+      ...createDefaultEndRankState(),
+      ...override,
+    };
+  }
+  return endRankState;
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -381,57 +432,66 @@ function resolveActionIconKey(slotId, optionVal) {
   return optionVal || 'parliament';
 }
 
-function renderPolicySlotsBlock(st, world) {
-  const year = Number(st.year ?? 2000);
+function computePolicyPcCost(slot, st) {
   const isSmall = Number(st.initPop ?? st.pop ?? 0) < SMALL_NATION_POP_THRESHOLD;
   const powerRank = Number(st.powerRank ?? st.initPowerRank ?? 999);
+  let pcCost = slot.pcCost;
+  if (slot.smallNationPcDiscount > 0 && isSmall && powerRank > 10) {
+    pcCost = Math.max(0, pcCost - slot.smallNationPcDiscount);
+  }
+  return pcCost;
+}
 
-  const slotsHtml = Object.values(POLICY_SLOTS).map((slot) => {
-    const current = st.policies?.[slot.id];
-    const actionIcon = renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, current), 18);
-    let pcCost = slot.pcCost;
-    if (slot.smallNationPcDiscount > 0 && isSmall && powerRank > 10) {
-      pcCost = Math.max(0, pcCost - slot.smallNationPcDiscount);
+function isPolicyOptionLocked(slot, opt, st, year) {
+  if (year < (opt.minYear ?? 2000)) return true;
+  if (opt.requiredTech) {
+    for (const [track, lvl] of Object.entries(opt.requiredTech)) {
+      if (Number(st.techLevels?.[track] ?? 0) < lvl) return true;
     }
-    const cdYears = slot.cooldownYears > 0 ? Math.max(0, Number(st.diploCooldownUntil ?? 0) - year) : 0;
-    const painYears = slot.id === 'regimeTrack' ? Math.max(0, Number(st.regimePainYearsRemaining ?? 0)) : 0;
+  }
+  if (slot.id === 'secretProject' && opt.id !== 'none') {
+    if ((opt.id === 'nuke' && st.hasNukes) || st.wonders?.has?.(opt.id)) return true;
+  }
+  return false;
+}
 
-    const tags = [
-      `<span class="pill-badge">${biDiNum(t('policy.cost_pc', { cost: pcCost }))}</span>`,
-      cdYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.cooldown_years', { years: cdYears }))}</span>` : '',
-      painYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.pain_years', { years: painYears }))}</span>` : '',
-    ].filter(Boolean).join('');
+function renderSinglePolicySlot(st, slot) {
+  const year = Number(st.year ?? 2000);
+  const current = st.policies?.[slot.id];
+  const actionIcon = renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, current), 18);
+  const pcCost = computePolicyPcCost(slot, st);
+  const cdYears = slot.cooldownYears > 0 ? Math.max(0, Number(st.diploCooldownUntil ?? 0) - year) : 0;
+  const painYears = slot.id === 'regimeTrack' ? Math.max(0, Number(st.regimePainYearsRemaining ?? 0)) : 0;
 
-    const optionsHtml = Object.values(slot.options).map((opt) => {
-      const selected = current === opt.id ? ' selected' : '';
-      let locked = year < (opt.minYear ?? 2000);
-      if (!locked && opt.requiredTech) {
-        for (const [track, lvl] of Object.entries(opt.requiredTech)) {
-          if (Number(st.techLevels?.[track] ?? 0) < lvl) locked = true;
-        }
-      }
-      if (!locked && slot.id === 'secretProject' && opt.id !== 'none') {
-        if ((opt.id === 'nuke' && st.hasNukes) || st.wonders?.has?.(opt.id)) locked = true;
-      }
-      const disabledAttr = locked && current !== opt.id ? ' disabled' : '';
-      return `<option value="${escapeHtml(opt.id)}"${selected}${disabledAttr}>${escapeHtml(t(opt.labelKey))}</option>`;
-    }).join('');
+  const tags = [
+    `<span class="pill-badge">${biDiNum(t('policy.cost_pc', { cost: pcCost }))}</span>`,
+    cdYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.cooldown_years', { years: cdYears }))}</span>` : '',
+    painYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.pain_years', { years: painYears }))}</span>` : '',
+  ].filter(Boolean).join('');
 
-    const slotDisabled = cdYears > 0 ? ' disabled' : '';
-    const extraSecretBar = slot.id === 'secretProject' && current && current !== 'none'
-      ? `<div class="secret-progress-wrap"><div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${Math.round(st.secretProgress || 0)}%;"></div></div><small>${escapeHtml(t('game.project_progress', { pct: Math.round(st.secretProgress || 0) }))} · ${escapeHtml(t('game.project_reset_warn'))}</small></div>`
-      : '';
-
-    return (
-      `<div class="policy-slot-row" data-slot="${escapeHtml(slot.id)}">`
-      + `<div class="policy-slot-head"><strong>${actionIcon} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row">${tags}</div></div>`
-      + `<select class="dq-select policy-select" data-policy-slot="${escapeHtml(slot.id)}"${slotDisabled}>${optionsHtml}</select>`
-      + extraSecretBar
-      + '</div>'
-    );
+  const optionsHtml = Object.values(slot.options).map((opt) => {
+    const selected = current === opt.id ? ' selected' : '';
+    const locked = isPolicyOptionLocked(slot, opt, st, year);
+    const disabledAttr = locked && current !== opt.id ? ' disabled' : '';
+    return `<option value="${escapeHtml(opt.id)}"${selected}${disabledAttr}>${escapeHtml(t(opt.labelKey))}</option>`;
   }).join('');
 
-  const techHtml = TECH_TRACK_IDS.map((trackId) => {
+  const slotDisabled = cdYears > 0 ? ' disabled' : '';
+  const extraSecretBar = slot.id === 'secretProject' && current && current !== 'none'
+    ? `<div class="secret-progress-wrap"><div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${Math.round(st.secretProgress || 0)}%;"></div></div><small>${escapeHtml(t('game.project_progress', { pct: Math.round(st.secretProgress || 0) }))} · ${escapeHtml(t('game.project_reset_warn'))}</small></div>`
+    : '';
+
+  return (
+    `<div class="policy-slot-row" data-slot="${escapeHtml(slot.id)}">`
+    + `<div class="policy-slot-head"><strong>${actionIcon} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row">${tags}</div></div>`
+    + `<select class="dq-select policy-select" data-policy-slot="${escapeHtml(slot.id)}"${slotDisabled}>${optionsHtml}</select>`
+    + extraSecretBar
+    + '</div>'
+  );
+}
+
+function renderTechTracksHtml(st, year) {
+  return TECH_TRACK_IDS.map((trackId) => {
     const track = TECH_TRACKS[trackId];
     const lvl = Number(st.techLevels?.[trackId] ?? 0);
     const unlocked = isTechTrackUnlocked(trackId, year);
@@ -448,20 +508,87 @@ function renderPolicySlotsBlock(st, world) {
       btnHtml = `<button type="button" class="dq-btn dq-btn--ghost tech-upgrade-btn" data-upgrade-tech="${escapeHtml(trackId)}"${canBuy ? '' : ' disabled'}>${escapeHtml(label)}</button>`;
     }
     return (
-      `<div class="tech-track-row">`
+      '<div class="tech-track-row">'
       + `<span>${renderSpriteHtml('icons_tech_status', trackId, 16)} ${escapeHtml(t(track.labelKey))} <strong>${biDiNum(t('game.tech_level', { lvl }))}</strong></span>`
       + btnHtml
       + '</div>'
     );
   }).join('');
+}
 
-  const clock = Math.round(Number(world?.doomsdayClock ?? 15));
+function renderQuickPolicyRow(st, slot, labelKey) {
+  const year = Number(st.year ?? 2000);
+  const current = st.policies?.[slot.id];
+  const pcCost = computePolicyPcCost(slot, st);
+  const cdYears = slot.cooldownYears > 0 ? Math.max(0, Number(st.diploCooldownUntil ?? 0) - year) : 0;
+
+  const chipsHtml = Object.values(slot.options).map((opt) => {
+    const isActive = current === opt.id;
+    const locked = isPolicyOptionLocked(slot, opt, st, year);
+    const disabled = !isActive && (locked || cdYears > 0);
+    const cls = isActive
+      ? 'quick-chip dq-btn dq-btn--primary is-active'
+      : 'quick-chip dq-btn dq-btn--ghost';
+    return (
+      `<button type="button" class="${cls}" data-quick-policy-slot="${escapeHtml(slot.id)}" data-quick-policy-value="${escapeHtml(opt.id)}" aria-pressed="${isActive ? 'true' : 'false'}"${disabled ? ' disabled' : ''}>`
+      + `${renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, opt.id), 14)}`
+      + `<span>${escapeHtml(t(opt.labelKey))}</span>`
+      + '</button>'
+    );
+  }).join('');
+
+  const metaTag = cdYears > 0
+    ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.cooldown_years', { years: cdYears }))}</span>`
+    : `<span class="pill-badge">${biDiNum(t('policy.cost_pc', { cost: pcCost }))}</span>`;
 
   return (
-    '<section class="panel-card resident-block">'
-    + `<div class="panel-title"><span>${renderSpriteHtml('icons_actions', 'secret_gear', 18)} ${escapeHtml(t('game.resources_group'))}</span><button type="button" class="dq-btn dq-btn--gold" data-action="open-world-map">${renderSpriteHtml('icons_metrics', clock >= 50 ? 'doomsday' : 'prestige', 16)} ${escapeHtml(t('game.world_map_btn'))} (${biDiNum(clock)})</button></div>`
-    + `<div class="policy-slots-list">${slotsHtml}</div>`
-    + `<details class="tech-tracks-collapse"><summary>${escapeHtml(t('game.tech_tracks'))}</summary><div class="tech-tracks-list">${techHtml}</div></details>`
+    `<div class="quick-strip-row" data-quick-slot="${escapeHtml(slot.id)}">`
+    + `<div class="quick-strip-head"><span class="quick-strip-label">${escapeHtml(t(labelKey))}</span>${metaTag}</div>`
+    + `<div class="quick-chip-group">${chipsHtml}</div>`
+    + '</div>'
+  );
+}
+
+function renderQuickPolicyStrip(st, world, drawerTab = 'tech') {
+  const year = Number(st.year ?? 2000);
+  const clock = Math.round(Number(world?.doomsdayClock ?? 15));
+  const safeTab = DRAWER_TABS.includes(drawerTab) ? drawerTab : 'tech';
+  const regimeKey = st.policies?.regimeTrack || 'parliament';
+  const projKey = st.policies?.secretProject || 'none';
+  const projPct = Math.round(st.secretProgress || 0);
+  const summaryTag = projKey !== 'none'
+    ? `<span class="pill-badge">${escapeHtml(t(`policy.secretProject.${projKey}`))} ${biDiNum(`${projPct}%`)}</span>`
+    : `<span class="pill-badge">${escapeHtml(t(`policy.regimeTrack.${regimeKey}`))}</span>`;
+
+  const tabLabels = {
+    tech: t('game.drawer_tab_tech'),
+    regime: t('game.drawer_tab_regime'),
+    project: t('game.drawer_tab_project'),
+  };
+  const tabsHtml = DRAWER_TABS.map((tid) => {
+    const active = tid === safeTab;
+    return `<button type="button" class="dq-btn drawer-tab-btn${active ? ' dq-btn--primary is-active' : ' dq-btn--ghost'}" data-drawer-tab="${tid}" role="tab" aria-selected="${active ? 'true' : 'false'}">${escapeHtml(tabLabels[tid])}</button>`;
+  }).join('');
+
+  return (
+    '<section class="panel-card quick-policy-panel">'
+    + '<div class="panel-title">'
+    + `<span>${renderSpriteHtml('icons_actions', 'secret_gear', 18)} ${escapeHtml(t('game.quick_focus_label'))}</span>`
+    + `<button type="button" class="dq-btn dq-btn--gold quick-map-btn" data-action="open-world-map">${renderSpriteHtml('icons_metrics', clock >= 50 ? 'doomsday' : 'prestige', 16)} ${escapeHtml(t('game.world_map_btn'))} (${biDiNum(clock)})</button>`
+    + '</div>'
+    + '<div class="quick-strip-grid">'
+    + renderQuickPolicyRow(st, POLICY_SLOTS.budgetFocus, 'game.quick_budget_label')
+    + renderQuickPolicyRow(st, POLICY_SLOTS.diploStance, 'game.quick_diplo_label')
+    + '</div>'
+    + '<details class="policy-drawer-collapse">'
+    + `<summary class="policy-drawer-summary"><span>${escapeHtml(t('game.policy_drawer_toggle'))}</span>${summaryTag}</summary>`
+    + '<div class="policy-drawer-body">'
+    + `<div class="drawer-tab-bar" role="tablist">${tabsHtml}</div>`
+    + `<div class="drawer-panel" data-drawer-panel="tech" role="tabpanel"${safeTab === 'tech' ? '' : ' hidden'}><div class="tech-tracks-list">${renderTechTracksHtml(st, year)}</div></div>`
+    + `<div class="drawer-panel" data-drawer-panel="regime" role="tabpanel"${safeTab === 'regime' ? '' : ' hidden'}>${renderSinglePolicySlot(st, POLICY_SLOTS.regimeTrack)}</div>`
+    + `<div class="drawer-panel" data-drawer-panel="project" role="tabpanel"${safeTab === 'project' ? '' : ' hidden'}>${renderSinglePolicySlot(st, POLICY_SLOTS.secretProject)}</div>`
+    + '</div>'
+    + '</details>'
     + '</section>'
   );
 }
@@ -630,6 +757,52 @@ function renderCenturyGridHtml(st) {
   );
 }
 
+function renderCategorySubtypePill(rawCategory, rawSubtype) {
+  const cat = rawCategory ? String(rawCategory).trim().toLowerCase() : '';
+  const sub = rawSubtype ? String(rawSubtype).trim() : '';
+  if (!cat && !sub) return '';
+  let catLabel = '';
+  if (KNOWN_EVENT_CATEGORIES.has(cat)) {
+    catLabel = t(`game.cat.${cat}`);
+  } else if (cat === 'culture') {
+    catLabel = t('dossier.hook_kind.culture');
+  } else if (cat) {
+    catLabel = cat;
+  }
+  const subPart = sub
+    ? `<span class="chronicle-subtype">${biDiNum(sub.replace(/_/g, ' '))}</span>`
+    : '';
+  const sep = catLabel && subPart ? '<span class="chronicle-cat-sep">·</span>' : '';
+  return (
+    `<span class="chronicle-cat-pill${cat ? ` chronicle-cat-pill--${escapeHtml(cat)}` : ''}"`
+    + (cat ? ` data-category="${escapeHtml(cat)}"` : '')
+    + (sub ? ` data-subtype="${escapeHtml(sub)}"` : '')
+    + `>${escapeHtml(catLabel)}${sep}${subPart}</span>`
+  );
+}
+
+function renderDeltaChipsHtml(deltas) {
+  if (!deltas || typeof deltas !== 'object') return '';
+  const chips = [];
+  for (const [key, rawVal] of Object.entries(deltas)) {
+    const val = Number(rawVal);
+    if (!Number.isFinite(val) || val === 0) continue;
+    const rounded = Math.round(val * 10) / 10;
+    if (rounded === 0) continue;
+    const pos = rounded > 0;
+    const metricKey = `metric.${key}`;
+    const labelRaw = t(metricKey);
+    const label = labelRaw === metricKey ? key : labelRaw.replace(/\s*\([^)]*\)\s*$/, '');
+    const signStr = `${pos ? '+' : ''}${rounded}`;
+    chips.push(
+      `<span class="delta-chip ${pos ? 'delta-chip--pos' : 'delta-chip--neg'}" data-delta-key="${escapeHtml(key)}">`
+      + `${escapeHtml(label)} ${biDiNum(signStr)}`
+      + '</span>',
+    );
+  }
+  return chips.length > 0 ? `<div class="chronicle-deltas">${chips.join('')}</div>` : '';
+}
+
 function formatChronicleItem(item, country, lang) {
   const yearBadge = `<span class="chronicle-year">${biDiNum(t('game.year_entry', { year: item.year }))}</span>`;
   if (item.kind === 'inertia') {
@@ -641,21 +814,49 @@ function formatChronicleItem(item, country, lang) {
       origin: originTitle,
     });
     return (
-      `<div class="chronicle-item chronicle-item--inertia" data-kind="inertia">`
-      + `${yearBadge}<div class="chronicle-body"><span class="boomerang-tag">${escapeHtml(boomerangText)}</span></div>`
+      '<div class="chronicle-item chronicle-item--inertia" data-kind="inertia">'
+      + `${yearBadge}<div class="chronicle-body"><span class="boomerang-tag">${escapeHtml(boomerangText)}</span>${renderDeltaChipsHtml(item.deltas)}</div>`
       + '</div>'
     );
   }
+  if (item.kind === 'world_headline') {
+    const evMeta = item.eventId ? EVENTS_BY_ID[item.eventId] : null;
+    const copy = tEvent(item.eventId, { country, year: item.year });
+    const catPill = renderCategorySubtypePill(item.category || evMeta?.category, item.subtype || evMeta?.subtype);
+    const tag = `<span class="chronicle-tag chronicle-tag--headline">${escapeHtml(t('game.world_headline_tag'))}</span>`;
+    return (
+      '<div class="chronicle-item chronicle-item--headline" data-kind="world_headline">'
+      + `${yearBadge}<div class="chronicle-body">`
+      + `<div class="chronicle-title">${tag}${catPill}<strong>${escapeHtml(copy.title)}</strong></div>`
+      + (copy.text ? `<p class="chronicle-text chronicle-text--headline">${escapeHtml(copy.text)}</p>` : '')
+      + '</div></div>'
+    );
+  }
   if (item.kind === 'event' || item.kind === 'ambient') {
+    const evMeta = item.eventId ? EVENTS_BY_ID[item.eventId] : null;
+    const cat = item.category || evMeta?.category || null;
+    const sub = item.subtype || evMeta?.subtype || null;
+    const evType = item.eventType || evMeta?.type || null;
     const copy = tEvent(item.eventId, { country, year: item.year });
     const optCopy = item.optionKey ? copy.options?.[item.optionKey] : null;
     const outcomeField = item.outcomeKey || (item.usedFallback ? 'fallbackOutcome' : 'outcome');
     const detail = optCopy?.[outcomeField] || optCopy?.outcome || copy.text || '';
-    const tag = item.kind === 'ambient' ? `<span class="pill-badge">${escapeHtml(t('game.ambient_tag'))}</span>` : '';
+    const isCrisis = item.kind === 'event' && (evType === 'ultimatum' || cat === 'war' || cat === 'disaster');
+    const itemCls = item.kind === 'ambient'
+      ? 'chronicle-item chronicle-item--ambient'
+      : (isCrisis ? 'chronicle-item chronicle-item--choice chronicle-item--warn' : 'chronicle-item chronicle-item--choice');
+    const tag = item.kind === 'ambient'
+      ? `<span class="chronicle-tag chronicle-tag--ambient">${escapeHtml(t('game.ambient_tag'))}</span>`
+      : `<span class="chronicle-tag ${isCrisis ? 'chronicle-tag--crisis' : 'chronicle-tag--choice'}">${escapeHtml(t(isCrisis ? 'game.crisis_tag' : 'game.choice_tag'))}</span>`;
+    const catPill = renderCategorySubtypePill(cat, sub);
+    const deltaHtml = renderDeltaChipsHtml(item.deltas);
     return (
-      `<div class="chronicle-item" data-kind="${escapeHtml(item.kind)}">`
-      + `${yearBadge}<div class="chronicle-body"><div class="chronicle-title">${tag} <strong>${escapeHtml(copy.title)}</strong></div><p>${escapeHtml(detail)}</p></div>`
-      + '</div>'
+      `<div class="${itemCls}" data-kind="${escapeHtml(item.kind)}">`
+      + `${yearBadge}<div class="chronicle-body">`
+      + `<div class="chronicle-title">${tag}${catPill}<strong>${escapeHtml(copy.title)}</strong></div>`
+      + (detail ? `<p class="chronicle-text">${escapeHtml(detail)}</p>` : '')
+      + deltaHtml
+      + '</div></div>'
     );
   }
   if (item.kind === 'bankruptcy') {
@@ -763,30 +964,26 @@ function renderGameScreen(vm) {
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-motion">${escapeHtml(t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off'))}</button>`
     + '</div>'
     + '</header>'
-    + '<main class="app-shell game-layout">'
-    + '<aside class="sidebar-stack">'
+    + '<main class="app-shell app-shell--game game-layout">'
+    + `<aside class="game-col game-col--left sidebar-stack" aria-label="${escapeHtml(t('game.col_left_title'))}">`
+    + `<div class="game-col-kicker">${escapeHtml(t('game.col_left_title'))}</div>`
     + '<section class="panel-card resident-block">'
-    + `<div class="panel-title"><span>💼 ${escapeHtml(t('metric.treasury'))} / PC / S$</span><span class="pill-badge">${biDiNum(t('game.secret_ledger_count', { count: (st.secretLedger || []).length }))}</span></div>`
+    + `<div class="panel-title"><span>💼 ${escapeHtml(t('game.resources_group'))}</span><span class="pill-badge">${biDiNum(t('game.secret_ledger_count', { count: (st.secretLedger || []).length }))}</span></div>`
     + '<div class="resource-trio">'
-    + `<div class="resource-cell"><i>${escapeHtml(t('metric.treasury'))}</i><b>${renderSpriteHtml('icons_metrics', 'treasury', 18)} ${biDiNum(Math.round(st.treasury ?? 0))}</b></div>`
-    + `<div class="resource-cell"><i>${escapeHtml(t('metric.pc'))}</i><b>${renderSpriteHtml('icons_metrics', 'pc', 18)} ${biDiNum(Math.round(st.pc ?? 0))}</b></div>`
-    + `<div class="resource-cell"><i>${escapeHtml(t('metric.swissFund'))}</i><b>${renderSpriteHtml('icons_metrics', 'swissFund', 18)} ${biDiNum(Math.round(st.swissFund ?? 0))}</b></div>`
+    + `<div class="resource-cell"><i>${escapeHtml(t('metric.treasury'))}</i><b>${renderSpriteHtml('icons_metrics', 'treasury', 16)} ${biDiNum(Math.round(st.treasury ?? 0))}</b></div>`
+    + `<div class="resource-cell"><i>${escapeHtml(t('metric.pc'))}</i><b>${renderSpriteHtml('icons_metrics', 'pc', 16)} ${biDiNum(Math.round(st.pc ?? 0))}</b></div>`
+    + `<div class="resource-cell"><i>${escapeHtml(t('metric.swissFund'))}</i><b>${renderSpriteHtml('icons_metrics', 'swissFund', 16)} ${biDiNum(Math.round(st.swissFund ?? 0))}</b></div>`
     + '</div>'
     + `<div class="pill-row"><span class="pill-badge">${renderSpriteHtml('icons_metrics', 'debt', 14)} ${escapeHtml(t('metric.debtRatio'))} ${biDiNum(`${debtRatioPct}%`)}</span>${Number(st.bankruptCount ?? 0) > 0 ? `<span class="pill-badge pill-badge--danger">${biDiNum(t('game.bankrupt_badge', { count: st.bankruptCount }))}</span>` : ''}</div>`
     + `<div class="swiss-action-row"><button type="button" class="dq-btn dq-btn--ghost" data-action="spend-swiss"${Number(st.swissFund ?? 0) >= 8 ? '' : ' disabled'}>🕶️ ${escapeHtml(t('game.swiss_action'))}</button><small class="muted-text">${escapeHtml(t('game.swiss_action_desc'))}</small></div>`
     + '</section>'
-    + renderPolicySlotsBlock(st, world)
     + renderMetricsBlock(st)
     + renderFactionsBlock(st)
-    + '<section class="panel-card">'
-    + `<div class="panel-title"><span>🎭 ${escapeHtml(t('game.mood_group'))}</span></div>`
-    + renderCabinetMoodStrip(st, worldCtx)
-    + '</section>'
-    + renderPeersMiniBar(vm.peers, world)
     + '</aside>'
-    + '<section class="chronicle-stack">'
+    + `<section class="game-col game-col--center chronicle-stack" aria-label="${escapeHtml(t('game.col_center_title'))}">`
+    + `<div class="game-col-kicker">${escapeHtml(t('game.col_center_title'))}</div>`
     + '<div class="panel-card scene-panel">'
-    + renderSceneBannerSVG(st, worldCtx)
+    + `<div class="scene-banner-stage">${renderSceneBannerSVG(st, worldCtx)}</div>`
     + '<div class="pill-row macro-pills">'
     + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'economy', 14)} ${escapeHtml(t('metric.gdp'))}: ${biDiNum(`$${formatCompactNumber(st.gdp)}`)}</span>`
     + `<span class="pill-badge">${escapeHtml(t('metric.gdpPpp'))}: ${biDiNum(`$${formatCompactNumber(st.gdpPpp)}`)}</span>`
@@ -794,25 +991,338 @@ function renderGameScreen(vm) {
     + `<span class="pill-badge">${escapeHtml(t('metric.le'))}: ${biDiNum(Math.round(st.le ?? 70))}</span>`
     + '</div>'
     + '</div>'
-    + renderCenturyGridHtml(st)
+    + renderQuickPolicyStrip(st, world, vm.drawerTab || activeDrawerTab)
     + '<section class="panel-card chronicle-panel">'
     + `<div class="panel-title"><span>📜 ${escapeHtml(t('game.chronicle_group'))}</span><span class="pill-badge">${biDiNum(t('game.chronicle_count', { count: (st.historyLog || []).length }))}</span></div>`
     + `<div class="chronicle-list dq-scroll">${chronicleHtml}</div>`
+    + '<div class="game-media-section">'
+    + `<div class="game-media-title">${escapeHtml(t('game.media_strip_title'))}</div>`
     + '<div class="game-media-bar">'
     + `<div class="newspaper-media-card"><div class="newspaper-media-outlet">${escapeHtml(t('media.state'))}</div><div>${escapeHtml(media.state)}</div></div>`
     + `<div class="newspaper-media-card"><div class="newspaper-media-outlet">${escapeHtml(t('media.market'))}</div><div>${escapeHtml(media.market)}</div></div>`
     + `<div class="newspaper-media-card"><div class="newspaper-media-outlet">${escapeHtml(t('media.tabloid'))}</div><div>${escapeHtml(media.tabloid)}</div></div>`
     + '</div>'
+    + '</div>'
     + '</section>'
     + '</section>'
+    + `<aside class="game-col game-col--right" aria-label="${escapeHtml(t('game.col_right_title'))}">`
+    + `<div class="game-col-kicker">${escapeHtml(t('game.col_right_title'))}</div>`
+    + '<section class="panel-card mood-wall-panel">'
+    + `<div class="panel-title"><span>🎭 ${escapeHtml(t('game.mood_wall_title'))}</span></div>`
+    + renderCabinetMoodStrip(st, worldCtx, { openPublicGrid: false })
+    + '</section>'
+    + renderPeersMiniBar(vm.peers, world)
+    + renderCenturyGridHtml(st)
+    + '</aside>'
     + '</main>'
     + '</div>'
+  );
+}
+
+function formatSignedNum(val) {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n) || n === 0) return '0';
+  return n > 0 ? `+${n}` : `${n}`;
+}
+
+function formatRankDeltaBadge(delta) {
+  const n = Number(delta ?? 0);
+  if (!Number.isFinite(n) || n === 0) {
+    return `<span class="rank-delta rank-delta--flat">${escapeHtml(t('end.delta_flat'))}</span>`;
+  }
+  if (n > 0) {
+    return `<span class="rank-delta rank-delta--up">${biDiNum(`▲${n}`)}</span>`;
+  }
+  return `<span class="rank-delta rank-delta--down">${biDiNum(`▼${Math.abs(n)}`)}</span>`;
+}
+
+function getStatusLabelKey(status) {
+  if (!status || status === 'active') return 'game.status_active';
+  if (status === 'annexed' || status === 'fallen') return 'game.status_fallen';
+  if (status === 'nuked') return 'game.status_nuked';
+  if (status === 'submerged') return 'game.status_submerged';
+  return 'game.status_dissolved';
+}
+
+function formatRegimeLabel(regime) {
+  const key = `policy.regimeTrack.${regime || 'parliament'}`;
+  const label = t(key);
+  return label === key ? String(regime || 'parliament') : label;
+}
+
+function renderEndSummaryStrip(fullRankings, world, lang) {
+  const holders = [];
+  const agiIso = world?.singularityHolders?.agi;
+  const supIso = world?.singularityHolders?.superhuman;
+  if (agiIso) {
+    const c = COUNTRIES_BY_ISO3[agiIso];
+    holders.push(`${countryName(c?.iso2 || agiIso, lang)} (${t('end.badge_singularity_agi')})`);
+  }
+  if (supIso) {
+    const c = COUNTRIES_BY_ISO3[supIso];
+    holders.push(`${countryName(c?.iso2 || supIso, lang)} (${t('end.badge_singularity_superhuman')})`);
+  }
+  const holderStr = holders.length > 0 ? holders.join(' · ') : t('end.summary_singularity_none');
+  const nucLevel = Math.round(Number(world?.nuclearWinter ?? 0));
+
+  return (
+    '<div class="end-summary-strip" role="region">'
+    + `<span class="pill-badge end-sum-pill">${biDiNum(t('end.summary_survived', { active: fullRankings.totalActive }))}</span>`
+    + `<span class="pill-badge end-sum-pill${fullRankings.totalFallen > 0 ? ' pill-badge--warn' : ''}">${biDiNum(t('end.summary_fallen', { fallen: fullRankings.totalFallen }))}</span>`
+    + `<span class="pill-badge end-sum-pill${nucLevel >= 20 ? ' pill-badge--danger' : ''}">${biDiNum(t('end.summary_nuclear', { level: nucLevel }))}</span>`
+    + `<span class="pill-badge end-sum-pill">${escapeHtml(t('end.summary_singularity', { holders: holderStr }))}</span>`
+    + `<span class="pill-badge end-sum-pill">${biDiNum(t('end.summary_continent_rank', { rank: fullRankings.continentRank, total: fullRankings.continentTotal }))}</span>`
+    + `<span class="pill-badge end-sum-pill">${biDiNum(t('end.summary_size_pct', { pct: fullRankings.sizeGroupPercentile }))}</span>`
+    + '</div>'
+  );
+}
+
+function renderEndReviewPanel(review) {
+  const overallCls = String(review.overallGrade || 'B').toLowerCase();
+  const arcLabel = review.arcKey ? t(review.arcKey) : '';
+  const deltaHtml = formatRankDeltaBadge(review.rankDelta);
+
+  const gradesHtml = (review.grades || []).map((g) => {
+    const gCls = String(g.grade || 'B').toLowerCase();
+    const score = Math.max(0, Math.min(100, Math.round(Number(g.score ?? 0))));
+    return (
+      `<div class="review-grade-card" data-grade-dim="${escapeHtml(g.id)}" data-grade="${escapeHtml(g.grade)}">`
+      + '<div class="review-grade-head">'
+      + `<span class="review-grade-label">${escapeHtml(t(g.labelKey))}</span>`
+      + `<span class="grade-badge grade-badge--${escapeHtml(gCls)}">${biDiNum(g.grade)}</span>`
+      + '</div>'
+      + `<div class="review-grade-bar-row"><div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${score}%;"></div></div><span class="review-grade-score">${biDiNum(score)}</span></div>`
+      + `<p class="review-grade-comment">${escapeHtml(t(g.commentKey, g.params || {}))}</p>`
+      + '</div>'
+    );
+  }).join('');
+
+  const tpItems = Array.isArray(review.turningPoints) ? review.turningPoints : [];
+  const tpListHtml = tpItems.length > 0
+    ? `<ul class="review-tp-list">${tpItems.map((tp) => `<li class="review-tp-item" data-tp-kind="${escapeHtml(tp.kind)}"><span class="review-tp-year">${biDiNum(tp.year)}</span><span class="review-tp-text">${escapeHtml(t(tp.labelKey, tp.params || {}))}</span></li>`).join('')}</ul>`
+    : `<p class="muted-text">${escapeHtml(t('end.review_turning_points_empty'))}</p>`;
+
+  const ps = review.peerSummary || { total: 0, survived: 0, aheadCount: 0, avgRankDelta: 0 };
+  const peerStatHtml = ps.total > 0
+    ? `<div class="pill-row review-peer-stat-row"><span class="pill-badge">${biDiNum(t('end.review_peers_stat', { survived: ps.survived, total: ps.total, ahead: ps.aheadCount, avgDelta: formatSignedNum(ps.avgRankDelta) }))}</span></div>`
+    : '';
+
+  const oneLiner = review.posterOneLinerKey
+    ? t(review.posterOneLinerKey, review.posterOneLinerParams || {})
+    : '';
+
+  const sectionsHtml = (review.sections || []).map((sec) => {
+    const title = t(sec.titleKey);
+    const body = t(sec.bodyKey, sec.params || {});
+    if (sec.id === 'turning_points') {
+      return (
+        '<article class="review-card review-card--wide" data-review-section="turning_points">'
+        + `<h4>${escapeHtml(title)}</h4>`
+        + `<p class="review-card-body">${escapeHtml(body)}</p>`
+        + tpListHtml
+        + '</article>'
+      );
+    }
+    if (sec.id === 'scorecard') {
+      return (
+        '<article class="review-card review-card--wide" data-review-section="scorecard">'
+        + `<h4>${escapeHtml(title)}</h4>`
+        + `<p class="review-card-body">${escapeHtml(body)}</p>`
+        + `<div class="review-grades-grid">${gradesHtml}</div>`
+        + '</article>'
+      );
+    }
+    if (sec.id === 'peers') {
+      return (
+        '<article class="review-card review-card--wide" data-review-section="peers">'
+        + `<h4>${escapeHtml(title)}</h4>`
+        + `<p class="review-card-body">${escapeHtml(body)}</p>`
+        + peerStatHtml
+        + '</article>'
+      );
+    }
+    if (sec.id === 'verdict') {
+      return (
+        '<article class="review-card review-card--wide review-verdict-card" data-review-section="verdict">'
+        + `<h4>${escapeHtml(title)}</h4>`
+        + `<p class="review-verdict-body">${escapeHtml(body)}</p>`
+        + (oneLiner && oneLiner !== review.posterOneLinerKey ? `<blockquote class="review-verdict-oneliner">“${escapeHtml(oneLiner)}”</blockquote>` : '')
+        + '</article>'
+      );
+    }
+    return (
+      `<article class="review-card" data-review-section="${escapeHtml(sec.id)}">`
+      + `<h4>${escapeHtml(title)}</h4>`
+      + `<p class="review-card-body">${escapeHtml(body)}</p>`
+      + '</article>'
+    );
+  }).join('');
+
+  return (
+    '<section class="end-section end-review-panel">'
+    + '<div class="end-review-header">'
+    + '<div class="end-review-title-group">'
+    + `<h3>${escapeHtml(t('end.review_title'))}</h3>`
+    + '<div class="pill-row">'
+    + (arcLabel ? `<span class="pill-badge">${escapeHtml(arcLabel)}</span>` : '')
+    + `<span class="pill-badge">${deltaHtml}</span>`
+    + '</div>'
+    + '</div>'
+    + '<div class="end-overall-grade">'
+    + `<span class="end-overall-grade-label">${escapeHtml(t('end.review_overall_grade'))}</span>`
+    + `<span class="grade-badge grade-badge--lg grade-badge--${escapeHtml(overallCls)}">${biDiNum(review.overallGrade)}</span>`
+    + '</div>'
+    + '</div>'
+    + `<div class="review-sections-grid">${sectionsHtml}</div>`
+    + '</section>'
+  );
+}
+
+function computeVisibleRankingSlice(rankingRes, state) {
+  const rows = rankingRes.rows || [];
+  const total = rows.length;
+  const hasQuery = String(state.query || '').trim().length > 0;
+  if (hasQuery || state.viewMode === 'all') {
+    return {
+      slice: rows,
+      total,
+      countText: t('end.showing_count', { shown: rows.length, total }),
+    };
+  }
+  if (state.viewMode === 'window' && rankingRes.playerIndex >= 0) {
+    const start = Math.max(0, rankingRes.playerIndex - 5);
+    const end = Math.min(total, rankingRes.playerIndex + 6);
+    const slice = rows.slice(start, end);
+    return {
+      slice,
+      total,
+      countText: t('end.showing_window', { shown: slice.length, total }),
+    };
+  }
+  const slice = rows.slice(0, 20);
+  return {
+    slice,
+    total,
+    countText: t('end.showing_count', { shown: slice.length, total }),
+  };
+}
+
+function renderEndRankingTableHtml(rankingRes, state) {
+  const { slice } = computeVisibleRankingSlice(rankingRes, state);
+  if (slice.length === 0) {
+    return `<div class="end-rank-empty">${escapeHtml(t('end.no_ranking_matches'))}</div>`;
+  }
+  const sortBy = state.sortBy || 'power';
+  const colCls = (dim) => (sortBy === dim ? ' is-sorted-col' : '');
+
+  const rowsHtml = slice.map((r) => {
+    const badges = [
+      r.isPlayer ? `<span class="rank-badge rank-badge--player">${escapeHtml(t('end.badge_player'))}</span>` : '',
+      r.isPeer ? `<span class="rank-badge rank-badge--peer">${escapeHtml(t('end.badge_peer'))}</span>` : '',
+      r.singularityTrack === 'agi' ? `<span class="rank-badge rank-badge--sing">${escapeHtml(t('end.badge_singularity_agi'))}</span>` : '',
+      r.singularityTrack === 'superhuman' ? `<span class="rank-badge rank-badge--sing">${escapeHtml(t('end.badge_singularity_superhuman'))}</span>` : '',
+    ].filter(Boolean).join('');
+
+    const isFallen = r.status && r.status !== 'active';
+    const rowCls = [
+      'rank-row',
+      r.isPlayer ? 'is-player' : '',
+      r.isPeer ? 'is-peer' : '',
+      isFallen ? 'is-fallen' : '',
+    ].filter(Boolean).join(' ');
+
+    return (
+      `<tr class="${rowCls}" data-iso3="${escapeHtml(r.iso3)}">`
+      + `<td class="rank-cell rank-cell--rank" data-label="${escapeHtml(t('end.col.rank'))}">${biDiNum(`#${r.globalRank}`)}</td>`
+      + `<td class="rank-cell rank-cell--delta" data-label="${escapeHtml(t('end.col.delta'))}">${formatRankDeltaBadge(r.rankDelta)}</td>`
+      + `<td class="rank-cell rank-cell--country" data-label="${escapeHtml(t('end.col.country'))}">`
+      + '<div class="rank-country-wrap">'
+      + `<img class="flag-icon" src="assets/flags/${escapeHtml((r.iso2 || 'un').toLowerCase())}.svg" alt="${escapeHtml(r.name)}" loading="lazy" />`
+      + `<span class="rank-country-name">${escapeHtml(r.name)}</span>`
+      + (badges ? `<span class="rank-badges-inline">${badges}</span>` : '')
+      + '</div></td>'
+      + `<td class="rank-cell rank-cell--num${colCls('power')}" data-label="${escapeHtml(t('end.col.power'))}">${biDiNum(Math.round(r.powerScore ?? 0))}</td>`
+      + `<td class="rank-cell rank-cell--num${colCls('prosperity')}" data-label="${escapeHtml(t('end.col.prosperity'))}">${biDiNum(Math.round(r.prosperityScore ?? 0))}</td>`
+      + `<td class="rank-cell rank-cell--num${colCls('gdp')}" data-label="${escapeHtml(t('end.col.gdp'))}">${biDiNum(`$${formatCompactNumber(r.gdp)}`)}</td>`
+      + `<td class="rank-cell rank-cell--num${colCls('pop')}" data-label="${escapeHtml(t('end.col.pop'))}">${biDiNum(formatCompactNumber(r.pop))}</td>`
+      + `<td class="rank-cell rank-cell--num${colCls('tech')}" data-label="${escapeHtml(t('end.col.tech'))}">${biDiNum(Math.round(r.tech ?? 0))}</td>`
+      + `<td class="rank-cell rank-cell--num${colCls('military')}" data-label="${escapeHtml(t('end.col.military'))}">${biDiNum(Math.round(r.military ?? 0))}</td>`
+      + `<td class="rank-cell rank-cell--num${colCls('happiness')}" data-label="${escapeHtml(t('end.col.happiness'))}">${biDiNum(Math.round(r.happiness ?? 0))}</td>`
+      + `<td class="rank-cell rank-cell--meta" data-label="${escapeHtml(t('end.col.regime'))}">${escapeHtml(formatRegimeLabel(r.regime))}</td>`
+      + `<td class="rank-cell rank-cell--status" data-label="${escapeHtml(t('end.col.status'))}"><span class="rank-status-tag${isFallen ? ' is-fallen' : ''}">${escapeHtml(t(getStatusLabelKey(r.status)))}</span></td>`
+      + '</tr>'
+    );
+  }).join('');
+
+  return (
+    '<div class="end-rankings-table-scroll">'
+    + `<table class="end-rankings-table" data-sort-by="${escapeHtml(sortBy)}">`
+    + '<thead><tr>'
+    + `<th scope="col">${escapeHtml(t('end.col.rank'))}</th>`
+    + `<th scope="col">${escapeHtml(t('end.col.delta'))}</th>`
+    + `<th scope="col">${escapeHtml(t('end.col.country'))}</th>`
+    + `<th scope="col" class="${colCls('power').trim()}">${escapeHtml(t('end.col.power'))}</th>`
+    + `<th scope="col" class="${colCls('prosperity').trim()}">${escapeHtml(t('end.col.prosperity'))}</th>`
+    + `<th scope="col" class="${colCls('gdp').trim()}">${escapeHtml(t('end.col.gdp'))}</th>`
+    + `<th scope="col" class="${colCls('pop').trim()}">${escapeHtml(t('end.col.pop'))}</th>`
+    + `<th scope="col" class="${colCls('tech').trim()}">${escapeHtml(t('end.col.tech'))}</th>`
+    + `<th scope="col" class="${colCls('military').trim()}">${escapeHtml(t('end.col.military'))}</th>`
+    + `<th scope="col" class="${colCls('happiness').trim()}">${escapeHtml(t('end.col.happiness'))}</th>`
+    + `<th scope="col">${escapeHtml(t('end.col.regime'))}</th>`
+    + `<th scope="col">${escapeHtml(t('end.col.status'))}</th>`
+    + '</tr></thead>'
+    + `<tbody>${rowsHtml}</tbody>`
+    + '</table>'
+    + '</div>'
+  );
+}
+
+function renderEndRankingsSection(filteredRankings, state) {
+  const { countText, total } = computeVisibleRankingSlice(filteredRankings, state);
+  const tabsHtml = SORT_DIMENSIONS.map((dim) => {
+    const active = state.sortBy === dim;
+    return `<button type="button" class="dq-btn end-rank-tab${active ? ' dq-btn--primary is-active' : ' dq-btn--ghost'}" data-rank-sort="${escapeHtml(dim)}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(t(`end.rank_tab.${dim}`))}</button>`;
+  }).join('');
+
+  const contOptsHtml = CONTINENT_IDS.map((cid) => {
+    const label = cid === 'all' ? t('home.region_all') : t(`region.${cid}`);
+    return `<option value="${escapeHtml(cid)}"${state.continent === cid ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  }).join('');
+
+  const statusOptsHtml = [
+    ['all', 'end.status_all'],
+    ['active', 'end.status_active'],
+    ['fallen', 'end.status_fallen'],
+  ].map(([sid, key]) => (
+    `<option value="${sid}"${state.status === sid ? ' selected' : ''}>${escapeHtml(t(key))}</option>`
+  )).join('');
+
+  const isExpanded = state.viewMode === 'all';
+  const expandLabel = isExpanded ? t('end.show_top20') : t('end.show_all_193', { count: total });
+
+  return (
+    '<section class="end-section end-rankings-section">'
+    + '<div class="end-rankings-head">'
+    + `<h3>${escapeHtml(t('end.rankings_title'))}</h3>`
+    + `<span id="end-ranking-count" class="pill-badge">${biDiNum(countText)}</span>`
+    + '</div>'
+    + `<div class="end-rank-tabs" role="tablist">${tabsHtml}</div>`
+    + '<div class="end-rank-toolbar">'
+    + `<select id="end-rank-continent" class="dq-select end-rank-select" data-rank-filter="continent" aria-label="${escapeHtml(t('end.filter_continent'))}">${contOptsHtml}</select>`
+    + `<select id="end-rank-status" class="dq-select end-rank-select" data-rank-filter="status" aria-label="${escapeHtml(t('end.filter_status'))}">${statusOptsHtml}</select>`
+    + `<input id="end-rank-search" type="search" class="dq-input end-rank-search" data-rank-search placeholder="${escapeHtml(t('end.search_placeholder'))}" aria-label="${escapeHtml(t('end.search_placeholder'))}" value="${escapeHtml(state.query || '')}" />`
+    + `<button type="button" class="dq-btn dq-btn--gold end-rank-btn" data-rank-action="jump-player">${escapeHtml(t('end.jump_player'))}</button>`
+    + `<button type="button" class="dq-btn dq-btn--ghost end-rank-btn" data-rank-action="toggle-expand" aria-pressed="${isExpanded ? 'true' : 'false'}">${escapeHtml(expandLabel)}</button>`
+    + '</div>'
+    + `<div id="end-ranking-table-wrap">${renderEndRankingTableHtml(filteredRankings, state)}</div>`
+    + '</section>'
   );
 }
 
 function renderEndScreen(vm) {
   const st = vm.st;
   const world = vm.world || {};
+  const peers = vm.peers || [];
   const lang = getLang();
   const dir = getDir(lang);
   const country = countryName(st.iso2 || st.iso3, lang);
@@ -822,6 +1332,20 @@ function renderEndScreen(vm) {
   const powerRank = Number(world.powerRankMap?.[st.iso3] ?? st.powerRank ?? 193);
   const prospRank = Number(world.prosperityRankMap?.[st.iso3] ?? st.prosperityRank ?? 193);
   const observer = REGISTRARS[(year + st.iso3.charCodeAt(0)) % REGISTRARS.length];
+  const rankState = resolveEndRankState(st, vm.endRankState);
+
+  const review = buildCenturyReview(st, world, peers, ending);
+  const fullRankings = buildDetailedRankings(world, st, peers, { sortBy: rankState.sortBy, lang });
+  const isUnfiltered = rankState.continent === 'all' && rankState.status === 'all' && !String(rankState.query || '').trim();
+  const filteredRankings = isUnfiltered
+    ? fullRankings
+    : buildDetailedRankings(world, st, peers, {
+        sortBy: rankState.sortBy,
+        continent: rankState.continent,
+        status: rankState.status,
+        query: rankState.query,
+        lang,
+      });
 
   const reasonText = st.dead
     ? t(`end.death_reason.${st.deathReason || 'dissolved'}`, { year })
@@ -833,10 +1357,10 @@ function renderEndScreen(vm) {
 
   const eraStampsHtml = (st.eraStamps || [])
     .map((s) => (
-      `<div class="era-stamp-item">`
+      '<div class="era-stamp-item">'
       + `<span class="era-stamp-year">${biDiNum(s.year)}</span>`
       + `<strong>${escapeHtml(t(`era.${s.era || 1}`))}</strong>`
-      + `<small>${biDiNum(t('end.era_stamps_count', { gdp: `$${formatCompactNumber(s.gdp)}`, tech: Math.round(s.tech ?? 0) }))} · ${escapeHtml(t(`policy.regimeTrack.${s.regime || 'parliament'}`))}</small>`
+      + `<small>${biDiNum(t('end.era_stamps_count', { gdp: `$${formatCompactNumber(s.gdp)}`, tech: Math.round(s.tech ?? 0) }))} · ${escapeHtml(formatRegimeLabel(s.regime))}</small>`
       + '</div>'
     ))
     .join('');
@@ -846,17 +1370,7 @@ function renderEndScreen(vm) {
     ? `<div class="end-section"><h3>${escapeHtml(t('end.quotes_title'))}</h3><div class="end-quotes-list">${quotes.map((q) => `<blockquote class="end-quote-card"><b>${biDiNum(q.year)}</b> “${escapeHtml(q.text)}”</blockquote>`).join('')}</div></div>`
     : '';
 
-  const top10Html = (world.powerRanks || COUNTRIES_193.slice(0, 10).map((c) => c.iso3))
-    .slice(0, 10)
-    .map((iso3, idx) => {
-      const c = COUNTRIES_BY_ISO3[iso3];
-      const name = countryName(c?.iso2 || iso3, lang);
-      const isMe = iso3 === st.iso3;
-      return `<div class="end-top10-row${isMe ? ' is-player' : ''}"><span>${biDiNum(`#${idx + 1}`)}</span><img class="flag-icon" src="assets/flags/${escapeHtml((c?.iso2 || 'un').toLowerCase())}.svg" alt="${escapeHtml(name)}" /><span>${escapeHtml(name)}</span></div>`;
-    })
-    .join('');
-
-  const peersHtml = (vm.peers || []).map((peer) => {
+  const peersHtml = peers.map((peer) => {
     const iso3 = peer.iso3 || peer.state?.iso3;
     const c = COUNTRIES_BY_ISO3[iso3];
     const name = countryName(c?.iso2 || iso3, lang);
@@ -870,7 +1384,7 @@ function renderEndScreen(vm) {
       : (snapYears.length > 0 ? Math.max(...snapYears) : null);
 
     const statusLabel = peer.dead
-      ? t('game.peers_dead', { year: peer.deathYear, reason: t(`game.status_${peer.deathReason === 'annexed' ? 'fallen' : (peer.deathReason || 'dissolved')}`) })
+      ? t('game.peers_dead', { year: peer.deathYear, reason: t(getStatusLabelKey(peer.deathReason)) })
       : t('game.peers_alive', { rank: world.powerRankMap?.[iso3] || peer.state?.powerRank || 193 });
 
     const yearSelectHtml = canTakeover
@@ -890,7 +1404,7 @@ function renderEndScreen(vm) {
   }).join('');
 
   return (
-    `<div class="screen-end app-shell" dir="${escapeHtml(dir)}">`
+    `<div class="screen-end app-shell app-shell--end" dir="${escapeHtml(dir)}">`
     + '<article class="end-card dq-parchment">'
     + '<svg class="end-emboss" viewBox="0 0 150 150" aria-hidden="true">'
     + '<defs><filter id="end-emb"><feDropShadow dx="1.8" dy="1.8" stdDeviation="1.3" flood-color="#fff" flood-opacity="0.9"/><feDropShadow dx="-1.5" dy="-1.5" stdDeviation="1.2" flood-color="#8b958e" flood-opacity="0.9"/></filter></defs>'
@@ -909,6 +1423,7 @@ function renderEndScreen(vm) {
     + `<p class="end-ending-summary">${escapeHtml(t(ending.summaryKey))}</p>`
     + `<div class="pill-row end-kw-row">${keywordsHtml}</div>`
     + '</div>'
+    + renderEndSummaryStrip(fullRankings, world, lang)
     + '<div class="end-grid-two">'
     + `<div class="end-section">${renderNationWheelSVG(st)}</div>`
     + '<div class="end-section">'
@@ -917,7 +1432,8 @@ function renderEndScreen(vm) {
     + quotesHtml
     + '</div>'
     + '</div>'
-    + `<div class="end-section"><h3>${escapeHtml(t('end.top10_title'))}</h3><div class="end-top10-grid">${top10Html}</div></div>`
+    + renderEndReviewPanel(review)
+    + renderEndRankingsSection(filteredRankings, rankState)
     + `<div class="end-section"><h3>${escapeHtml(t('end.peers_title'))}</h3><div class="end-peers-list">${peersHtml}</div></div>`
     + `<div class="dossier-handwrite"><span>${biDiNum(`2000–${year}`)}</span><span>${escapeHtml(t('end.observer_label', { name: observer }))}</span></div>`
     + '<div class="end-foot">'
@@ -1075,18 +1591,22 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
   if (!appEl) return;
   const prevScroll = appEl.querySelector?.('.chronicle-list')?.scrollTop || 0;
   const prevOpen = {
-    tech: appEl.querySelector?.('.tech-tracks-collapse')?.open,
+    drawer: appEl.querySelector?.('.policy-drawer-collapse')?.open,
     factions: appEl.querySelector?.('.factions-collapse')?.open,
     mood: appEl.querySelector?.('.mood-public-collapse')?.open,
   };
+  if (vm.screen === 'home') {
+    endRankRunKey = null;
+    endRankState = createDefaultEndRankState();
+  }
   appEl.innerHTML = renderScreenHtml(vm.screen, vm);
 
   const chronicleList = appEl.querySelector?.('.chronicle-list');
   if (chronicleList && prevScroll > 0) {
     chronicleList.scrollTop = prevScroll;
   }
-  const techDetails = appEl.querySelector?.('.tech-tracks-collapse');
-  if (techDetails && typeof prevOpen.tech === 'boolean') techDetails.open = prevOpen.tech;
+  const drawerDetails = appEl.querySelector?.('.policy-drawer-collapse');
+  if (drawerDetails && typeof prevOpen.drawer === 'boolean') drawerDetails.open = prevOpen.drawer;
   const facDetails = appEl.querySelector?.('.factions-collapse');
   if (facDetails && typeof prevOpen.factions === 'boolean' && !appEl.querySelector?.('.faction-alert-banner')) {
     facDetails.open = prevOpen.factions;
@@ -1166,6 +1686,33 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     const swissBtn = appEl.querySelector('[data-action="spend-swiss"]');
     if (swissBtn) swissBtn.onclick = () => actions.onSpendSwiss?.();
 
+    for (const qBtn of appEl.querySelectorAll('[data-quick-policy-slot]')) {
+      qBtn.onclick = () => {
+        const slot = qBtn.dataset.quickPolicySlot;
+        const val = qBtn.dataset.quickPolicyValue;
+        if (!slot || !val || vm.st?.policies?.[slot] === val) return;
+        actions.onSwitchPolicy?.(slot, val);
+      };
+    }
+    for (const tabBtn of appEl.querySelectorAll('[data-drawer-tab]')) {
+      tabBtn.onclick = () => {
+        const nextTab = tabBtn.dataset.drawerTab;
+        if (!DRAWER_TABS.includes(nextTab)) return;
+        activeDrawerTab = nextTab;
+        for (const b of appEl.querySelectorAll('[data-drawer-tab]')) {
+          const isAct = b.dataset.drawerTab === nextTab;
+          b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+          if (b.classList) {
+            b.classList.toggle('is-active', isAct);
+            b.classList.toggle('dq-btn--primary', isAct);
+            b.classList.toggle('dq-btn--ghost', !isAct);
+          }
+        }
+        for (const p of appEl.querySelectorAll('[data-drawer-panel]')) {
+          p.hidden = p.dataset.drawerPanel !== nextTab;
+        }
+      };
+    }
     for (const sel of appEl.querySelectorAll('[data-policy-slot]')) {
       sel.onchange = (e) => {
         const res = actions.onSwitchPolicy?.(sel.dataset.policySlot, e.target.value);
@@ -1208,6 +1755,105 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
         }, 2500);
       };
     }
+    const rankState = resolveEndRankState(vm.st);
+    const updateEndRankingsDom = ({ scrollToPlayer = false } = {}) => {
+      const lang = getLang();
+      const res = buildDetailedRankings(vm.world || {}, vm.st, vm.peers || [], {
+        sortBy: rankState.sortBy,
+        continent: rankState.continent,
+        status: rankState.status,
+        query: rankState.query,
+        lang,
+      });
+      const { countText, total } = computeVisibleRankingSlice(res, rankState);
+      const wrapEl = appEl.querySelector('#end-ranking-table-wrap');
+      if (wrapEl) wrapEl.innerHTML = renderEndRankingTableHtml(res, rankState);
+      const countEl = appEl.querySelector('#end-ranking-count');
+      if (countEl) countEl.innerHTML = biDiNum(countText);
+      for (const tab of appEl.querySelectorAll('[data-rank-sort]')) {
+        const isAct = tab.dataset.rankSort === rankState.sortBy;
+        tab.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        if (tab.classList) {
+          tab.classList.toggle('is-active', isAct);
+          tab.classList.toggle('dq-btn--primary', isAct);
+          tab.classList.toggle('dq-btn--ghost', !isAct);
+        }
+      }
+      const expandBtn = appEl.querySelector('[data-rank-action="toggle-expand"]');
+      if (expandBtn) {
+        const isExp = rankState.viewMode === 'all';
+        expandBtn.setAttribute('aria-pressed', isExp ? 'true' : 'false');
+        expandBtn.textContent = isExp ? t('end.show_top20') : t('end.show_all_193', { count: total });
+      }
+      if (scrollToPlayer && wrapEl) {
+        const playerRow = wrapEl.querySelector('tr.is-player');
+        if (playerRow && typeof playerRow.scrollIntoView === 'function') {
+          playerRow.scrollIntoView({ block: 'nearest' });
+        }
+      }
+    };
+
+    for (const tabBtn of appEl.querySelectorAll('[data-rank-sort]')) {
+      tabBtn.onclick = () => {
+        const dim = tabBtn.dataset.rankSort;
+        if (!SORT_DIMENSIONS.includes(dim)) return;
+        rankState.sortBy = dim;
+        updateEndRankingsDom();
+      };
+    }
+    const contSel = appEl.querySelector('[data-rank-filter="continent"]');
+    if (contSel) {
+      contSel.onchange = (e) => {
+        rankState.continent = e.target.value || 'all';
+        if (rankState.viewMode === 'window') rankState.viewMode = 'top20';
+        updateEndRankingsDom();
+      };
+    }
+    const statusSel = appEl.querySelector('[data-rank-filter="status"]');
+    if (statusSel) {
+      statusSel.onchange = (e) => {
+        rankState.status = e.target.value || 'all';
+        if (rankState.viewMode === 'window') rankState.viewMode = 'top20';
+        updateEndRankingsDom();
+      };
+    }
+    const rankSearch = appEl.querySelector('#end-rank-search');
+    if (rankSearch) {
+      rankSearch.oninput = (e) => {
+        rankState.query = e.target.value;
+        updateEndRankingsDom();
+      };
+    }
+    const jumpBtn = appEl.querySelector('[data-rank-action="jump-player"]');
+    if (jumpBtn) {
+      jumpBtn.onclick = () => {
+        const probe = buildDetailedRankings(vm.world || {}, vm.st, vm.peers || [], {
+          sortBy: rankState.sortBy,
+          continent: rankState.continent,
+          status: rankState.status,
+          query: rankState.query,
+          lang: getLang(),
+        });
+        if (probe.playerIndex < 0) {
+          rankState.continent = 'all';
+          rankState.status = 'all';
+          rankState.query = '';
+          if (contSel) contSel.value = 'all';
+          if (statusSel) statusSel.value = 'all';
+          if (rankSearch) rankSearch.value = '';
+        }
+        rankState.viewMode = 'window';
+        updateEndRankingsDom({ scrollToPlayer: true });
+      };
+    }
+    const expandBtn = appEl.querySelector('[data-rank-action="toggle-expand"]');
+    if (expandBtn) {
+      expandBtn.onclick = () => {
+        rankState.viewMode = rankState.viewMode === 'all' ? 'top20' : 'all';
+        updateEndRankingsDom();
+      };
+    }
+
     for (const sel of appEl.querySelectorAll('[data-peer-year]')) {
       sel.onchange = () => {
         const iso = sel.dataset.peerYear;
