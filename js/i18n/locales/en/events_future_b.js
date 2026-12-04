@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_EN = {
     media: { state: 'Strategic research talent retention packages upgraded sharply', market: 'Senior scientist stipends and campus housing climb', tabloid: 'Lab chief eats rivals’ gift fruit basket with students then stays put' },
     options: {
       double_lab_housing_grants: { label: 'Double research grants and faculty housing', outcome: 'Brilliantly loyal teams stayed put, keeping lights ablaze at labs.', originTitle: 'Research Retention Boom' },
-      bribe_back_with_secret_grants: { label: 'Retain key leads via discreet Swiss bonuses', outcome: 'Labs kept talent silently while secret ledgers thickened slightly.', originTitle: 'Discreet Talent Stipends' },
+      bribe_back_with_secret_grants: { label: 'Retain key leads via discreet Swiss bonuses', outcome: 'Labs kept talent silently while secret ledgers thickened slightly.', originTitle: 'Discreet Talent Stipends', fallbackOutcome: 'With the Swiss vault too thin to match offers, two lead scientists packed neatly for beachfront labs.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_EN = {
     media: { state: 'Biosecurity border screening tightens around genetic IP', market: 'Rapid port bio-sequence scanners enter widespread deployment', tabloid: 'Customs beagle wins medal for sniffing suspiciously frosty coffee mug' },
     options: {
       prosecute_data_brokers_publicly: { label: 'Prosecute spy openly to protect research law', outcome: 'Clean courts cheered transparent rule of law across campuses.', originTitle: 'Public Bio-Spy Trial' },
-      hush_leak_with_swiss_vault: { label: 'Quietly settle and bury leak via Swiss fund', outcome: 'Headlines stayed spotless—while secret ledgers added leverage.', originTitle: 'Hushed Bio Leak' },
+      hush_leak_with_swiss_vault: { label: 'Quietly settle and bury leak via Swiss fund', outcome: 'Headlines stayed spotless—while secret ledgers added leverage.', originTitle: 'Hushed Bio Leak', fallbackOutcome: 'The Swiss vault lacked hush cash; the insulated-mug photos reached evening broadcasts right on cue.' },
     },
   },
   tech_agi_singularity_dawn: {

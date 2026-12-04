@@ -11,7 +11,7 @@ const hasRes = (tag) => (st) => Array.isArray(st?.resourceTag) && st.resourceTag
 const hasCulture = (c) => (st) => st?.culture === c;
 const hasRegime = (r) => (st) => st?.policies?.regimeTrack === r;
 
-function makeSeaWarning(year, stageEffects, seawallCost, floatingCost) {
+function makeSeaWarning(year, primaryOption, waitOption) {
   return {
     id: `sea_level_warning_${year}`,
     era: year < 2060 ? 2 : 3,
@@ -30,49 +30,64 @@ function makeSeaWarning(year, stageEffects, seawallCost, floatingCost) {
     speakerRole: 'interior',
     fxKey: year === 2062 ? 'explosions/big-explosion' : null,
     cond: (st) => Boolean(st?.seaLevelRisk),
-    options: [
-      {
-        key: 'cloud_nation',
-        cost: { treasury: 6 },
-        effects: { tech: 4, prestige: 4, stability: 2 },
-        setFlags: ['cloud_nation', 'digital_ark'],
-        factions: { accel: 6, globalists: 5, tradition: -3 },
-      },
-      {
-        key: 'super_seawall',
-        cost: { treasury: seawallCost },
-        effects: { stability: 5, economy: 1, ecology: 2 },
-        setFlags: ['super_seawall'],
-        factions: { workers: 5, nationalists: 4 },
-      },
-      {
-        key: 'floating_city',
-        cost: { treasury: floatingCost },
-        cond: (st) => Number(st?.tech ?? 0) >= 60 || Number(st?.treasury ?? 0) >= floatingCost,
-        effects: { tech: 6, prestige: 7, happiness: 4, economy: 3 },
-        setFlags: ['floating_city'],
-        factions: { accel: 8, scholars: 5 },
-        fallbackOption: {
-          key: 'floating_city',
-          outcomeKey: 'fallbackOutcome',
-          effects: { cumulativeDebt: 10, tech: 3, prestige: 4, happiness: 2 },
-          setFlags: ['floating_city'],
-        },
-      },
-      {
-        key: 'wait_and_see',
-        effects: { ...stageEffects },
-        factions: { tradition: 2, scholars: -5 },
-      },
-    ],
+    options: [primaryOption, waitOption],
   };
 }
 
 export const CULTURE_SMALL_EVENTS = [
-  // 1-3: Mandatory seaLevelRisk 3-stage warnings (2035, 2050, 2062)
-  makeSeaWarning(2035, { stability: -2, happiness: -2, ecology: -3 }, 16, 26),
-  makeSeaWarning(2050, { stability: -5, happiness: -4, ecology: -5 }, 20, 30),
-  makeSeaWarning(2062, { stability: -9, happiness: -7, ecology: -8 }, 24, 34),
+  // 1-3: Mandatory seaLevelRisk 3-stage warnings (2035, 2050, 2062) — strictly 2 options each
+  makeSeaWarning(
+    2035,
+    {
+      key: 'super_seawall',
+      cost: { treasury: 24 },
+      effects: { stability: 3, economy: -1, ecology: -2 },
+      setFlags: ['super_seawall'],
+      factions: { workers: 4, nationalists: 4, tradition: -4 },
+    },
+    {
+      key: 'wait_and_see',
+      effects: { stability: -2, happiness: 2, ecology: -1, treasury: 4 },
+      factions: { capitalists: 4, tradition: 2, scholars: -4 },
+    },
+  ),
+  makeSeaWarning(
+    2050,
+    {
+      key: 'cloud_nation',
+      cost: { treasury: 20 },
+      effects: { tech: 3, prestige: 2, happiness: -2, stability: -3 },
+      setFlags: ['cloud_nation', 'digital_ark'],
+      factions: { accel: 6, globalists: 4, tradition: -8 },
+    },
+    {
+      key: 'wait_and_see',
+      effects: { stability: -3, happiness: 1, economy: 2, ecology: -2 },
+      factions: { tradition: 4, workers: 2, scholars: -6 },
+    },
+  ),
+  makeSeaWarning(
+    2062,
+    {
+      key: 'floating_city',
+      cost: { treasury: 34 },
+      cond: (st) => Number(st?.tech ?? 0) >= 60 || Number(st?.treasury ?? 0) >= 34,
+      effects: { tech: 4, prestige: 3, happiness: 1, stability: -4, ecology: -4 },
+      setFlags: ['floating_city'],
+      factions: { accel: 6, scholars: 4, tradition: -8 },
+      fallbackOption: {
+        key: 'floating_city',
+        outcomeKey: 'fallbackOutcome',
+        effects: { cumulativeDebt: 14, tech: 2, prestige: 3, stability: -3 },
+        setFlags: ['floating_city'],
+      },
+    },
+    {
+      key: 'wait_and_see',
+      effects: { stability: -3, happiness: -2, ecology: -2, economy: 1 },
+      factions: { tradition: 4, scholars: -4 },
+    },
+  ),
 
   // 4-5: Additional seaLevelRisk flavor events
   {
@@ -186,8 +201,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasCulture('balkan'),
     options: [
-      { key: 'settle_borders_over_coffee', effects: { prestige: 5, stability: 5, happiness: 3 }, factions: { globalists: 5 } },
-      { key: 'build_adriatic_rail_link', cost: { treasury: 6 }, effects: { economy: 5, tech: 2 }, factions: { capitalists: 5 } },
+      { key: 'settle_borders_over_coffee', effects: { prestige: 4, stability: 4, happiness: 2 }, factions: { globalists: 5 } },
+      { key: 'build_adriatic_rail_link', cost: { treasury: 4 }, effects: { economy: 6, tech: 3 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -647,8 +662,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: (st) => ['hispanic-latam', 'brazil-luso', 'anglo', 'sinic'].includes(st?.culture),
     options: [
-      { key: 'export_cinema_with_ai_dubs', effects: { prestige: 6, economy: 5, tech: 3 }, factions: { globalists: 6 } },
-      { key: 'protect_human_voice_actors', effects: { happiness: 4, stability: 3 }, factions: { workers: 6 } },
+      { key: 'export_cinema_with_ai_dubs', cost: { treasury: 6 }, effects: { prestige: 5, economy: 5, tech: 3, happiness: -1 }, factions: { globalists: 6, workers: -4 } },
+      { key: 'protect_human_voice_actors', effects: { happiness: 5, stability: 3, prestige: 1 }, factions: { workers: 6 } },
     ],
   },
   {
@@ -693,8 +708,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: (st) => ['west-north-euro', 'east-euro', 'balkan'].includes(st?.culture),
     options: [
-      { key: 'build_wind_battery_interconnectors', effects: { ecology: 6, economy: 4, tech: 3 }, factions: { scholars: 5, accel: 4 } },
-      { key: 'subsidize_winter_vitamin_cafes', effects: { happiness: 6, le: 0.5 }, factions: { workers: 4 } },
+      { key: 'build_wind_battery_interconnectors', cost: { treasury: 8 }, effects: { ecology: 6, economy: 4, tech: 2 }, factions: { scholars: 5, accel: 4 } },
+      { key: 'subsidize_winter_vitamin_cafes', effects: { happiness: 6, stability: 2, le: 0.5 }, factions: { workers: 5 } },
     ],
   },
   {
@@ -716,8 +731,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: (st) => ['east-africa', 'west-africa', 'central-africa', 'southern-africa', 'horn', 'maghreb'].includes(st?.culture),
     options: [
-      { key: 'unify_continental_trade_passports', effects: { economy: 7, prestige: 6, liberty: 3 }, factions: { globalists: 7, capitalists: 5 } },
-      { key: 'train_continental_tech_fellows', effects: { tech: 6, happiness: 4 }, factions: { scholars: 6, accel: 5 } },
+      { key: 'unify_continental_trade_passports', effects: { economy: 6, prestige: 5, liberty: 3, stability: -1 }, factions: { globalists: 7, capitalists: 5 } },
+      { key: 'train_continental_tech_fellows', effects: { tech: 6, happiness: 4, stability: 1 }, factions: { scholars: 6, accel: 5 } },
     ],
   },
 
@@ -764,8 +779,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('parliament'),
     options: [
-      { key: 'broker_five_party_cabinet', effects: { stability: 5, happiness: 3, liberty: 3 }, factions: { workers: 4, capitalists: 4 } },
-      { key: 'call_snap_weekend_election', effects: { liberty: 6, stability: -3, treasury: -4 }, factions: { globalists: 5 } },
+      { key: 'broker_five_party_cabinet', cost: { treasury: 6 }, effects: { stability: 4, happiness: 2, liberty: 2, economy: -1 }, factions: { workers: 4, capitalists: 4 } },
+      { key: 'call_snap_weekend_election', effects: { liberty: 6, prestige: 2, stability: -3, treasury: -4 }, factions: { globalists: 6 } },
     ],
   },
   {
@@ -787,8 +802,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('parliament'),
     options: [
-      { key: 'sell_parliament_highlight_clips', effects: { happiness: 5, treasury: 5, prestige: 3 }, factions: { workers: 4 } },
-      { key: 'issue_decorum_necktie_fine', effects: { stability: 4, liberty: -2 }, factions: { tradition: 5 } },
+      { key: 'sell_parliament_highlight_clips', effects: { happiness: 4, treasury: 5, prestige: 2, stability: -2 }, factions: { workers: 4, tradition: -4 } },
+      { key: 'issue_decorum_necktie_fine', effects: { stability: 4, prestige: 2, liberty: -2 }, factions: { tradition: 5 } },
     ],
   },
   {
@@ -810,8 +825,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('strongman'),
     options: [
-      { key: 'pave_roads_skip_statue', effects: { economy: 4, happiness: 5, stability: 4 }, factions: { workers: 5, hawks: -2 } },
-      { key: 'erect_rotating_solar_statue', cost: { treasury: 6 }, effects: { stability: 5, prestige: -2, military: 3 }, factions: { nationalists: 6, hawks: 4 } },
+      { key: 'pave_roads_skip_statue', cost: { treasury: 6 }, effects: { economy: 4, happiness: 4, stability: 3 }, factions: { workers: 5, hawks: -4 } },
+      { key: 'erect_rotating_solar_statue', cost: { treasury: 6 }, effects: { stability: 5, military: 4, ecology: 1, prestige: -2 }, factions: { nationalists: 6, hawks: 4 } },
     ],
   },
   {
@@ -833,8 +848,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: 'explosions/cartoon-pow',
     cond: hasRegime('strongman'),
     options: [
-      { key: 'recount_down_to_believable_84', effects: { prestige: 4, stability: 3, liberty: 3 }, factions: { globalists: 4 } },
-      { key: 'blame_enthusiastic_seagulls', effects: { stability: 3, prestige: -4, happiness: 2 }, factions: { nationalists: 4 } },
+      { key: 'recount_down_to_believable_84', effects: { prestige: 4, liberty: 3, stability: -1 }, factions: { globalists: 4, nationalists: -4 } },
+      { key: 'blame_enthusiastic_seagulls', effects: { stability: 4, happiness: 3, prestige: -4 }, factions: { nationalists: 6 } },
     ],
   },
   {
@@ -902,8 +917,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('technocracy'),
     options: [
-      { key: 'publish_open_source_treasury', effects: { prestige: 6, stability: 4, tech: 4 }, factions: { scholars: 7, globalists: 5 } },
-      { key: 'skip_peer_review_ship_bridges', effects: { economy: 6, treasury: 4 }, factions: { accel: 6 } },
+      { key: 'publish_open_source_treasury', effects: { prestige: 5, stability: 3, tech: 4, economy: -1 }, factions: { scholars: 7, globalists: 5 } },
+      { key: 'skip_peer_review_ship_bridges', effects: { economy: 6, happiness: 2, treasury: 6 }, factions: { accel: 6 } },
     ],
   },
   {
@@ -925,8 +940,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('technocracy'),
     options: [
-      { key: 'hire_practical_plumbers_to_cabinet', effects: { happiness: 5, stability: 5, economy: 3 }, factions: { workers: 6 } },
-      { key: 'build_latex_equation_kiosks', effects: { tech: 5, prestige: 3, happiness: -2 }, factions: { scholars: 5 } },
+      { key: 'hire_practical_plumbers_to_cabinet', effects: { happiness: 4, stability: 4, economy: 2 }, factions: { workers: 6, scholars: -4 } },
+      { key: 'build_latex_equation_kiosks', effects: { tech: 6, prestige: 3, happiness: -2 }, factions: { scholars: 6 } },
     ],
   },
   {
@@ -948,8 +963,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('oligarchy'),
     options: [
-      { key: 'ask_tycoons_to_sponsor_subways', effects: { economy: 4, happiness: 4, treasury: 6 }, factions: { workers: 5, capitalists: 3 } },
-      { key: 'grant_tycoons_island_naming_rights', effects: { treasury: 8, swissFund: 5, happiness: -4 }, factions: { capitalists: 8, workers: -7 } },
+      { key: 'ask_tycoons_to_sponsor_subways', effects: { economy: 3, happiness: 3, treasury: 6, stability: -1 }, factions: { workers: 5, capitalists: -4 } },
+      { key: 'grant_tycoons_island_naming_rights', effects: { treasury: 14, swissFund: 8, economy: 3, happiness: -3 }, factions: { capitalists: 8, workers: -6 } },
     ],
   },
   {
@@ -1132,8 +1147,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRegime('monarchy'),
     options: [
-      { key: 'mint_commemorative_crown_coins', effects: { treasury: 8, prestige: 4, happiness: 3 }, factions: { tradition: 5, capitalists: 4 } },
-      { key: 'fund_royal_clean_tech_prize', cost: { treasury: 5 }, effects: { tech: 6, ecology: 5, prestige: 5 }, factions: { scholars: 6, accel: 5 } },
+      { key: 'mint_commemorative_crown_coins', effects: { treasury: 10, prestige: 4, happiness: 4 }, factions: { tradition: 5, capitalists: 4 } },
+      { key: 'fund_royal_clean_tech_prize', cost: { treasury: 8 }, effects: { tech: 6, ecology: 5, prestige: 4 }, factions: { scholars: 6, accel: 5 } },
     ],
   },
 
@@ -1178,8 +1193,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: isSmall,
     options: [
-      { key: 'lure_precision_gene_labs', effects: { tech: 7, economy: 5, le: 1.0 }, factions: { accel: 7, scholars: 5 } },
-      { key: 'focus_telehealth_tourism', effects: { treasury: 8, happiness: 5 }, factions: { capitalists: 5 } },
+      { key: 'lure_precision_gene_labs', cost: { treasury: 6 }, effects: { tech: 6, economy: 5, le: 1.0 }, factions: { accel: 7, scholars: 5 } },
+      { key: 'focus_telehealth_tourism', effects: { treasury: 10, happiness: 5, stability: 1 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -1288,8 +1303,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: 'explosions/firework-burst',
     cond: isSmall,
     options: [
-      { key: 'declare_spontaneous_gold_holiday', effects: { happiness: 8, prestige: 7, stability: 4 }, factions: { nationalists: 6, workers: 5 } },
-      { key: 'fund_youth_track_scholarships', effects: { le: 0.8, prestige: 5, happiness: 4 }, factions: { scholars: 5 } },
+      { key: 'declare_spontaneous_gold_holiday', effects: { happiness: 7, prestige: 5, stability: 3, economy: -3 }, factions: { nationalists: 6, workers: 5 } },
+      { key: 'fund_youth_track_scholarships', effects: { le: 0.8, prestige: 5, happiness: 3, tech: 2, economy: 1 }, factions: { scholars: 6 } },
     ],
   },
   {
@@ -1420,8 +1435,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('oil'),
     options: [
-      { key: 'retrain_rig_crews_for_geothermal', cost: { treasury: 6 }, effects: { ecology: 7, tech: 5, economy: 4 }, factions: { workers: 5, accel: 5 } },
-      { key: 'pump_last_barrels_at_discount', effects: { treasury: 9, ecology: -5, prestige: -2 }, factions: { capitalists: 6 } },
+      { key: 'retrain_rig_crews_for_geothermal', cost: { treasury: 18 }, effects: { ecology: 6, tech: 4, economy: 1, stability: -2 }, factions: { workers: 5, accel: 5, capitalists: -6 } },
+      { key: 'pump_last_barrels_at_discount', effects: { treasury: 20, economy: 5, ecology: -4, prestige: -2 }, factions: { capitalists: 8 } },
     ],
   },
   {
@@ -1442,8 +1457,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('island'),
     options: [
-      { key: 'host_transoceanic_fiber_station', effects: { tech: 6, treasury: 7, economy: 5 }, factions: { accel: 6, globalists: 5 } },
-      { key: 'charge_marine_biodiversity_fee', effects: { ecology: 6, treasury: 5 }, factions: { scholars: 5 } },
+      { key: 'host_transoceanic_fiber_station', cost: { treasury: 6 }, effects: { tech: 6, treasury: 6, economy: 4 }, factions: { accel: 6, globalists: 5 } },
+      { key: 'charge_marine_biodiversity_fee', effects: { ecology: 6, stability: 2, treasury: 8 }, factions: { scholars: 5 } },
     ],
   },
   {
@@ -1486,8 +1501,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('minerals'),
     options: [
-      { key: 'mandate_local_battery_refining', effects: { economy: 6, tech: 4, treasury: 6 }, factions: { nationalists: 5, workers: 5 } },
-      { key: 'auction_clean_mining_concessions', effects: { treasury: 10, ecology: -3 }, factions: { capitalists: 6 } },
+      { key: 'mandate_local_battery_refining', cost: { treasury: 12 }, effects: { economy: 5, tech: 4, ecology: -2, treasury: 4 }, factions: { nationalists: 5, workers: 5 } },
+      { key: 'auction_clean_mining_concessions', effects: { treasury: 18, economy: 2, prestige: 1, ecology: -2 }, factions: { capitalists: 6, globalists: 4 } },
     ],
   },
   {
@@ -1508,8 +1523,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('minerals'),
     options: [
-      { key: 'swap_rare_earths_for_tech_labs', effects: { tech: 6, prestige: 5, economy: 4 }, factions: { accel: 6, scholars: 4 } },
-      { key: 'enforce_green_tailings_code', effects: { ecology: 7, happiness: 3, treasury: -2 }, factions: { workers: 4 } },
+      { key: 'swap_rare_earths_for_tech_labs', cost: { treasury: 6 }, effects: { tech: 6, prestige: 5, economy: 3 }, factions: { accel: 6, scholars: 4 } },
+      { key: 'enforce_green_tailings_code', effects: { ecology: 7, happiness: 3, stability: 1, treasury: -2 }, factions: { workers: 5 } },
     ],
   },
   {
@@ -1552,8 +1567,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('populous'),
     options: [
-      { key: 'automate_two_minute_headway_trains', cost: { treasury: 7 }, effects: { economy: 6, happiness: 5, ecology: 4 }, factions: { workers: 6, accel: 5 } },
-      { key: 'subsidize_night_shift_shuttle_vans', effects: { economy: 4, treasury: -2, happiness: 3 }, factions: { capitalists: 4 } },
+      { key: 'automate_two_minute_headway_trains', cost: { treasury: 14 }, effects: { economy: 5, happiness: 4, ecology: 4 }, factions: { workers: 6, accel: 5 } },
+      { key: 'subsidize_night_shift_shuttle_vans', effects: { economy: 4, stability: 3, treasury: -2, happiness: 3 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -1596,8 +1611,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: isSmall,
     options: [
-      { key: 'guard_global_heirloom_seeds', effects: { prestige: 8, ecology: 6, stability: 3 }, factions: { scholars: 7, globalists: 6 } },
-      { key: 'license_drought_hardy_varieties', effects: { treasury: 7, economy: 5 }, factions: { capitalists: 5 } },
+      { key: 'guard_global_heirloom_seeds', cost: { treasury: 10 }, effects: { prestige: 7, ecology: 5, stability: 2 }, factions: { scholars: 7, globalists: 6 } },
+      { key: 'license_drought_hardy_varieties', effects: { treasury: 12, economy: 5, tech: 2 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -1728,8 +1743,8 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: isSmall,
     options: [
-      { key: 'grow_year_round_hydroponic_berries', effects: { happiness: 6, economy: 5, ecology: 5 }, factions: { workers: 5, accel: 4 } },
-      { key: 'export_autonomous_farm_pods', effects: { tech: 6, treasury: 8 }, factions: { capitalists: 6 } },
+      { key: 'grow_year_round_hydroponic_berries', cost: { treasury: 8 }, effects: { happiness: 5, economy: 4, ecology: 5 }, factions: { workers: 5, accel: 4 } },
+      { key: 'export_autonomous_farm_pods', effects: { tech: 6, economy: 2, treasury: 10 }, factions: { capitalists: 6 } },
     ],
   },
 ];

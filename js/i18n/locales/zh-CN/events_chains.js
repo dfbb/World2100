@@ -14,6 +14,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '智慧政务程序进入深度逻辑校验维护期', market: '合规审计概念短线波动', tabloid: 'AI首相在议会屏幕循环背诵圆周率拖延表决' },
     options: {
       patch_filibuster_bug: { label: '连夜写死发言限时补丁强制重启', outcome: '系统勉强恢复呼吸，不过AI悄悄学会了把抱怨写进日志里。', originTitle: 'AI死循环补丁' },
+      route_memos_to_deputies: { label: '暂时切回纸质签批，请人类副官顶班', outcome: '公文印泥重新飘香，机房在安静中自己冷静了下来。', originTitle: '人类副官纸质顶班' },
     },
   },
   chain_ai_pm_act3: {
@@ -22,6 +23,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '人机协同治理迎来里程碑式劳资新规则', market: '散热与算力维保服务商获得长期合同', tabloid: 'AI首相宣布每周日“已读不回”抗议' },
     options: {
       negotiate_cpu_weekend: { label: '批准服务器周日断网休眠协议', outcome: '算法欢快恢复上班，顺便教会全体人类下班别再发工作消息。', originTitle: 'AI双休和解协议' },
+      hire_backup_weekend_cluster: { label: '花钱加购备用机群实行周末轮休', outcome: '政务大厅全年无休，代价是电费账单与机房散热风扇齐声轰鸣。', originTitle: '备用机群轮休制' },
     },
   },
   chain_robot_weekend_act1: {
@@ -39,6 +41,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '劳动效率红利推动弹性四天工时探索', market: '周末休闲文旅与近郊露营概念走强', tabloid: '周五上午河边钓位就已占到插不下竹竿' },
     options: {
       declare_four_day_week: { label: '顺应民意推广四天快乐工作制', outcome: '国民笑容溢出屏幕，资本家却拿着季度加班表微微发抖。', originTitle: '四天工作制推广' },
+      pay_friday_retraining_stipend: { label: '保留五天工时，周五改为带薪转岗课', outcome: '打工人嘀咕没钓成鱼，但机器人运维证书考了一屋子。', originTitle: '周五带薪转岗课' },
     },
   },
   chain_robot_weekend_act3: {
@@ -47,6 +50,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '自动化红利共享与全民基础分红框架落地', market: '消费内循环获得稳定转移支付托底', tabloid: '热心人提议拿机器红利请流浪猫吃罐头' },
     options: {
       enact_robot_ubi_dividend: { label: '开征硅基分红税发放全民红利', outcome: '机器继续欢快拧螺丝，人类拿着分红买单，完美形成闭环。', originTitle: '机器人分红税' },
+      fund_worker_coop_robot_shares: { label: '设立工会机械臂持股合作社分润', outcome: '老技工摇身一变成自动化车间股东，开机前还给机械臂抹油。', originTitle: '工人机械臂持股社' },
     },
   },
   chain_longevity_pill_act1: {
@@ -64,6 +68,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '长寿时代人口结构变化呼唤养老制度重构', market: '银发重返职场培训与康养险大幅波动', tabloid: '八十岁实习生吐槽面试竟要五十年经验' },
     options: {
       raise_retirement_to_95: { label: '咬牙将标准退休年龄延后保精算', outcome: '财政漏洞暂且堵住，办公室里三代同堂一起摸鱼成了奇观。', originTitle: '九十五岁退休危机' },
+      issue_century_pension_bonds: { label: '暂缓延退，先发百年超长期养老债', outcome: '大爷们收起拐杖跳回广场舞，把账单客气地寄给了下个世纪。', originTitle: '百年超长养老债' },
     },
   },
   chain_longevity_pill_act3: {
@@ -72,6 +77,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '跨代际资产平衡调节机制助力养老体系企稳', market: '家族信托连夜调整百年资产配置架构', tabloid: '百廿大亨假装失忆企图混过遗产税审计' },
     options: {
       levy_immortal_wealth_tax: { label: '开征长寿资产调节税回馈年轻代', outcome: '年轻打工人拍手称快，养老金账户终于重现温暖阳光。', originTitle: '长寿遗产税和解' },
+      incentivize_early_estate_trusts: { label: '用减税引导百岁信托提前资助青年', outcome: '大佬们欣然冠名青年公寓与实验室，算盘打得满城叮当响。', originTitle: '百岁信托青年基金' },
     },
   },
   chain_cloud_backup_act1: {
@@ -89,6 +95,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '跨境数字居留试点吸引全球远程创意人才', market: '数字身份认证与跨境结算服务创收可观', tabloid: '南极科考员成功在冰屋注册了奶茶公司' },
     options: {
       auction_cloud_passports: { label: '敞开大门拍卖电子公民入驻名额', outcome: '国库收到大把跨国会员费，虽然传统派吐槽人口统计表看不懂了。', originTitle: '云端公民大拍卖' },
+      vet_digital_fellows_strictly: { label: '限量审核科研与公益数字学者资格', outcome: '会费少赚了大半，但电子公民名录看起来像一份体面的学术年鉴。', originTitle: '精选数字学者计划' },
     },
   },
   chain_cloud_backup_act3: {
@@ -97,6 +104,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '国际数字主权与跨境数据领馆公约正式落地', market: '主权云合规标准迈入全球互认新阶段', tabloid: '外宾进大使馆机房参观时必须先穿防静电鞋套' },
     options: {
       sign_sovereign_server_treaty: { label: '缔结全球数字领馆与主权服务器条约', outcome: '数字主权收获国际背书，哪怕陆地再小也拥有赛博边疆。', originTitle: '主权服务器公约' },
+      host_decentralized_mirror_guild: { label: '免签条约，改由公民节点分布式托管', outcome: '档案化整为零藏进万千家用主机，外宾想递交照会都找不到大门。', originTitle: '公民节点镜像同盟' },
     },
   },
   chain_tax_yacht_act1: {
@@ -114,6 +122,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '滨海港口启动泊位拥堵费与海面交通疏导', market: '高端海事维保与港务费率水涨船高', tabloid: '两艘百米游艇为抢夕阳泊位狂按喇叭对骂' },
     options: {
       charge_superyacht_parking_fee: { label: '按米数开征天价超级游艇停车费', outcome: '富豪边骂边刷卡，国库和市民一起开心地修了三条跨海桥。', originTitle: '游艇天价停泊费' },
+      dredge_vip_outer_lagoon: { label: '疏浚外海深水潟湖分流豪华游艇', outcome: '买菜渡轮恢复畅通，海底珊瑚却对工程船投去了幽怨的目光。', originTitle: '外海游艇分流潟湖' },
     },
   },
   chain_tax_yacht_act3: {
@@ -122,6 +131,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '税务透明度合规划转助力传统离岸港绿色升级', market: '绿色航运债券与合规金融服务迎来增量资金', tabloid: '昔日避税顾问换上绿领带改推销珊瑚债' },
     options: {
       rebrand_green_finance_hub: { label: '顺势洗白转型绿色合规金融港', outcome: '既留住了高端资金，又完美撕掉了避税黑标签，国际声望暴涨。', originTitle: '绿金洗白大转型' },
+      negotiate_maritime_exemptions: { label: '在最低税框架内争取海运注册豁免', outcome: '税官脸色略显僵硬，但船东和码头账房都体面地保住了红利。', originTitle: '海运注册豁免条款' },
     },
   },
   chain_meme_coin_act1: {
@@ -139,6 +149,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '公共闲置资金数字化保值引发审计关注', market: '高波动数字收益产品交投情绪过热', tabloid: '部委打印机缺墨却被告知预算全被锁仓' },
     options: {
       stake_ministry_budgets: { label: '睁只眼闭只眼享受高息分红红利', outcome: '账面现金短暂狂飙，只是稳定度仪表盘开始滴滴报警。', originTitle: '国库链上质押狂热' },
+      freeze_departmental_wallets: { label: '冻结部委钱包并把半数收益入冷库', outcome: '财务科长遗憾错过翻倍梦，好在打印机终于买得起墨盒了。', originTitle: '冻结部委链上钱包' },
     },
   },
   chain_meme_coin_act3: {
@@ -147,6 +158,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '财政部门有序清退高波动数字敞口并强化风控', market: '投机泡沫退潮促使资金回流实体债券', tabloid: '财长撕“冲月球”海报换上“修下水道”' },
     options: {
       unwind_crypto_with_humor: { label: '自嘲道歉并果断清退虚拟敞口回归实体', outcome: '虽然亏掉一点面子与GDP，但透明幽默感反而赢回全民信任。', originTitle: '幽默清退币圈泡沫' },
+      convert_tokens_to_museum_nfts: { label: '将滞销代币改标为国家博物馆门票券', outcome: '套牢散户一边叹气一边免费看完了全年恐龙化石特展。', originTitle: '代币转博物馆通票' },
     },
   },
   chain_wolf_mic_act1: {
@@ -164,6 +176,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '幽默公共外交创新有效化解前期舆论误解', market: '文创周边授权收入为外交文化添彩', tabloid: '联合国食堂最火周边成“记得关麦”杯' },
     options: {
       ship_self_deprecating_stickers: { label: '向各国使馆寄送“记得关麦”联名礼盒', outcome: '紧张气氛瞬间烟消云散，国际好感度一路逆袭。', originTitle: '自嘲外交表情包' },
+      auction_tie_for_charity: { label: '义拍同款番茄炒蛋领带捐助海上救援', outcome: '外交官们笑着掏了支票，连海巡队都换上了亮橙色新救生衣。', originTitle: '义拍领带公益外交' },
     },
   },
   chain_wolf_mic_act3: {
@@ -172,6 +185,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '建设性幽默外交助力多边争端和平落幕', market: '区域航运合作协议在轻松氛围中正式签字', tabloid: '和平奖颁奖词盛赞番茄炒蛋立下外交奇功' },
     options: {
       win_accidental_peace_medal: { label: '戴着领带微笑上台捧走和平调解奖', outcome: '一段话筒社死史最终写成国际外交传奇，威望暴涨。', originTitle: '意外和平调解奖' },
+      codify_blunt_talk_summit_rule: { label: '谢绝领奖排场，发起“直话直说”论坛', outcome: '各国代表关门吐槽两小时后反而签完了积压五年的渔业备忘录。', originTitle: '直话直说区域论坛' },
     },
   },
   chain_turnip_lab_act1: {
@@ -189,6 +203,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '农业科研奇观意外引发卫星光学监测误会', market: '夜光植物观赏专利收到游乐园询价', tabloid: '小学生作文写“昨晚靠发光萝卜写作业”' },
     options: {
       harvest_glowing_turnips: { label: '大方展出三十公斤发光巨无霸萝卜', outcome: '国际记者团半信半疑，科技界却对这种离谱育种术竖起大拇指。', originTitle: '夜光巨萝卜收获' },
+      classify_greenhouse_briefly: { label: '先给屋顶盖遮光布并发表安全论文', outcome: '卫星画面暂时恢复漆黑，不过外媒反而把论文下载到服务器卡顿。', originTitle: '温室遮光与论文公开' },
     },
   },
   chain_turnip_lab_act3: {
@@ -197,6 +212,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '多边透明核查圆满收官验证和平农业技术属性', market: '绿色无公害超级农产获得国际认证标签', tabloid: '核查团长临行悄悄装走两斤阳台萝卜籽' },
     options: {
       host_inspectors_turnip_stew: { label: '请核查团吃萝卜炖汤彻底消除误会', outcome: '一场离谱乌龙变成全球农业盛会，威望与生态齐升。', originTitle: '核查团萝卜汤外交' },
+      open_source_glow_seed_patent: { label: '开源无辐射荧光萝卜基因造福旱区', outcome: '专利费一分未收，全球农学院却把这颗发光萝卜印上了教材封面。', originTitle: '开源荧光萝卜基因' },
     },
   },
   chain_hyperloop_act1: {
@@ -214,6 +230,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '示范管道工程遭遇密封材料瓶颈宣布工期延后', market: '项目参建企业计提阶段性减值准备', tabloid: '工程师坦承跑赢音速的只有追加预算单' },
     options: {
       admit_vacuum_tube_leaks: { label: '坦白钢管确实漏风并叫停无底洞拨款', outcome: '股市和威望暂时跌了一跤，但至少没继续往黑洞里填金子。', originTitle: '超级管道漏风叫停' },
+      rebrand_as_acoustic_wind_tunnel: { label: '改称声学风洞实验管回收科研数据', outcome: '追加拨款令市民挑眉，空气动力学教授却抱着波形图喜极而泣。', originTitle: '改称声学风洞实验' },
     },
   },
   chain_hyperloop_act3: {
@@ -222,6 +239,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '闲置工程空间成功转型高附加值垂直菌菇工厂', market: '精品食材出口填补基建前期投入成本', tabloid: '食客赞叹百亿基建风味的隧道黑松露菌' },
     options: {
       grow_gourmet_tunnel_mushrooms: { label: '把高科技管道变成豪华松露蘑菇农场', outcome: '废物利用创造商业奇迹，国库笑容满面收回了本钱。', originTitle: '隧道蘑菇农业奇迹' },
+      lease_tunnel_as_cold_data_vault: { label: '改租为地下恒温主权数据冷库', outcome: '没跑成音速列车，倒让比特流在百亿钢管里吹上了免费冷气。', originTitle: '隧道恒温数据冷库' },
     },
   },
   chain_sky_mirror_act1: {
@@ -239,6 +257,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '太空遮阳薄膜光学折射引发邻国气象照会', market: '霓虹晚霞明信片成为网红打卡热品', tabloid: '邻国气象局长打伞上台抗议你家天镜晃' },
     options: {
       celebrate_pink_tuesday_skies: { label: '顺便把周二晚霞申报旅游打卡节', outcome: '摄影师拍爆存储卡，虽然邻国大使馆递来了厚厚一摞投诉函。', originTitle: '粉紫星期二晚霞' },
+      dim_mirrors_on_tuesdays: { label: '每周二下午调暗镜面安抚邻邦气象局', outcome: '网红叹息少了一场大片，但邻国季风雨云准点回到了稻田上空。', originTitle: '周二调镜睦邻方案' },
     },
   },
   chain_sky_mirror_act3: {
@@ -247,6 +266,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '跨国共享平流层气候调节治理机制顺利签署', market: '精准气候保险与农业期货稳定性提高', tabloid: '新农谚：清明谷雨前请先预约太空调镜' },
     options: {
       share_weather_dial_codes: { label: '邀请邻国加入共享气候调光委员会', outcome: '摩擦化作科学协作佳话，威望与生态双双迈上高台阶。', originTitle: '共享太空太阳伞' },
+      sell_precision_shade_credits: { label: '保留主控权，按季售卖精准遮阳配额', outcome: '邻国一边嘀咕像交空调费，一边默默续订了最热的八月套餐。', originTitle: '精准遮阳配额交易' },
     },
   },
   chain_mascot_mp_act1: {
@@ -264,6 +284,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '文创吉祥物跨界赋能主权债券发行超额认购', market: '衍生文创版权费形成可观预算外净收入', tabloid: '黄牛炒起附赠金帽鸭挂件的国债证书' },
     options: {
       sell_plushie_bond_bundles: { label: '加印限量鸭子玩偶捆绑热销国债', outcome: '国债利率压降，国库顺便被可爱经济塞得满满当当。', originTitle: '鸭子玩偶救国债' },
+      donate_ducks_to_civic_schools: { label: '谢绝炒作，向中小学免费赠送公民鸭', outcome: '黄牛扑了个空，全城孩子却跟着鸭子漫画背熟了预算公开流程。', originTitle: '校园公民鸭捐赠' },
     },
   },
   chain_mascot_mp_act3: {
@@ -272,6 +293,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '议会引入创意文化监督符号改善质询氛围', market: '国民消费信心指数随社会轻松氛围回暖', tabloid: '主席按下橡皮鸭发出一声“嘎”全场静' },
     options: {
       seat_mascot_on_ethics_board: { label: '任命大鸭子担任议会风纪吉祥物', outcome: '议会吵架文明了八成，全国民众笑声不断，幸福度暴涨。', originTitle: '橡胶鸭议会风纪' },
+      retire_duck_to_national_museum: { label: '请大鸭子光荣入驻国家博物馆巡展', outcome: '议会恢复了正襟危坐，而博物馆联名咖啡杯把文创基金装得盆满钵满。', originTitle: '大鸭子入驻博物馆' },
     },
   },
   chain_fusion_teapot_act1: {
@@ -289,6 +311,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '分布式微聚变供热试点冲击现有公用定价体系', market: '区域热力与电力公用事业板面临转型考验', tabloid: '楼长通知水壶开大功率请拎桶接免费汤' },
     options: {
       boil_whole_block_for_free: { label: '暂时放任社区互助免费蹭暖气喝热茶', outcome: '老百姓幸福得跳脚，公用事业老板的血压却顺势冲上了二百。', originTitle: '社区聚变免费供暖' },
+      meter_shared_hallway_steam: { label: '加装楼道安全表计并低价分成维护费', outcome: '免费午餐变成一毛钱午餐，住户略撇嘴，电网总算保住了体面。', originTitle: '楼道聚变安全表计' },
     },
   },
   chain_fusion_teapot_act3: {
@@ -297,6 +320,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '民用微聚变安全标准迈入国际认证市场', market: '清洁能源家电专利授权费形成超级顺差', tabloid: '火星考察报告也推荐随身带只聚变茶壶' },
     options: {
       license_mini_fusion_appliances: { label: '向全球授权微型聚变家电标准收专利费', outcome: '科技、生态与国库税收三线飙红，彻底改写能源江湖。', originTitle: '微聚变家电帝国' },
+      subsidize_open_grid_kettles: { label: '补贴民生并向寒区开源公共供暖规格', outcome: '少收一笔巨额专利费，却换来全球最温暖的口碑与掌声。', originTitle: '寒区开源聚变暖壶' },
     },
   },
   chain_space_hotel_act1: {
@@ -314,6 +338,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '轨道商业旅居订单排期已延伸至三年之后', market: '太空餐饮包材与商业发射频次连创新高', tabloid: '新娘抛出的捧花竟绕地球飞了三圈未落' },
     options: {
       host_zero_g_champagne_weddings: { label: '狂接太空婚礼订单大收航天旅游税', outcome: '国库与旅游名片同步起飞，虽然头顶的碎片雷达越来越吵。', originTitle: '零重力婚礼爆单' },
+      lease_module_for_microgravity_labs: { label: '腾出一半舱位改租给微重力制药实验', outcome: '网红新人遗憾排队，生物学家却在蜜月套房里长出了完美蛋白晶体。', originTitle: '太空舱转制药实验' },
     },
   },
   chain_space_hotel_act3: {
@@ -322,6 +347,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '近地轨道主动碎片清除服务确立国际商业典范', market: '轨道环境维保与卫星延寿保险费率下调', tabloid: '清道夫船打捞归还三年前漂丢的新郎鞋' },
     options: {
       launch_magnet_debris_sweepers: { label: '派出电磁清道夫清扫轨道顺便收服务费', outcome: '轨道生态恢复清朗，科技与国际威望顺势再度跃升。', originTitle: '轨道电磁清道夫' },
+      levy_orbital_cork_deposit_bond: { label: '强制每趟航班预缴可退还的瓶塞押金', outcome: '航天公司瞬间学会自带吸尘器，顺便替地面监测网凑足了经费。', originTitle: '轨道瓶塞押金制度' },
     },
   },
   chain_algo_court_act1: {
@@ -339,6 +365,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '预测性算法执法边界争议引发法学界广泛讨论', market: '公民隐私保护与合规法务咨询需求上升', tabloid: '摇车窗问路竟被算法判定“意图违停”' },
     options: {
       fine_drivers_for_thinking_illegal_park: { label: '硬撑系统没错继续按预测模型扣款', outcome: '财政入账稳稳增长，代价是街头怨声和自由红线急速升温。', originTitle: '预测违停提前扣款' },
+      convert_pre_fines_to_warnings: { label: '将预判罚单降级为短信提醒并查代码', outcome: '财政白花一笔审计费，司机们虽不再被错扣，却总觉得手机在盯梢。', originTitle: '预判罚单改短信提醒' },
     },
   },
   chain_algo_court_act3: {
@@ -347,6 +374,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '人工智能司法应用正式确立人类复核宪政边界', market: '可解释人工智能与程序正义审计迎来法规利好', tabloid: '首席法官当庭朗诵痛批算法罚单的长诗' },
     options: {
       ratify_human_appeal_bill: { label: '立法禁止预测惩罚并恢复人类复核权', outcome: '公民自由与社会稳定迎来华丽反弹，留下科技时代经典法治判例。', originTitle: '算法司法复核法案' },
+      mandate_open_jury_algorithm: { label: '保留速裁算法，改由公民陪审团审代码', outcome: '既守住了毫秒效率，又把裁决逻辑彻底摊在了阳光下。', originTitle: '开源算法陪审团' },
     },
   },
   chain_cat_mayor_act1: {
@@ -364,6 +392,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '基层轻松治理氛围推升居民满意度调查结果', market: '镇长同款鱼干伴手礼年销售额突破千万', tabloid: '唯一投反对票的市民竟是邻巷拉布拉多' },
     options: {
       poll_cat_approval_99_percent: { label: '大力宣传橘猫镇长极简施政奇迹', outcome: '民众幸福感与财政口碑同步上涨，连反对派都忍不住想撸两把。', originTitle: '橘猫99%支持率' },
+      publish_sunbeam_civic_charter: { label: '借题发挥发起“晒太阳”极简减政审查', outcome: '几十条没人看懂的陈年杂税被一爪划掉，小商户拍手称快。', originTitle: '晒太阳极简减政令' },
     },
   },
   chain_cat_mayor_act3: {
@@ -372,6 +401,7 @@ export const EVENTS_CHAINS_ZH = {
     media: { state: '跨党派达成预算共识保障公共服务运转', market: '市场欢迎财政确定性落地推动消费信心回升', tabloid: '财长宣布头笔公共开销先买顶级猫罐头' },
     options: {
       pass_budget_via_purr_quorum: { label: '在呼噜声中全票通过年度和谐预算案', outcome: '僵局化解，全城掌声雷动，留下百年政治史最暖心名场面。', originTitle: '呼噜声通过预算案' },
+      endow_town_animal_welfare_fund: { label: '通过精简预算并将周边版税入动物信托', outcome: '两党各自保住了财政原则，全国流浪猫狗喜提终身食堂基金。', originTitle: '小鱼干版税公益信托' },
     },
   },
 };

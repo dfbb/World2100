@@ -367,11 +367,17 @@ describe('event_runner scheduler and resolution rules', () => {
     }
   });
 
-  it('forces 3 escalating warnings on seaLevelRisk nations (TUV) in 2035, 2050, 2062 with 3 survival paths', () => {
+  it('forces 3 escalating warnings on seaLevelRisk nations (TUV) in 2035, 2050, 2062 with 2-option split union', () => {
     const tuv = createCountryState('TUV', makeRng(9));
     const world = createWorldState('TUV', makeRng(9));
 
+    const expectedPrimary = {
+      2035: 'super_seawall',
+      2050: 'cloud_nation',
+      2062: 'floating_city',
+    };
     const seenIds = [];
+    const unionKeys = new Set();
     for (const y of [2035, 2050, 2062]) {
       tuv.year = y;
       world.year = y;
@@ -381,17 +387,19 @@ describe('event_runner scheduler and resolution rules', () => {
       seenIds.push(picked.majorEvent.id);
 
       const keys = picked.majorEvent.options.map((o) => o.key);
-      assert.ok(keys.includes('cloud_nation'), `${y} missing cloud_nation path`);
-      assert.ok(keys.includes('super_seawall'), `${y} missing super_seawall path`);
-      assert.ok(keys.includes('floating_city'), `${y} missing floating_city path`);
+      assert.deepEqual(keys, [expectedPrimary[y], 'wait_and_see'], `${y} should offer 2-option split`);
+      for (const k of keys) unionKeys.add(k);
     }
     assert.deepEqual(seenIds, ['sea_level_warning_2035', 'sea_level_warning_2050', 'sea_level_warning_2062']);
+    assert.ok(unionKeys.has('super_seawall'));
+    assert.ok(unionKeys.has('cloud_nation'));
+    assert.ok(unionKeys.has('floating_city'));
 
-    // Choosing cloud_nation in 2035 saves TUV past 2070 in sim.js
-    tuv.year = 2035;
-    tuv.onceFired.delete('sea_level_warning_2035');
-    const w2035 = pickYearlyEvents(tuv, world, makeRng(2035)).majorEvent;
-    resolveEventOption(tuv, world, w2035, 'cloud_nation');
+    // Choosing cloud_nation in 2050 saves TUV past 2070 in sim.js
+    tuv.year = 2050;
+    tuv.onceFired.delete('sea_level_warning_2050');
+    const w2050 = pickYearlyEvents(tuv, world, makeRng(2050)).majorEvent;
+    resolveEventOption(tuv, world, w2050, 'cloud_nation');
     assert.equal(tuv.flags.has('cloud_nation'), true);
     tuv.year = 2070;
     const step2070 = stepCountryYear(tuv, { year: 2070 });

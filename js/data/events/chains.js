@@ -28,10 +28,21 @@ const CHAINS_SPEC = [
       effects: { stability: -4, tech: 3, happiness: -2 },
       factions: { scholars: -4 },
     },
+    act2Alt: {
+      key: 'route_memos_to_deputies',
+      effects: { stability: 3, economy: -2, tech: -2, treasury: -4 },
+      factions: { tradition: 5, accel: -6 },
+    },
     act3: {
       key: 'negotiate_cpu_weekend',
       effects: { tech: 5, stability: 5, economy: 4, liberty: 3 },
       factions: { accel: 5, workers: 4 },
+    },
+    act3Alt: {
+      key: 'hire_backup_weekend_cluster',
+      cost: { treasury: 8 },
+      effects: { economy: 7, stability: 4, tech: 6, ecology: -2 },
+      factions: { capitalists: 6, accel: 4, workers: -4 },
     },
   },
   {
@@ -57,11 +68,22 @@ const CHAINS_SPEC = [
       effects: { happiness: 6, economy: 2, stability: -2 },
       factions: { workers: 7, capitalists: -4 },
     },
+    act2Alt: {
+      key: 'pay_friday_retraining_stipend',
+      cost: { treasury: 6 },
+      effects: { tech: 5, economy: 4, stability: 2, happiness: -2 },
+      factions: { scholars: 6, capitalists: 4, workers: -3 },
+    },
     act3: {
       key: 'enact_robot_ubi_dividend',
       effects: { happiness: 8, stability: 6, economy: 3, treasury: -6 },
       setFlags: ['ubi'],
       factions: { workers: 9, accel: 4 },
+    },
+    act3Alt: {
+      key: 'fund_worker_coop_robot_shares',
+      effects: { economy: 7, liberty: 5, stability: 4, tech: 2, treasury: -4 },
+      factions: { capitalists: 5, workers: 5 },
     },
   },
   {
@@ -86,10 +108,20 @@ const CHAINS_SPEC = [
       effects: { treasury: 5, happiness: -6, stability: -4 },
       factions: { workers: -7, capitalists: 5 },
     },
+    act2Alt: {
+      key: 'issue_century_pension_bonds',
+      effects: { cumulativeDebt: 18, happiness: 2, stability: 1, economy: -2 },
+      factions: { workers: 6, capitalists: -5 },
+    },
     act3: {
       key: 'levy_immortal_wealth_tax',
       effects: { treasury: 10, happiness: 6, stability: 5 },
       factions: { workers: 8, capitalists: -8 },
+    },
+    act3Alt: {
+      key: 'incentivize_early_estate_trusts',
+      effects: { economy: 6, tech: 4, liberty: 4, prestige: 2, treasury: -4 },
+      factions: { capitalists: 7, accel: 4, workers: -3 },
     },
   },
   {
@@ -104,20 +136,35 @@ const CHAINS_SPEC = [
     fxKey: null,
     act1Bold: {
       key: 'upload_state_registries',
-      effects: { tech: 5, economy: 4, liberty: 2 },
+      cost: { treasury: 12 },
+      effects: { tech: 4, economy: 2, liberty: 1, stability: -2 },
       setFlags: ['digital_ark'],
-      factions: { accel: 7, globalists: 5 },
+      factions: { accel: 6, globalists: 4, tradition: -7 },
     },
-    act1Safe: { key: 'keep_steel_filing_cabinets', effects: { stability: 3 }, factions: { tradition: 5 } },
+    act1Safe: {
+      key: 'keep_steel_filing_cabinets',
+      effects: { stability: 4, prestige: 1, treasury: 4 },
+      factions: { tradition: 5, nationalists: 4 },
+    },
     act2: {
       key: 'auction_cloud_passports',
       effects: { treasury: 11, prestige: -2, economy: 3 },
       factions: { capitalists: 6, nationalists: -5 },
     },
+    act2Alt: {
+      key: 'vet_digital_fellows_strictly',
+      effects: { prestige: 3, tech: 2, stability: 1, treasury: 2 },
+      factions: { scholars: 6, nationalists: 4 },
+    },
     act3: {
       key: 'sign_sovereign_server_treaty',
       effects: { prestige: 8, tech: 5, stability: 5 },
       factions: { globalists: 8, accel: 5 },
+    },
+    act3Alt: {
+      key: 'host_decentralized_mirror_guild',
+      effects: { liberty: 8, tech: 6, economy: 4, prestige: -1 },
+      factions: { accel: 6, nationalists: 4 },
     },
   },
   {
@@ -141,10 +188,21 @@ const CHAINS_SPEC = [
       effects: { treasury: 8, happiness: 3, economy: 2 },
       factions: { workers: 4, capitalists: -3 },
     },
+    act2Alt: {
+      key: 'dredge_vip_outer_lagoon',
+      cost: { treasury: 8 },
+      effects: { economy: 6, prestige: 3, ecology: -3, stability: 2 },
+      factions: { capitalists: 7, workers: 2 },
+    },
     act3: {
       key: 'rebrand_green_finance_hub',
       effects: { prestige: 7, economy: 5, ecology: 3 },
       factions: { globalists: 6, scholars: 4 },
+    },
+    act3Alt: {
+      key: 'negotiate_maritime_exemptions',
+      effects: { economy: 7, treasury: 12, liberty: 3, prestige: -2 },
+      factions: { capitalists: 8, nationalists: 3 },
     },
   },
   {
@@ -168,10 +226,20 @@ const CHAINS_SPEC = [
       effects: { treasury: 9, economy: 3, stability: -5 },
       factions: { capitalists: 5 },
     },
+    act2Alt: {
+      key: 'freeze_departmental_wallets',
+      effects: { stability: 4, prestige: 2, happiness: -2, treasury: -2 },
+      factions: { scholars: 5, tradition: 4, accel: -5 },
+    },
     act3: {
       key: 'unwind_crypto_with_humor',
       effects: { stability: 6, economy: -3, prestige: 4, happiness: 3 },
       factions: { scholars: 5, workers: 4 },
+    },
+    act3Alt: {
+      key: 'convert_tokens_to_museum_nfts',
+      effects: { economy: 3, happiness: 5, liberty: 2, prestige: -2, treasury: 4 },
+      factions: { accel: 6, capitalists: 4, tradition: -4 },
     },
   },
   {
@@ -195,10 +263,20 @@ const CHAINS_SPEC = [
       effects: { prestige: 5, happiness: 4, treasury: 3 },
       factions: { globalists: 5 },
     },
+    act2Alt: {
+      key: 'auction_tie_for_charity',
+      effects: { prestige: 3, ecology: 3, stability: 3, happiness: 2, treasury: -2 },
+      factions: { scholars: 5, tradition: 4 },
+    },
     act3: {
       key: 'win_accidental_peace_medal',
       effects: { prestige: 10, stability: 5, economy: 3 },
       factions: { globalists: 8, scholars: 5 },
+    },
+    act3Alt: {
+      key: 'codify_blunt_talk_summit_rule',
+      effects: { liberty: 6, prestige: 5, stability: 3, military: 3, economy: 2 },
+      factions: { nationalists: 6, globalists: 4 },
     },
   },
   {
@@ -222,10 +300,20 @@ const CHAINS_SPEC = [
       effects: { happiness: 3, prestige: -3, tech: 4 },
       factions: { scholars: 4, tradition: -4 },
     },
+    act2Alt: {
+      key: 'classify_greenhouse_briefly',
+      effects: { stability: 3, prestige: 2, tech: 1, treasury: -4 },
+      factions: { tradition: 4, scholars: 3 },
+    },
     act3: {
       key: 'host_inspectors_turnip_stew',
       effects: { prestige: 7, stability: 4, ecology: 4 },
       factions: { globalists: 7 },
+    },
+    act3Alt: {
+      key: 'open_source_glow_seed_patent',
+      effects: { tech: 6, ecology: 5, liberty: 4, economy: 2, treasury: -6 },
+      factions: { scholars: 8, accel: 5, capitalists: -4 },
     },
   },
   {
@@ -250,10 +338,20 @@ const CHAINS_SPEC = [
       effects: { prestige: -4, treasury: -5, happiness: -2 },
       factions: { accel: -5, scholars: 3 },
     },
+    act2Alt: {
+      key: 'rebrand_as_acoustic_wind_tunnel',
+      effects: { tech: 3, prestige: -2, stability: -3, treasury: -12 },
+      factions: { accel: 4, workers: -6 },
+    },
     act3: {
       key: 'grow_gourmet_tunnel_mushrooms',
       effects: { treasury: 9, ecology: 5, happiness: 5, economy: 3 },
       factions: { workers: 6, capitalists: 4 },
+    },
+    act3Alt: {
+      key: 'lease_tunnel_as_cold_data_vault',
+      effects: { tech: 7, economy: 6, stability: 3, ecology: -1, treasury: 8 },
+      factions: { accel: 6, capitalists: 6 },
     },
   },
   {
@@ -279,10 +377,20 @@ const CHAINS_SPEC = [
       effects: { happiness: 4, prestige: -3, ecology: 2 },
       factions: { globalists: -4 },
     },
+    act2Alt: {
+      key: 'dim_mirrors_on_tuesdays',
+      effects: { prestige: 4, stability: 2, ecology: -2, happiness: -1 },
+      factions: { globalists: 6, accel: -3 },
+    },
     act3: {
       key: 'share_weather_dial_codes',
       effects: { prestige: 8, ecology: 6, stability: 4 },
       factions: { globalists: 8, scholars: 6 },
+    },
+    act3Alt: {
+      key: 'sell_precision_shade_credits',
+      effects: { economy: 7, tech: 5, ecology: 4, prestige: 1, treasury: 10 },
+      factions: { capitalists: 7, nationalists: 4, globalists: -3 },
     },
   },
   {
@@ -297,20 +405,34 @@ const CHAINS_SPEC = [
     fxKey: 'explosions/firework-burst',
     act1Bold: {
       key: 'commission_giant_duck_mascot',
-      cost: { treasury: 4 },
-      effects: { happiness: 6, prestige: 3 },
-      factions: { workers: 4, tradition: 3 },
+      cost: { treasury: 8 },
+      effects: { happiness: 5, prestige: 2, stability: -1 },
+      factions: { workers: 4, tradition: -3 },
     },
-    act1Safe: { key: 'keep_beige_ministry_logos', effects: { stability: 2 }, factions: { tradition: 2 } },
+    act1Safe: {
+      key: 'keep_beige_ministry_logos',
+      effects: { stability: 3, prestige: 1, treasury: 4 },
+      factions: { tradition: 4 },
+    },
     act2: {
       key: 'sell_plushie_bond_bundles',
       effects: { treasury: 8, economy: 4, happiness: 4 },
       factions: { capitalists: 6 },
     },
+    act2Alt: {
+      key: 'donate_ducks_to_civic_schools',
+      effects: { happiness: 6, liberty: 3, prestige: 3, treasury: -4 },
+      factions: { scholars: 6, workers: 5 },
+    },
     act3: {
       key: 'seat_mascot_on_ethics_board',
       effects: { happiness: 6, stability: 5, liberty: 3 },
       factions: { workers: 6, scholars: 3 },
+    },
+    act3Alt: {
+      key: 'retire_duck_to_national_museum',
+      effects: { prestige: 6, economy: 5, stability: 2, treasury: 8 },
+      factions: { tradition: 5, capitalists: 5 },
     },
   },
   {
@@ -326,19 +448,34 @@ const CHAINS_SPEC = [
     act1Cond: (st) => Number(st?.tech ?? 0) >= 65,
     act1Bold: {
       key: 'prototype_kitchen_fusion_kettle',
-      effects: { tech: 6, ecology: 5, economy: 3 },
-      factions: { accel: 8 },
+      cost: { treasury: 10 },
+      effects: { tech: 5, ecology: 3, economy: 2, stability: -2 },
+      factions: { accel: 7, tradition: -5 },
     },
-    act1Safe: { key: 'stick_to_copper_teapots', effects: { happiness: 2, stability: 2 }, factions: { tradition: 3 } },
+    act1Safe: {
+      key: 'stick_to_copper_teapots',
+      effects: { happiness: 3, stability: 3 },
+      factions: { tradition: 5, workers: 3 },
+    },
     act2: {
       key: 'boil_whole_block_for_free',
       effects: { happiness: 7, economy: 3, treasury: -3 },
       factions: { workers: 7, capitalists: -6 },
     },
+    act2Alt: {
+      key: 'meter_shared_hallway_steam',
+      effects: { stability: 4, economy: 4, tech: 2, happiness: -1, treasury: 8 },
+      factions: { capitalists: 5, tradition: 3, workers: -4 },
+    },
     act3: {
       key: 'license_mini_fusion_appliances',
       effects: { economy: 7, treasury: 10, ecology: 6, tech: 5 },
       factions: { capitalists: 6, accel: 7 },
+    },
+    act3Alt: {
+      key: 'subsidize_open_grid_kettles',
+      effects: { happiness: 7, prestige: 7, ecology: 7, stability: 3, treasury: -8 },
+      factions: { workers: 7, globalists: 6, capitalists: -5 },
     },
   },
   {
@@ -354,20 +491,34 @@ const CHAINS_SPEC = [
     act1Cond: (st) => Number(st?.tech ?? 0) >= 65,
     act1Bold: {
       key: 'tow_inflatable_orbital_inn',
-      cost: { treasury: 9 },
-      effects: { prestige: 6, tech: 5, economy: 3 },
-      factions: { accel: 7, capitalists: 6 },
+      cost: { treasury: 14 },
+      effects: { prestige: 5, tech: 4, economy: 2, ecology: -2 },
+      factions: { accel: 7, capitalists: 5, workers: -5 },
     },
-    act1Safe: { key: 'upgrade_seaside_motels', effects: { happiness: 4, economy: 2 }, factions: { workers: 3 } },
+    act1Safe: {
+      key: 'upgrade_seaside_motels',
+      effects: { happiness: 4, economy: 2, stability: 1 },
+      factions: { workers: 4 },
+    },
     act2: {
       key: 'host_zero_g_champagne_weddings',
       effects: { treasury: 9, prestige: 6, happiness: 4 },
       factions: { capitalists: 6, globalists: 4 },
     },
+    act2Alt: {
+      key: 'lease_module_for_microgravity_labs',
+      effects: { tech: 7, economy: 4, ecology: 2, stability: 2, treasury: 2 },
+      factions: { scholars: 7, accel: 5 },
+    },
     act3: {
       key: 'launch_magnet_debris_sweepers',
       effects: { tech: 6, ecology: 5, prestige: 6 },
       factions: { scholars: 6, accel: 5 },
+    },
+    act3Alt: {
+      key: 'levy_orbital_cork_deposit_bond',
+      effects: { economy: 6, stability: 5, ecology: 3, prestige: 2, treasury: 12 },
+      factions: { globalists: 6, workers: 4, capitalists: -4 },
     },
   },
   {
@@ -392,10 +543,20 @@ const CHAINS_SPEC = [
       effects: { treasury: 5, happiness: -6, liberty: -6 },
       factions: { workers: -6, accel: -3 },
     },
+    act2Alt: {
+      key: 'convert_pre_fines_to_warnings',
+      effects: { liberty: -1, stability: -3, happiness: -2, economy: -1, treasury: -6 },
+      factions: { scholars: 3, workers: -2, accel: -4 },
+    },
     act3: {
       key: 'ratify_human_appeal_bill',
       effects: { liberty: 9, happiness: 6, stability: 5 },
       factions: { scholars: 7, workers: 5 },
+    },
+    act3Alt: {
+      key: 'mandate_open_jury_algorithm',
+      effects: { tech: 7, economy: 6, liberty: 5, stability: 2 },
+      factions: { accel: 6, scholars: 6 },
     },
   },
   {
@@ -410,19 +571,33 @@ const CHAINS_SPEC = [
     fxKey: null,
     act1Bold: {
       key: 'swear_in_tabby_town_mayor',
-      effects: { happiness: 7, prestige: 4, stability: 2 },
-      factions: { workers: 5, tradition: 3 },
+      effects: { happiness: 6, prestige: 3, stability: -2 },
+      factions: { workers: 5, tradition: -4 },
     },
-    act1Safe: { key: 'appoint_career_clerk_mayor', effects: { stability: 2 }, factions: { tradition: 2 } },
+    act1Safe: {
+      key: 'appoint_career_clerk_mayor',
+      effects: { stability: 4, economy: 2 },
+      factions: { tradition: 4, scholars: 3 },
+    },
     act2: {
       key: 'poll_cat_approval_99_percent',
       effects: { happiness: 5, stability: 4, treasury: 4 },
       factions: { globalists: 4 },
     },
+    act2Alt: {
+      key: 'publish_sunbeam_civic_charter',
+      effects: { economy: 6, liberty: 4, prestige: 2, happiness: 1 },
+      factions: { capitalists: 5, tradition: 3 },
+    },
     act3: {
       key: 'pass_budget_via_purr_quorum',
       effects: { stability: 6, happiness: 6, prestige: 5 },
       factions: { workers: 5, scholars: 3 },
+    },
+    act3Alt: {
+      key: 'endow_town_animal_welfare_fund',
+      effects: { economy: 6, ecology: 5, happiness: 3, treasury: 12 },
+      factions: { tradition: 5, workers: 4 },
     },
   },
 ];
@@ -482,6 +657,10 @@ export const CHAIN_EVENTS = CHAINS_SPEC.flatMap((c) => {
         ...c.act2,
         scheduleChain: { id: act3Id, delay: 3 },
       },
+      {
+        ...c.act2Alt,
+        scheduleChain: { id: act3Id, delay: 3 },
+      },
     ],
   };
 
@@ -505,6 +684,9 @@ export const CHAIN_EVENTS = CHAINS_SPEC.flatMap((c) => {
     options: [
       {
         ...c.act3,
+      },
+      {
+        ...c.act3Alt,
       },
     ],
   };

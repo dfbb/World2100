@@ -1,35 +1,29 @@
 export const EVENTS_CULTURE_A_EN = {
   sea_level_warning_2035: {
     title: 'Sea-Level Alert #1: King Tide Floods Parliament Parking',
-    text: 'On spring high tide morning, {country} ministers stepped outside to find official sedans bubbling knee-deep in saltwater while curious crabs convened a meeting on the marble steps. Weather clerks issued Warning #1 ahead of 2070—urge action while concrete is still affordable.',
+    text: 'On spring high tide morning, {country} ministers found official sedans bubbling knee-deep in saltwater while crabs convened on the steps. Weather clerks issued Warning #1 ahead of 2070: build concrete seawalls now, or wait for future coastal tech windows in 2050 and 2062.',
     media: { state: 'Low-lying coastal resilience planning enters first stage', market: 'Seawall contractors and sovereign cloud backups draw bids', tabloid: 'Minister wades to budget floor wearing flip-flops and pinstriped suit' },
     options: {
-      cloud_nation: { label: 'Lease mainland land & launch a Cloud Nation', outcome: 'State registries and citizen IDs migrated safely to distributed servers.', originTitle: 'Cloud Nation Launch' },
-      super_seawall: { label: 'Fund a ring of concrete Super Seawalls', outcome: 'Reinforced coral-shield dikes rose cleanly, drying out parliament parking.', originTitle: 'Super Seawall Build' },
-      floating_city: { label: 'Blueprint a futuristic Floating Sky-Island City', outcome: 'Modular buoyant megastructures entered engineering pads amid cheers.', originTitle: 'Floating City Blueprint', fallbackOutcome: 'Short on immediate cash, you issued emergency sovereign IOUs to float basic seawall pontoons.' },
-      wait_and_see: { label: 'Buy ten thousand rain boots and monitor tides', outcome: 'Cash stayed in drawers as high-tide lines crept half a meter closer.', originTitle: 'Sea-Level Delay' },
+      super_seawall: { label: 'Fund a ring of concrete Super Seawalls', outcome: 'Reinforced dikes rose cleanly, drying out parliament parking at steep fiscal and reef cost.', originTitle: 'Super Seawall Build' },
+      wait_and_see: { label: 'Hold funds for future coastal tech paths', outcome: 'Cash stayed in local pockets as tides crept closer; cloud and floating options remain ahead.', originTitle: 'Sea-Level Delay' },
     },
   },
   sea_level_warning_2050: {
     title: 'Sea-Level Alert #2: Citizens Canoe to Work',
-    text: 'Fifteen years on, Capital Boulevard doubles as a highway at low tide and a Venetian canal at noon; postal workers now carry kayak licenses. Sirens blared Alert #2—without concrete dikes, cloud sovereignty, or floating decks before 2070, maps will turn deep blue.',
+    text: 'Fifteen years on, Capital Boulevard doubles as a highway at low tide and a Venetian canal at noon; postal workers hold kayak licenses. Alert #2 rings loud: migrate into a sovereign Cloud Nation now, or wait for one final floating-city tech window in 2062 before 2070.',
     media: { state: 'Island survival window reaches critical 2050 midpoint', market: 'Modular floating housing and digital residency demand surge', tabloid: 'Courier paddles electric outrigger through chop delivering spill-free curry' },
     options: {
-      cloud_nation: { label: 'Complete full Cloud Nation sovereign migration', outcome: 'Statehood achieved wave-proof immortality in global server vaults.', originTitle: 'Cloud Nation Complete' },
-      super_seawall: { label: 'Raise mega-dikes and pump reclaimed land dry', outcome: 'Towering breakwaters turned back swells, keeping island neighborhoods dry.', originTitle: 'Mega-Seawall Fortress' },
-      floating_city: { label: 'Lift modular Floating City decks above surf', outcome: 'Buoyant steel districts rose effortlessly on rising tides, stunning tourists.', originTitle: 'Floating City Rising', fallbackOutcome: 'Leaning on emergency bond debt, crews welded modular floating decks just clear of high surf.' },
-      wait_and_see: { label: 'Turn daily kayak commutes into a national sport', outcome: 'Rowing form reached Olympic perfection while waves lapped doorframes.', originTitle: 'Second Tide Delay' },
+      cloud_nation: { label: 'Migrate into a sovereign Cloud Nation', outcome: 'Statehood achieved wave-proof immortality on overseas servers, leaving elders wistful.', originTitle: 'Cloud Nation Complete' },
+      wait_and_see: { label: 'Wait on land for 2062 floating-city tech', outcome: 'Budgets stayed onshore and rowing form peaked, leaving one last coastal window ahead.', originTitle: 'Second Tide Delay' },
     },
   },
   sea_level_warning_2062: {
     title: 'Sea-Level Final Alert #3: Only the Radio Tower Shows',
-    text: 'Palm crowns on the highest sandbar now serve passing gulls as floating perches; only the weather bureau’s red steel radio spire pokes above rolling foam. This is Final Boarding Call before the 2070 deadline: digitize, wall off the Pacific, or lift off.',
+    text: 'Palm crowns on the highest sandbar now serve passing gulls as floating perches; only the weather bureau’s red steel radio spire pokes above rolling foam. This is Final Boarding Call before the 2070 deadline: lift a Floating City clear of the waves, or let history rename the reef.',
     media: { state: 'Ultra-low-lying island enters final survival decision window', market: 'Sovereign cloud transition and floating arks hit peak sprint', tabloid: 'Only dry square meter in capital currently sits atop radio station roof' },
     options: {
-      cloud_nation: { label: 'Activate full Cloud Nation & treaty host leases', outcome: 'Even if palms go under, {country} endures forever as Earth’s first Cloud Republic.', originTitle: 'Cloud Republic Ark' },
-      super_seawall: { label: 'Close the final Super Seawall floodgates now', outcome: 'Crews sealed the perimeter against roaring ocean walls, saving dry homes.', originTitle: 'Final Seawall Lock' },
-      floating_city: { label: 'Engage Floating City thrusters and lift off waves', outcome: 'Entire districts floated proudly clear of surging swells, rewriting fate.', originTitle: 'Final Floating City', fallbackOutcome: 'At maximum debt strain, final buoyant steel pontoons lifted core neighborhoods clear of the waves.' },
-      wait_and_see: { label: 'Hand out snorkels and await the 2070 tide', outcome: 'Facing the approaching cutoff, silence chilled deeper than seawater.', originTitle: 'Skipped Final Rescue' },
+      floating_city: { label: 'Engage Floating City decks above the waves', outcome: 'Entire districts floated clear of surging swells, rewriting fate at heavy fiscal and eco cost.', originTitle: 'Final Floating City', fallbackOutcome: 'At maximum debt strain, final buoyant steel pontoons lifted core neighborhoods clear of the waves.' },
+      wait_and_see: { label: 'Save reserves and bet against the 2070 tide', outcome: 'Skipping mega-debt left coffers calmer, yet silence before the 2070 tide ran icy cold.', originTitle: 'Skipped Final Rescue' },
     },
   },
   sea_coral_nursery_dividend: {

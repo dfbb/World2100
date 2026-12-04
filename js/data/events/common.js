@@ -111,8 +111,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: 'explosions/big-explosion',
     options: [
-      { key: 'deploy_sandbags_and_tea', cost: { treasury: 4 }, effects: { stability: 3, happiness: 2, economy: -1 }, factions: { workers: 4 } },
-      { key: 'wait_out_wind_indoors', effects: { economy: -3, happiness: -2, treasury: 1 }, factions: { capitalists: -2 } },
+      { key: 'deploy_sandbags_and_tea', cost: { treasury: 10 }, effects: { stability: 3, happiness: 2, economy: -2 }, factions: { workers: 4 } },
+      { key: 'wait_out_wind_indoors', effects: { economy: -1, happiness: -2, treasury: 6 }, factions: { capitalists: 2 } },
     ],
   },
   {
@@ -132,8 +132,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'build_sponge_city_parks', cost: { treasury: 6 }, effects: { ecology: 4, stability: 3, economy: 1 }, factions: { scholars: 4 } },
-      { key: 'pump_flood_cheaper_later', effects: { economy: -2, happiness: -2, ecology: -1 }, factions: { workers: -3 } },
+      { key: 'build_sponge_city_parks', cost: { treasury: 16 }, effects: { ecology: 4, stability: 3, economy: -1 }, factions: { scholars: 4 } },
+      { key: 'pump_flood_cheaper_later', effects: { treasury: 8, economy: -1, happiness: -2, ecology: -1 }, factions: { capitalists: 3, workers: -2 } },
     ],
   },
   {
@@ -153,8 +153,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: 'fire/meteor',
     options: [
-      { key: 'launch_water_bomber_fleet', cost: { treasury: 5 }, effects: { ecology: 4, happiness: 3 }, factions: { scholars: 4 } },
-      { key: 'hire_goat_brush_grazers', effects: { ecology: 3, treasury: -1, happiness: 2 }, factions: { tradition: 4 } },
+      { key: 'launch_water_bomber_fleet', cost: { treasury: 8 }, effects: { ecology: 5, happiness: 3 }, factions: { scholars: 4 } },
+      { key: 'hire_goat_brush_grazers', effects: { ecology: 3, treasury: 2, stability: 2, happiness: 1 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -174,8 +174,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'finance',
     fxKey: null,
     options: [
-      { key: 'dispatch_duck_armies', effects: { ecology: 4, happiness: 3, economy: 1 }, factions: { workers: 3 } },
-      { key: 'spray_aerial_pesticides', cost: { treasury: 4 }, effects: { economy: 2, ecology: -4 }, factions: { capitalists: 3 } },
+      { key: 'dispatch_duck_armies', cost: { treasury: 10 }, effects: { ecology: 4, happiness: 3, economy: -1 }, factions: { workers: 3 } },
+      { key: 'spray_aerial_pesticides', cost: { treasury: 2 }, effects: { economy: 4, stability: 1, ecology: -4 }, factions: { capitalists: 4 } },
     ],
   },
   {
@@ -237,8 +237,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'install_slope_sensor_mesh', cost: { treasury: 5 }, effects: { stability: 4, tech: 2, ecology: 2 }, factions: { scholars: 4 } },
-      { key: 'reroute_mountain_switchbacks', effects: { economy: -2, stability: 1 }, factions: { workers: -2 } },
+      { key: 'install_slope_sensor_mesh', cost: { treasury: 14 }, effects: { stability: 4, tech: 2, ecology: 1 }, factions: { scholars: 4 } },
+      { key: 'reroute_mountain_switchbacks', effects: { treasury: 6, economy: -1, stability: 1 }, factions: { capitalists: 2, workers: -2 } },
     ],
   },
   {
@@ -301,8 +301,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'finance',
     fxKey: null,
     options: [
-      { key: 'drop_food_import_tariffs', effects: { happiness: 4, economy: 2, treasury: -3 }, factions: { workers: 5, globalists: 3 } },
-      { key: 'publish_thrifty_soup_booklet', effects: { treasury: 2, happiness: -3, prestige: -1 }, factions: { tradition: 2, workers: -4 } },
+      { key: 'drop_food_import_tariffs', effects: { happiness: 3, economy: 1, stability: -1, treasury: -10 }, factions: { workers: 5, globalists: 3, nationalists: -5 } },
+      { key: 'publish_thrifty_soup_booklet', effects: { treasury: 8, ecology: 1, happiness: -2, prestige: -1 }, factions: { tradition: 4, workers: -3 } },
     ],
   },
   {
@@ -343,8 +343,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'finance',
     fxKey: 'explosions/cartoon-pow',
     options: [
-      { key: 'mandate_bright_shrink_stickers', effects: { happiness: 4, liberty: 2, economy: -1 }, factions: { workers: 5 } },
-      { key: 'ignore_tiny_candy_bars', effects: { economy: 2, happiness: -3 }, factions: { capitalists: 4 } },
+      { key: 'mandate_bright_shrink_stickers', effects: { happiness: 4, liberty: 2, economy: -2 }, factions: { workers: 5, capitalists: -3 } },
+      { key: 'ignore_tiny_candy_bars', effects: { economy: 3, treasury: 4, happiness: -3 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -385,8 +385,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'finance',
     fxKey: null,
     options: [
-      { key: 'mine_old_ewaste_landfills', cost: { treasury: 4 }, effects: { ecology: 5, economy: 3, tech: 2 }, factions: { scholars: 4 } },
-      { key: 'fast_track_new_quarry_permits', effects: { economy: 5, treasury: 5, ecology: -4 }, factions: { capitalists: 5 } },
+      { key: 'mine_old_ewaste_landfills', cost: { treasury: 8 }, effects: { ecology: 5, economy: 2, tech: 2 }, factions: { scholars: 4 } },
+      { key: 'fast_track_new_quarry_permits', effects: { economy: 6, treasury: 8, ecology: -4 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -448,8 +448,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'finance',
     fxKey: null,
     options: [
-      { key: 'endorse_flexible_fridays', effects: { happiness: 6, ecology: 2, economy: 1 }, factions: { workers: 6, capitalists: -3 } },
-      { key: 'keep_five_day_factory_bells', effects: { economy: 4, happiness: -2 }, factions: { capitalists: 5 } },
+      { key: 'endorse_flexible_fridays', effects: { happiness: 5, ecology: 2, economy: -1 }, factions: { workers: 6, capitalists: -4 } },
+      { key: 'keep_five_day_factory_bells', effects: { economy: 5, treasury: 4, happiness: -2 }, factions: { capitalists: 5 } },
     ],
   },
   // Politics (8)
@@ -470,8 +470,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: 'explosions/cartoon-pow',
     options: [
-      { key: 'bolt_chairs_and_smile_for_cameras', effects: { stability: 3, prestige: -1, happiness: 2 }, factions: { tradition: 3 } },
-      { key: 'fine_brawlers_into_school_lunch_fund', effects: { happiness: 4, treasury: 3, stability: 2 }, factions: { workers: 5 } },
+      { key: 'bolt_chairs_and_smile_for_cameras', effects: { stability: 4, prestige: -1, happiness: 2 }, factions: { tradition: 4 } },
+      { key: 'fine_brawlers_into_school_lunch_fund', effects: { happiness: 4, treasury: 4, stability: 2 }, factions: { workers: 5 } },
     ],
   },
   {
@@ -512,8 +512,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'broker',
     fxKey: 'explosions/cartoon-pow',
     options: [
-      { key: 'make_clerk_repay_duck_house', effects: { prestige: 4, stability: 3, treasury: 2 }, factions: { workers: 5 } },
-      { key: 'bury_audit_with_media_lunch', cost: { swissFund: 4 }, effects: { stability: 2, prestige: -2 }, factions: { capitalists: 3 } },
+      { key: 'make_clerk_repay_duck_house', effects: { prestige: 4, liberty: 2, stability: -1, treasury: 2 }, factions: { workers: 5, capitalists: -4 } },
+      { key: 'bury_audit_with_media_lunch', cost: { swissFund: 4 }, effects: { stability: 4, economy: 1, prestige: -2 }, factions: { capitalists: 4 }, fallbackOption: { key: 'bury_audit_with_media_lunch', outcomeKey: 'fallbackOutcome', effects: { prestige: -5, stability: -3, liberty: 1 } } },
     ],
   },
   {
@@ -533,8 +533,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'ban_spring_forward_clock_chaos', effects: { happiness: 5, stability: 3, economy: 1 }, factions: { workers: 4 } },
-      { key: 'keep_bi_annual_clock_tradition', effects: { stability: 1, happiness: -2 }, factions: { tradition: 3 } },
+      { key: 'ban_spring_forward_clock_chaos', cost: { treasury: 8 }, effects: { happiness: 4, stability: 2, economy: -1 }, factions: { workers: 4 } },
+      { key: 'keep_bi_annual_clock_tradition', effects: { ecology: 2, economy: 1, stability: 1, happiness: -2 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -554,8 +554,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'host_campus_budget_townhalls', effects: { liberty: 4, happiness: 3, stability: 2 }, factions: { scholars: 5, globalists: 3 } },
-      { key: 'ignore_viral_election_posters', effects: { stability: -1, liberty: -2 }, factions: { tradition: 4 } },
+      { key: 'host_campus_budget_townhalls', cost: { treasury: 10 }, effects: { liberty: 4, happiness: 3, stability: -1 }, factions: { scholars: 5, globalists: 3 } },
+      { key: 'ignore_viral_election_posters', effects: { stability: 3, economy: 1, liberty: -2 }, factions: { tradition: 5 } },
     ],
   },
   {
@@ -575,8 +575,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'turn_libraries_into_24h_cafes', cost: { treasury: 4 }, effects: { happiness: 5, tech: 3, stability: 2 }, factions: { scholars: 5, workers: 4 } },
-      { key: 'keep_quiet_nine_to_five_hours', effects: { treasury: 2, stability: 1 }, factions: { tradition: 3 } },
+      { key: 'turn_libraries_into_24h_cafes', cost: { treasury: 12 }, effects: { happiness: 4, tech: 3, stability: 1 }, factions: { scholars: 5, workers: 4 } },
+      { key: 'keep_quiet_nine_to_five_hours', effects: { treasury: 8, stability: 2 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -596,8 +596,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'finance',
     fxKey: null,
     options: [
-      { key: 'repeal_absurd_1890s_bylaws', effects: { economy: 4, liberty: 3, tech: 2 }, factions: { capitalists: 5, accel: 4 } },
-      { key: 'keep_double_signature_reviews', effects: { stability: 3, economy: -1 }, factions: { tradition: 4 } },
+      { key: 'repeal_absurd_1890s_bylaws', effects: { economy: 4, liberty: 3, tech: 2, stability: -2 }, factions: { capitalists: 5, accel: 4, tradition: -4 } },
+      { key: 'keep_double_signature_reviews', effects: { stability: 4, prestige: 1, economy: -1 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -617,8 +617,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'protect_satirical_murals_as_art', effects: { liberty: 5, happiness: 4, prestige: 3 }, factions: { scholars: 4, globalists: 3 } },
-      { key: 'paint_over_gray_before_dawn', effects: { stability: 2, liberty: -4, happiness: -2 }, factions: { hawks: 3 } },
+      { key: 'protect_satirical_murals_as_art', effects: { liberty: 4, happiness: 3, prestige: 2, stability: -4 }, factions: { scholars: 4, globalists: 3, hawks: -5 } },
+      { key: 'paint_over_gray_before_dawn', effects: { stability: 5, economy: 1, liberty: -3, happiness: -2 }, factions: { hawks: 5, tradition: 3 } },
     ],
   },
   // War & Defense (7 — includes nuclear & worldwar cases for classroomMode testing)
@@ -661,8 +661,8 @@ const CHOICE_EVENTS_POOL = [
     fxKey: 'explosions/nuke',
     isNuclearOrCollapse: true,
     options: [
-      { key: 'call_hotline_immediately_laugh', effects: { prestige: 5, stability: 4, liberty: 2 }, factions: { scholars: 6, globalists: 5 } },
-      { key: 'keep_defcon_silent_and_sweat', effects: { military: 3, stability: -4, happiness: -3 }, worldEffects: { doomsdayDelta: 4 }, factions: { hawks: 5 } },
+      { key: 'call_hotline_immediately_laugh', effects: { prestige: 4, stability: 3, liberty: 2, military: -3 }, factions: { scholars: 5, globalists: 4, hawks: -6 } },
+      { key: 'keep_defcon_silent_and_sweat', effects: { military: 5, prestige: 1, stability: -2, happiness: -2 }, factions: { hawks: 6 }, worldEffects: { doomsdayDelta: 4 } },
     ],
   },
   {
@@ -683,8 +683,8 @@ const CHOICE_EVENTS_POOL = [
     fxKey: 'explosions/nuke',
     isNuclearOrCollapse: true,
     options: [
-      { key: 'host_emergency_neutral_truce', effects: { prestige: 7, stability: 5, economy: -1 }, worldEffects: { doomsdayDelta: -4 }, factions: { globalists: 7, scholars: 5 } },
-      { key: 'mobilize_reserves_raise_readiness', cost: { treasury: 8 }, effects: { military: 7, economy: -4, stability: -3 }, worldEffects: { doomsdayDelta: 6 }, factions: { hawks: 8, nationalists: 6 } },
+      { key: 'host_emergency_neutral_truce', cost: { treasury: 10 }, effects: { prestige: 6, stability: 4, military: -3, economy: -1 }, factions: { globalists: 7, scholars: 5, hawks: -6 }, worldEffects: { doomsdayDelta: -4 } },
+      { key: 'mobilize_reserves_raise_readiness', cost: { treasury: 6 }, effects: { military: 8, stability: 1, economy: -3 }, factions: { hawks: 8, nationalists: 6 }, worldEffects: { doomsdayDelta: 6 } },
     ],
   },
   {
@@ -706,8 +706,8 @@ const CHOICE_EVENTS_POOL = [
     isNuclearOrCollapse: true,
     cond: (st) => Boolean(st?.hasNukes) || Number(st?.military ?? 0) >= 65,
     options: [
-      { key: 'invite_joint_fail_safe_inspection', effects: { prestige: 6, stability: 4 }, worldEffects: { doomsdayDelta: -3 }, factions: { scholars: 5 } },
-      { key: 'flex_parade_missiles_at_dawn', effects: { military: 5, prestige: -4 }, worldEffects: { doomsdayDelta: 4 }, factions: { hawks: 6 } },
+      { key: 'invite_joint_fail_safe_inspection', effects: { prestige: 5, stability: 4, military: -3 }, factions: { scholars: 5, hawks: -4 }, worldEffects: { doomsdayDelta: -3 } },
+      { key: 'flex_parade_missiles_at_dawn', effects: { military: 6, stability: 1, prestige: -4 }, factions: { hawks: 6 }, worldEffects: { doomsdayDelta: 4 } },
     ],
   },
   {
@@ -769,8 +769,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'military',
     fxKey: 'explosions/big-explosion',
     options: [
-      { key: 'join_multilateral_sea_patrol', cost: { treasury: 4 }, effects: { prestige: 5, economy: 3, military: 3 }, factions: { globalists: 5, hawks: 4 } },
-      { key: 'arm_merchant_water_cannons', effects: { economy: 2, treasury: 2 }, factions: { capitalists: 4 } },
+      { key: 'join_multilateral_sea_patrol', cost: { treasury: 12 }, effects: { prestige: 4, economy: 3, military: 3 }, factions: { globalists: 5, hawks: 4 } },
+      { key: 'arm_merchant_water_cannons', effects: { economy: 3, treasury: 8, happiness: 1 }, factions: { capitalists: 5 } },
     ],
   },
   // Diplomacy (6)
@@ -812,8 +812,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'diplomacy',
     fxKey: 'explosions/cartoon-pow',
     options: [
-      { key: 'deescalate_with_cheese_tasting', effects: { economy: 3, prestige: 4, happiness: 2 }, factions: { globalists: 6 } },
-      { key: 'slap_retaliatory_sauce_duties', effects: { treasury: 4, prestige: -2, economy: -2 }, factions: { nationalists: 5 } },
+      { key: 'deescalate_with_cheese_tasting', cost: { treasury: 6 }, effects: { economy: 3, prestige: 3, happiness: 2, stability: -2 }, factions: { globalists: 6, nationalists: -5 } },
+      { key: 'slap_retaliatory_sauce_duties', effects: { treasury: 10, stability: 3, prestige: -2, economy: -2 }, factions: { nationalists: 6 } },
     ],
   },
   {
@@ -854,8 +854,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'diplomacy',
     fxKey: 'explosions/firework-burst',
     options: [
-      { key: 'build_bamboo_solar_pavilion', cost: { treasury: 5 }, effects: { prestige: 6, ecology: 3, tech: 2 }, factions: { globalists: 5, scholars: 4 } },
-      { key: 'rent_modest_coffee_kiosk', effects: { treasury: 2, prestige: 2 }, factions: { capitalists: 2 } },
+      { key: 'build_bamboo_solar_pavilion', cost: { treasury: 14 }, effects: { prestige: 5, ecology: 3, tech: 2 }, factions: { globalists: 5, scholars: 4 } },
+      { key: 'rent_modest_coffee_kiosk', effects: { treasury: 8, economy: 1, prestige: 2 }, factions: { capitalists: 4 } },
     ],
   },
   {
@@ -875,8 +875,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'diplomacy',
     fxKey: null,
     options: [
-      { key: 'sign_mutual_tourist_visa_waivers', effects: { economy: 4, happiness: 4, prestige: 4 }, factions: { globalists: 6 } },
-      { key: 'keep_strict_paper_visas', effects: { stability: 3, economy: -1 }, factions: { nationalists: 4 } },
+      { key: 'sign_mutual_tourist_visa_waivers', effects: { economy: 4, happiness: 3, prestige: 3, stability: -2 }, factions: { globalists: 6, nationalists: -5 } },
+      { key: 'keep_strict_paper_visas', effects: { stability: 4, treasury: 6, economy: -1 }, factions: { nationalists: 5 } },
     ],
   },
   {
@@ -896,8 +896,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'diplomacy',
     fxKey: null,
     options: [
-      { key: 'share_antarctic_sauna_and_data', effects: { prestige: 5, tech: 3, ecology: 3 }, factions: { scholars: 6, globalists: 5 } },
-      { key: 'keep_hut_strictly_sovereign', effects: { stability: 2, prestige: 1 }, factions: { nationalists: 3 } },
+      { key: 'share_antarctic_sauna_and_data', cost: { treasury: 6 }, effects: { prestige: 4, tech: 3, ecology: 3, military: -1 }, factions: { scholars: 6, globalists: 5 } },
+      { key: 'keep_hut_strictly_sovereign', effects: { stability: 3, military: 2, prestige: 1 }, factions: { nationalists: 5 } },
     ],
   },
   // Tech (6)
@@ -918,8 +918,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'tech',
     fxKey: null,
     options: [
-      { key: 'mount_road_scanners_on_buses', cost: { treasury: 4 }, effects: { tech: 4, stability: 3, happiness: 3 }, factions: { accel: 5 } },
-      { key: 'pay_cyclists_per_pothole_photo', effects: { happiness: 4, treasury: -2 }, factions: { workers: 4 } },
+      { key: 'mount_road_scanners_on_buses', cost: { treasury: 8 }, effects: { tech: 4, stability: 3, happiness: 2 }, factions: { accel: 5 } },
+      { key: 'pay_cyclists_per_pothole_photo', effects: { happiness: 4, ecology: 2, treasury: -2 }, factions: { workers: 4 } },
     ],
   },
   {
@@ -960,8 +960,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'tech',
     fxKey: 'fire/meteor',
     options: [
-      { key: 'fund_high_school_satellite_club', cost: { treasury: 4 }, effects: { tech: 5, prestige: 4, happiness: 3 }, factions: { scholars: 6, accel: 5 } },
-      { key: 'focus_on_model_rockets_on_field', effects: { happiness: 3, tech: 1 }, factions: { tradition: 3 } },
+      { key: 'fund_high_school_satellite_club', cost: { treasury: 12 }, effects: { tech: 5, prestige: 3, happiness: 3 }, factions: { scholars: 6, accel: 5 } },
+      { key: 'focus_on_model_rockets_on_field', effects: { happiness: 4, stability: 2, tech: 1 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -981,8 +981,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'tech',
     fxKey: null,
     options: [
-      { key: 'host_weekend_civic_hackathon', effects: { tech: 4, liberty: 3, happiness: 2 }, factions: { accel: 5, scholars: 4 } },
-      { key: 'contract_legacy_it_vendor', cost: { treasury: 5 }, effects: { stability: 2, economy: 2 }, factions: { capitalists: 4 } },
+      { key: 'host_weekend_civic_hackathon', effects: { tech: 4, liberty: 3, happiness: 2, stability: -1 }, factions: { accel: 5, scholars: 4 } },
+      { key: 'contract_legacy_it_vendor', cost: { treasury: 4 }, effects: { stability: 4, economy: 3 }, factions: { capitalists: 4 } },
     ],
   },
   {
@@ -1002,8 +1002,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'reward_composters_with_bus_rides', effects: { ecology: 5, happiness: 4, treasury: -2 }, factions: { workers: 4, scholars: 4 } },
-      { key: 'fine_wrong_recycling_bins', effects: { treasury: 4, ecology: 3, happiness: -2 }, factions: { tradition: 2 } },
+      { key: 'reward_composters_with_bus_rides', effects: { ecology: 4, happiness: 4, treasury: -10 }, factions: { workers: 4, scholars: 4 } },
+      { key: 'fine_wrong_recycling_bins', effects: { treasury: 10, ecology: 3, stability: 1, happiness: -2 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -1023,8 +1023,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'build_shaded_courier_express_lanes', cost: { treasury: 4 }, effects: { economy: 4, ecology: 4, happiness: 3 }, factions: { workers: 5 } },
-      { key: 'ticket_sidewalk_scooters', effects: { stability: 3, treasury: 3, economy: -1 }, factions: { tradition: 4 } },
+      { key: 'build_shaded_courier_express_lanes', cost: { treasury: 10 }, effects: { economy: 4, ecology: 4, happiness: 2 }, factions: { workers: 5 } },
+      { key: 'ticket_sidewalk_scooters', effects: { stability: 4, treasury: 8, economy: -1 }, factions: { tradition: 4 } },
     ],
   },
   // Weird & Collapse / Pandemic / Interstellar (6 — includes collapse cases for classroomMode!)
@@ -1045,8 +1045,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: null,
     options: [
-      { key: 'subsidize_free_clinic_shots', cost: { treasury: 4 }, effects: { le: 0.8, stability: 3, happiness: 3 }, factions: { scholars: 5, workers: 4 } },
-      { key: 'encourage_remote_pajama_week', effects: { happiness: 4, economy: -2, stability: 2 }, factions: { accel: 3 } },
+      { key: 'subsidize_free_clinic_shots', cost: { treasury: 6 }, effects: { le: 0.8, stability: 4, happiness: 2 }, factions: { scholars: 5, workers: 4 } },
+      { key: 'encourage_remote_pajama_week', effects: { happiness: 4, liberty: 2, economy: -2, stability: 1 }, factions: { accel: 3 } },
     ],
   },
   {
@@ -1067,8 +1067,8 @@ const CHOICE_EVENTS_POOL = [
     fxKey: 'explosions/big-explosion',
     isNuclearOrCollapse: true,
     options: [
-      { key: 'livestream_open_gold_vault_audit', effects: { stability: 6, prestige: 4, happiness: 3 }, factions: { scholars: 5 } },
-      { key: 'freeze_withdrawals_over_weekend', effects: { treasury: 3, stability: -6, happiness: -5 }, factions: { capitalists: -4, workers: -5 } },
+      { key: 'livestream_open_gold_vault_audit', cost: { treasury: 14 }, effects: { stability: 3, prestige: 3, happiness: 1, military: -2 }, factions: { scholars: 4, hawks: -4 } },
+      { key: 'freeze_withdrawals_over_weekend', effects: { treasury: 16, economy: 2, stability: -3, happiness: -4 }, factions: { capitalists: 4, workers: -5 } },
     ],
   },
   {
@@ -1152,8 +1152,8 @@ const CHOICE_EVENTS_POOL = [
     speakerRole: 'interior',
     fxKey: 'explosions/cartoon-pow',
     options: [
-      { key: 'frame_ticket_in_science_museum', effects: { happiness: 6, prestige: 4, tech: 2 }, factions: { scholars: 4 } },
-      { key: 'fine_citizen_for_unlicensed_fog', effects: { treasury: 4, stability: 2 }, factions: { tradition: 3 } },
+      { key: 'frame_ticket_in_science_museum', cost: { treasury: 6 }, effects: { happiness: 5, prestige: 3, tech: 2 }, factions: { scholars: 4 } },
+      { key: 'fine_citizen_for_unlicensed_fog', effects: { treasury: 12, stability: 3 }, factions: { tradition: 4 } },
     ],
   },
 ];

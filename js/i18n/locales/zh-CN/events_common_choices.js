@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_ZH = {
     media: { state: '政务经费公开核查机制严审异常个人报销项目', market: '公共部门透明廉政审计获得舆论坚定支持', tabloid: '全国宠鸭网友吐槽那只鸭住得比人还讲究' },
     options: {
       make_clerk_repay_duck_house: { label: '责令自掏腰包退赔并公开道歉立规矩', outcome: '透明度满分，清廉威望与民众信任度飙升。', originTitle: '公款鸭屋自费退赔' },
-      bury_audit_with_media_lunch: { label: '动用瑞士私房钱摆平主编撤下头条', outcome: '今天报纸安静了，但秘密账本又重重记了一笔把柄。', originTitle: '黑金买断鸭屋丑闻' },
+      bury_audit_with_media_lunch: { label: '动用瑞士私房钱摆平主编撤下头条', outcome: '今天报纸安静了，但秘密账本又重重记了一笔把柄。', originTitle: '黑金买断鸭屋丑闻', fallbackOutcome: '瑞士暗账余额不足，主编礼貌拒吃了这顿工作餐，次日头版高清刊出鸭屋全景。' },
     },
   },
   com_pol_daylight_savings_repeal: {

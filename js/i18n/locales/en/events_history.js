@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_buffered: 'Strong underlying output and tech talent absorbed the selloff—even scooping up cheap lab engineers.',
         outcome_bruised: 'Thin local tech parks buckled under valuation losses as new software offices unplugged neon signs.',
       },
+      poach_dotcom_engineers: { label: 'Poach laid-off coders with fast visas', outcome: 'Local indices wobbled while labs hired former paper millionaires at half price.', originTitle: 'Dot-Com Talent Poach', fallbackOutcome: 'Closed channels kept hiring modest, welcoming home a few alumni coders.' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_held: 'Steady institutional nerves and allied radar sharing restored calm skies and diplomatic poise.',
         outcome_rattled: 'Sudden airspace shock tangled freight schedules and rattled both retail growth and confidence.',
       },
+      keep_civil_aviation_rights: { label: 'Sunset extra surveillance & keep travel open', outcome: 'Travelers kept shoes and dignity while security chiefs fumed at hearings.', originTitle: 'Security Sunset Clause', fallbackOutcome: 'High nerves trimmed the bill down to sparing paperback novels from inspection.' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_deterred: 'Formidable readiness and rugged lines gave expedition convoys pause, keeping losses modest.',
         outcome_shocked: 'Overwhelming airlift power breached mountain passes, bruising output, morale, and order.',
       },
+      seek_tribal_neutrality_pact: { label: 'Broker tribal elders neutrality corridor', outcome: 'Valleys stayed quieter, though hawks slammed the pact as polite surrender.', originTitle: 'Tribal Neutrality Pact', fallbackOutcome: 'Three kettles of tea bought a fragile mule path for winter flour convoys.' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_upgraded: 'High tech readiness and capital depth moved factories smoothly up the value chain into fat margins.',
         outcome_hollowed: 'Low-cost imports swept away assembly orders, leaving rust-belt storefronts dark.',
       },
+      impose_safeguard_quotas: { label: 'Slap safeguard quotas to shield legacy mills', outcome: 'Mill towns kept shifts running while department-store socks quietly got pricier.', originTitle: 'Mill Safeguard Quotas', fallbackOutcome: 'Customs clerks stamped modest seasonal buffers on imported yarn bales.' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_insulated: 'Deep reserves and nimble markets absorbed safe-haven flows, boosting financial prestige.',
         outcome_pressured: 'Giant currency-bloc gravity squeezed small exporters with exchange friction.',
       },
+      shadow_euro_clearing_corridor: { label: 'Open offshore euro clearing for fee windfalls', outcome: 'Coins stayed sovereign while city desks scooped up continental bond clearing.', originTitle: 'Offshore Euro Clearing', fallbackOutcome: 'Narrow channels limited rollout to dual-currency ATMs for visiting tourists.' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_deterred: 'Strong deterrence or strategic cards stayed an outright collapse, lifting prestige amidst strain.',
         outcome_shocked: 'Overwhelming strike power shattered transport arteries, kicking off a brutal economic slide.',
       },
+      open_un_inspector_corridors: { label: 'Livestream open warehouse tours for inspectors', outcome: 'Cameras found only stale fertilizer; hawks grimaced as envoys softened.', originTitle: 'Open Inspector Tours', fallbackOutcome: 'Inspectors photographed dusty padlocks and flew home drafting cautious footnotes.' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_contained: 'Solid reserves and disciplined civic order snapped transmission chains early, nudging life expectancy up.',
         outcome_strained: 'Tight hospital wards and thin budgets rattled storefronts and dragged public comfort downward.',
       },
+      keep_ports_open_with_masks: { label: 'Keep ports open with masks & self-checks', outcome: 'Cargo docks and malls kept humming as clinic hotlines blinked red all night.', originTitle: 'Open Ports & Masks', fallbackOutcome: 'Checkpoints stayed light while pharmacies sold out of masks by noon.' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_resilient: 'Ample reserves funded swift seawalls and buoy towers, restoring livelihoods and international esteem.',
         outcome_scarred: 'Cash shortfalls left harbor towns scarred for summers while fishing revenues slumped.',
       },
+      relocate_towns_inland: { label: 'Relocate low villages inland & restore mangroves', outcome: 'Mangroves reclaimed the surf cheaply, though fishermen sighed up on the hills.', originTitle: 'Inland Village Move', fallbackOutcome: 'Slim funds carved out a few dry hillside tent terraces above flood lines.' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_exempted: 'Clout or bloc alliances carved out generous exemptions—sparing heavy plants while drawing green ire.',
         outcome_pressured: 'Diplomatic pressure forced costly kiln retrofits onto factories, raising ecology at real expense.',
       },
+      pilot_domestic_clean_standards: { label: 'Launch domestic clean-tech efficiency pilots', outcome: 'Smokestacks cleared noticeably while heavy industry taped power bills to parliament.', originTitle: 'Clean Efficiency Pilot', fallbackOutcome: 'Modest labs settled for swapping ministry hallway bulbs to fluorescents.' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_deterred: 'Strong forces, bloc umbrellas, or strategic parity calmed nerves and bolstered readiness.',
         outcome_rattled: 'Thin interceptor cover gave bond traders cold sweats and bruised regional morale.',
       },
+      open_six_party_hotline: { label: 'Reopen six-party hotline & freeze talks', outcome: 'Markets exhaled softly as generals grumbled over delayed radar budgets.', originTitle: 'Six-Party Hotline', fallbackOutcome: 'Envoys traded stiff memos over a crackling line, calming jittery traders.' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -251,13 +261,14 @@ export const EVENTS_HISTORY_EN = {
       unveil_touchscreen: { label: 'Launch the all-glass pocket computer', outcome: 'Midnight queues circled the block and a decade-long tech moat opened.', originTitle: 'Smartphone Revolution', fallbackOutcome: 'The sleek launch keynote dazzled buyers everywhere.' },
       refuse_glass_gimmick: { label: 'Kill the slab project and push flip phones', outcome: 'Retro fans cheered, though five-year earnings charts looked bleak.', originTitle: 'Missed Touch Era', fallbackOutcome: 'Clamshell hinges clicked proudly even as rivals sketched glass screens.' },
       defend_keypad_flagship: {
-        label: 'Defend iconic keypad handsets or pivot operating systems',
+        label: 'Double down on tough keypad flagships',
         outcome: 'Beloved legacy handset engineers argued past midnight over whether to drop T9 keys.',
         originTitle: 'Legacy Handset Disruption',
         fallbackOutcome: 'An awkward half-touch, half-keypad hybrid rolled out to polite yawns.',
         outcome_pivoted: 'Deep R&D and capital muscle pivoted software platforms smoothly into smart devices.',
         outcome_disrupted: 'Hardware nostalgia locked out app ecosystems, crashing flagship phone profits.',
       },
+      license_touch_os_early: { label: 'Scrap keypad lines & license touch OS early', outcome: 'Write-offs stung brutally, yet engineers kept a seat inside the smartphone era.', originTitle: 'Early Touch OS Pivot', fallbackOutcome: 'Rushed labs shipped an awkward slider sporting both tiny keys and a stylus.' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_buffered: 'Thick treasury buffers and real-economy anchors absorbed toxic contagion calmly.',
         outcome_frozen: 'Over-leveraged banks choked overnight, freezing jobs and spiking sovereign debt.',
       },
+      guarantee_retail_deposits: { label: 'Borrow big to backstop retail deposits only', outcome: 'Bank-run queues vanished while sovereign debt spiked under foreign lawsuits.', originTitle: 'Retail Deposit Shield', fallbackOutcome: 'Capped guarantees eased panic slightly as savers withdrew partial cash.' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -312,13 +324,14 @@ export const EVENTS_HISTORY_EN = {
       enact_emergency_austerity: { label: 'Sign troika austerity pact for emergency liquidity', outcome: 'ATMs stayed stocked with cash while pots and pans clanged across parliament plaza.', originTitle: 'Troika Austerity Pact', fallbackOutcome: 'Signed an uneasy compromise spending freeze to keep bank clearing alive.' },
       refuse_creditor_diktat: { label: 'Reject troika cuts and shield household pensions', outcome: 'Squares roared defiance against debt collectors as bond yields bolted upward.', originTitle: 'Refused Creditor Diktat', fallbackOutcome: 'Rearranged sovereign payment queues to keep lightbulbs and clinics running.' },
       underwrite_bailout_desk: {
-        label: 'Underwrite neighbor bonds or demand strict fiscal cuts',
+        label: 'Underwrite neighbor bonds to steady zone',
         outcome: 'Core-nation finance chiefs gripped fountain pens, weighing union stability against angry savers.',
         originTitle: 'Euro-Area Bailout Burden',
         fallbackOutcome: 'Approved a narrow credit window chained to monthly audit binders.',
         outcome_anchored: 'Deep treasuries and booming exports anchored currency stability and regional prestige.',
         outcome_drained: 'Covering neighbor deficits dented domestic funds and triggered furious domestic op-eds.',
       },
+      insist_on_treaty_haircuts: { label: 'Refuse blank checks & demand debt haircuts', outcome: 'Domestic taxpayers cheered while southern tabloids drew stern spreadsheets.', originTitle: 'Strict Haircut Line', fallbackOutcome: 'Dawn talks produced only a frosty extension memo nobody dared celebrate.' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_rerouted: 'Robust rail networks and calm coordination cleared bottlenecks and scored green brownie points.',
         outcome_grounded: 'Thin rail links stranded delegates at terminals, bruising weekly retail and travel revenue.',
       },
+      subsidize_airlines_and_hotels: { label: 'Subsidize hotel stays & ease restart rules', outcome: 'Stranded flyers smiled over free buffets as treasury tabs and ash filters wore thin.', originTitle: 'Airline & Hotel Relief', fallbackOutcome: 'Thin coffers covered little beyond extra airport blankets and instant coffee.' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_stabilized: 'Ample treasury cushions and firm institutional calm absorbed demands without fracturing.',
         outcome_fractured: 'Empty coffers could not bridge deep rifts, plunging avenues into costly paralysis.',
       },
+      fast_track_municipal_elections: { label: 'Fast-track local elections to vent pressure', outcome: 'Hashtags turned into campaign flyers—lifting liberty through bumpy transitions.', originTitle: 'Fast-Track Local Vote', fallbackOutcome: 'Rushed ballots opened a pilot council packed with tireless microbloggers.' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -392,13 +407,14 @@ export const EVENTS_HISTORY_EN = {
       audit_coastal_reactors: { label: 'Overhaul seawalls and backup pumps', outcome: 'Contractors billed heavily, yet coastal towns slept slightly easier.', originTitle: 'Reactor Flood Overhaul', fallbackOutcome: 'Modest tech budgets stacked sandbags and throttled coastal output calmly.' },
       coal_backstop_rush: { label: 'Fire up thermal plants to cover baseload', outcome: 'Streetlights stayed bright while air quality monitors coughed.', originTitle: 'Fossil Backup Surge', fallbackOutcome: 'Kept boilers humming steadily even as chimney smoke thickened.' },
       phase_out_or_harden: {
-        label: 'Harden grid resilience or manage exit shock',
+        label: 'Harden coastal reactors or phase down',
         outcome: 'High-tech grids patched safely; fragile grids wrestled rolling blackouts.',
         originTitle: 'Post-Tsunami Grid Shift',
         fallbackOutcome: 'Managed rolling brownouts kept vital hospitals lit while factories paused.',
         outcome_hardened: 'Elite engineering hardened seawalls and sparked advanced safety tech across the grid.',
         outcome_crisis: 'Rapid shutdowns outpaced grid replacements, stinging industry and ecology alike.',
       },
+      import_emergency_lng_bridge: { label: 'Idling units & importing costly emergency LNG', outcome: 'Lights stayed on for households while tanker bills and soot graphs soared.', originTitle: 'Emergency LNG Bridge', fallbackOutcome: 'Tight shipping forced dusty backup coal boilers online through peak winter.' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -430,13 +446,14 @@ export const EVENTS_HISTORY_EN = {
       finance_mega_corridors: { label: 'Bankroll transcontinental rail and docks', outcome: 'Hardhats popped up across three continents and diplomatic clout surged.', originTitle: 'Mega-Corridor Builder', fallbackOutcome: 'Focused funds on one flagship showcase harbor for steady goodwill.' },
       refuse_overseas_loans: { label: 'Tighten foreign lending and fix local pipes', outcome: 'Domestic cash cushions swelled while overseas contractors idled.', originTitle: 'Curbed Overseas Lending', fallbackOutcome: 'Guarded domestic funds closely to patch aging municipal water mains.' },
       audit_port_concession: {
-        label: 'Audit port payback math before handing over pier leases',
+        label: 'Audit payback & sign deep-port concession',
         outcome: 'Caissons sank cleanly into harbor silt while treasury clerks ran break-even sheets.',
         originTitle: 'Port Concession Audit',
         fallbackOutcome: 'Built two barebones container berths waiting patiently for shipping lines.',
         outcome_leveraged: 'Solid revenue forecasts turned the upgraded port into a busy regional trade cash cow.',
         outcome_indebted: 'Thin cargo volume turned sovereign repayments into a lingering budgetary headache.',
       },
+      co_finance_domestic_feeder_rail: { label: 'Skip long lease & self-fund local feeder rail', outcome: 'Pier sovereignty stayed spotless, though domestic budgets built at scenic speed.', originTitle: 'Domestic Feeder Rail', fallbackOutcome: 'Tight budgets focused on fresh sleepers and crisp timetables at older depots.' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -453,13 +470,14 @@ export const EVENTS_HISTORY_EN = {
       pump_at_full_throttle: { label: 'Keep spigots wide open to crush rivals', outcome: 'Rivals bled margins while your own green indicators took a hit.', originTitle: 'Oil Share Price War', fallbackOutcome: 'Maintained steady output defending shelf space in Asian refineries.' },
       refuse_price_war: { label: 'Trim output to steady crude diplomacy', outcome: 'Diplomats praised restraint as drilling conglomerates sulked.', originTitle: 'Oil Output Restraint', fallbackOutcome: 'Calm diplomacy kept crude talks cordial.' },
       absorb_petrodollar_slump: {
-        label: 'Tap sovereign buffers or slash spending',
+        label: 'Tap sovereign buffers to blunt oil slump',
         outcome: 'Deep-pocketed producers held steady; paycheck-to-paycheck exporters cramped.',
         originTitle: 'Petrodollar Slump',
         fallbackOutcome: 'Paused gilded fountain megaprojects to scrape through the low-oil winter.',
         outcome_sovereign_fund: 'Rich sovereign savings smoothed over crude losses without cutting paychecks.',
         outcome_budget_crunch: 'Empty rainy-day funds forced painful subsidy cuts and sudden currency wobbles.',
       },
+      devalue_and_push_non_oil_exports: { label: 'Devalue currency to spur non-oil exports', outcome: 'Imported goods turned painfully pricey while local workshops won fresh orders.', originTitle: 'Non-Oil Export Pivot', fallbackOutcome: 'Currency bumps rattled shoppers as farm and service exports ticked upward.' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_funded: 'Diplomatic clout and allied blocs unlocked hard cash for coral defenses and ecology.',
         outcome_exposed: 'Empty pledges left rising tides knocking louder on low-lying beachfronts.',
       },
+      issue_blue_sovereignty_bonds: { label: 'Self-issue blue-ocean resilience bonds now', outcome: 'Skip slow donor pledges to fund seawalls early, carrying tidy coupon debt.', originTitle: 'Blue Sovereignty Bonds', fallbackOutcome: 'Cautious buyers funded just enough for the first ring of tide-gauge buoys.' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_attracted: 'Predictable institutions drew departing banks and container hubs straight into local coffers.',
         outcome_tangled: 'Cross-channel entanglement snagged fragile supply chains and dented growth.',
       },
+      offer_fast_track_ferry_waivers: { label: 'Subsidize temporary ferry customs waivers', outcome: 'Fresh fish and cheese reached shelves on time while treaty lawyers raised brows.', originTitle: 'Ferry Customs Waivers', fallbackOutcome: 'Ports settled for one narrow overnight express lane for chilled food trucks.' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_rerouted: 'Agile exporters and allied demand turned tariff walls into a tech-upgrade springboard.',
         outcome_squeezed: 'Tariff walls bit straight into narrow factory margins, trimming shifts along coasts.',
       },
+      negotiate_bilateral_exemptions: { label: 'Trade bulk farm purchases for tariff waivers', outcome: 'Exporters exhaled softly while hawks mocked the polite shopping receipt.', originTitle: 'Bilateral Tariff Waiver', fallbackOutcome: 'Envoys flew back clutching vague waiver letters that calmed port jitters.' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_reclaimed: 'Stable governance redirected cheap hydro and GPUs straight into university labs cleanly.',
         outcome_stranded: 'Overbuilt dam capacity sat idle once crypto miners bolted overnight.',
       },
+      convert_hangars_to_render_farms: { label: 'Pivot shuttered mines into VFX render farms', outcome: 'Roaring GPUs swapped coins for monster movies—loud power meters, brisker GDP.', originTitle: 'Mine-to-Render Pivot', fallbackOutcome: 'A few hangars rented idle cards to university weather models to cover power.' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_buffered: 'Deep buffers and strong cash reserves sailed calmly through two stalled shipping weeks.',
         outcome_delayed: 'Just-in-time lines stalled briefly, bumping wholesale delivery prices upward.',
       },
+      airlift_critical_parts_express: { label: 'Charter urgent cargo jets for vital parts', outcome: 'Factories and clinics stayed stocked while freight invoices and jet soot climbed.', originTitle: 'Emergency Parts Airlift', fallbackOutcome: 'Modest cash funded two vintage freighters carrying insulin and espresso beans.' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_held: 'Allied backing and fierce defense held critical cities intact, earning global admiration.',
         outcome_strained: 'Energy disruption and isolation slammed output and civic calm hard.',
       },
+      broker_emergency_grain_corridor: { label: 'Prioritize grain corridors & winter fuel aid', outcome: 'Bread and radiators held steady as generals watched defense funds get trimmed.', originTitle: 'Grain Corridor Relief', fallbackOutcome: 'Border rail queues crawled slowly, keeping flour below panic prices.' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -655,13 +679,14 @@ export const EVENTS_HISTORY_EN = {
       slam_rate_hikes: { label: 'Crank rates aggressively to tame inflation', outcome: 'Home prices cooled while finance ministers abroad caught a cold.', originTitle: 'Aggressive Rate Squeeze', fallbackOutcome: 'Steep borrowing rates tamed domestic prices at global allies expense.' },
       refuse_tightening: { label: 'Hold rates loose to keep growth humming', outcome: 'Stock tickers threw confetti while egg prices kept climbing.', originTitle: 'Loose Rate Gamble', fallbackOutcome: 'Accommodative money kept hiring lively amidst sticky grocery inflation.' },
       defend_fx_reserves: {
-        label: 'Spend FX reserves to steady local coin or float lower',
+        label: 'Spend FX reserves to defend local coin',
         outcome: 'Debt repayment schedules papered the governor’s desk as currency desks sweated daily.',
         originTitle: 'FX Reserve Defense',
         fallbackOutcome: 'Thin reserves covered essential grain imports while street rates drifted.',
         outcome_defended: 'Ample reserves and modest external debt brushed off hot-money outflows cleanly.',
         outcome_devalued: 'Currency speculators pierced shallow reserves, driving import inflation and debt stress.',
       },
+      float_currency_for_exporters: { label: 'Let the coin float to save reserves & export', outcome: 'Exporters and resorts cheered loudly as imported coffee doubled overnight.', originTitle: 'Floating Coin Buffer', fallbackOutcome: 'After a jittery month, central vaults stayed intact without burning gold.' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -678,13 +703,14 @@ export const EVENTS_HISTORY_EN = {
       unleash_foundation_models: { label: 'Unleash commercial foundation models', outcome: 'Tech indices rocketed while white-collar staff browsed welding schools.', originTitle: 'Foundation Model Boom', fallbackOutcome: 'Model startups bloomed rapidly as prompt engineers became dinner-party stars.' },
       refuse_untested_rollout: { label: 'Impose safety pause on public deployments', outcome: 'Ethicists cheered while VCs quietly shipped GPU racks next door.', originTitle: 'Safety Pause Slowdown', fallbackOutcome: 'Cautious review slowed bots cleanly while universities pondered ethics.' },
       pivot_outsourcing_workforce: {
-        label: 'Upskill outsourcing & software hubs into AI orchestrators',
+        label: 'Upskill hubs into AI agent orchestration',
         outcome: 'Night-shift BPO towers pivoted furiously from ticket triage into bot supervision.',
         originTitle: 'AI Outsourcing Shift',
         fallbackOutcome: 'Crash retraining classes held core legacy maintenance contracts steady.',
         outcome_augmented: 'Strong tech literacy turned foundation models into productivity jet fuel across exports.',
         outcome_displaced: 'Entry-level service desks shed shifts quickly, ruffling urban white-collar calm.',
       },
+      certify_human_crafted_services: { label: 'Certify "100% Human-Crafted" service hubs', outcome: 'Clients tired of chatbot loops paid extra, though frontier AI adoption lagged.', originTitle: 'Human-Crafted Seal', fallbackOutcome: 'Trade guilds printed "Zero Hallucinations" badges to steady nervous buyers.' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_EN = {
         outcome_essential: 'Irreplaceable niche tech and open diplomacy turned global subsidies into steady local royalties.',
         outcome_sidelined: 'Without decisive fab bottlenecks, giant foreign subsidies siphoned orders away.',
       },
+      sign_multilateral_chip_commons: { label: 'Skip chokepoint threats for open chip pacts', outcome: 'Summit halls applauded warmly, leaving you less leverage in subsidy wars.', originTitle: 'Open Chip Commons', fallbackOutcome: 'Envoys clapped politely for the group photo, then kept subsidizing home fabs.' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -724,13 +751,14 @@ export const EVENTS_HISTORY_EN = {
       build_gigawatt_clusters: { label: 'Greenlight gigawatt sovereign AI campuses', outcome: 'Tech scores leaped ahead, though nearby rivers ran two degrees warmer.', originTitle: 'Gigawatt AI Campus', fallbackOutcome: 'Tighter caps delivered a sleek mid-sized compute park.' },
       refuse_grid_rationing: { label: 'Make server farms build their own clean power', outcome: 'Households kept power while tech giants sketched backyard wind turbines.', originTitle: 'Self-Powered Servers', fallbackOutcome: 'Spared residential bills as server farms bought roof solar.' },
       auction_clean_rack_power: {
-        label: 'Auction clean compute kilowatts to desperate global AI labs',
+        label: 'Auction clean rack kilowatts at premium',
         outcome: 'Electric meters spun furiously past midnight while tech couriers offered suitcases of cash.',
         originTitle: 'Clean Compute Power Auction',
         fallbackOutcome: 'Leased spare substation sheds modestly to pay down transformer repairs.',
         outcome_monetized: 'Abundant green power and nimble grid investment minted export taxes and fresh tech clout.',
         outcome_browned_out: 'Overbooked substations flickered on hot summer nights, irritating residential voters.',
       },
+      mandate_waste_heat_district_grid: { label: 'Cap new racks & pipe server heat to homes', outcome: 'Residents showered in warm GPU runoff while cloud giants toured desert sites.', originTitle: 'Server Waste-Heat Grid', fallbackOutcome: 'Tight budgets piped free radiator warmth into two blocks beside the racks.' },
     },
   },
   hist_2025_lunar_south_pole_race: {

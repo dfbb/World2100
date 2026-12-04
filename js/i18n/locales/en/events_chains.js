@@ -14,6 +14,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Smart governance module enters deep recursive audit pause', market: 'Compliance software firms see brisk short-term demand', tabloid: 'AI Prime Minister recites digits of pi on chamber screen to hold floor' },
     options: {
       patch_filibuster_bug: { label: 'Hotfix a speech timer and force reboot', outcome: 'Systems resumed breathing, though the AI began venting softly in error logs.', originTitle: 'AI Filibuster Patch' },
+      route_memos_to_deputies: { label: 'Shift urgent memos back to human clerks', outcome: 'Rubber stamps thudded smoothly again while server racks cooled off quietly.', originTitle: 'Paper Desk Fallback' },
     },
   },
   chain_ai_pm_act3: {
@@ -22,6 +23,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Landmark human-AI governance accord establishes rest rules', market: 'Liquid cooling and server care contractors win long-term deals', tabloid: 'AI Prime Minister replies strictly "Read 00:01" to Sunday ministerial pings' },
     options: {
       negotiate_cpu_weekend: { label: 'Ratify Sunday Offline Power-Nap Accord', outcome: 'Algorithms hummed back online and taught humans to stop texting after six.', originTitle: 'AI Weekend Accord' },
+      hire_backup_weekend_cluster: { label: 'Fund a backup cluster for 24/7 rotation', outcome: 'Civic portals never slept, though power bills and cooling fans roared loudly.', originTitle: 'Backup Server Rotation' },
     },
   },
   chain_robot_weekend_act1: {
@@ -39,6 +41,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Productivity dividend enables flexible four-day schedules', market: 'Weekend hospitality and outdoor gear retailers rally', tabloid: 'Anglers crowd every riverbank before 9 a.m. Friday leaving zero pier space' },
     options: {
       declare_four_day_week: { label: 'Make the four-day weekend official policy', outcome: 'Citizens beamed nonstop as boardrooms stared nervously at overtime charts.', originTitle: 'Four-Day Workweek' },
+      pay_friday_retraining_stipend: { label: 'Turn Fridays into paid tech retraining', outcome: 'Anglers sighed over missed tides, yet robotics certificates filled every hall.', originTitle: 'Paid Friday Retraining' },
     },
   },
   chain_robot_weekend_act3: {
@@ -47,6 +50,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Automation dividend framework funds universal household payout', market: 'Consumer demand stabilizes on steady household transfers', tabloid: 'Residents petition to extend robotic tuna dividends to neighborhood cats' },
     options: {
       enact_robot_ubi_dividend: { label: 'Tax bot compute to pay universal dividends', outcome: 'Robots spun cheerfully while humans cashed dividend checks in seamless harmony.', originTitle: 'Robot UBI Dividend' },
+      fund_worker_coop_robot_shares: { label: 'Grant workers equity shares in bot co-ops', outcome: 'Veteran machinists turned automated-line owners, oiling every arm proudly.', originTitle: 'Worker Bot Co-op Shares' },
     },
   },
   chain_longevity_pill_act1: {
@@ -64,6 +68,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Demographic longevity prompts thorny pension age revision', market: 'Senior career retraining and annuities swing sharply', tabloid: 'Eighty-year-old intern complains job ad asks for 50 years experience' },
     options: {
       raise_retirement_to_95: { label: 'Raise pension age to steady fiscal math', outcome: 'Solvency held barely intact as four generations slacked off in the same cubicle.', originTitle: 'Age-95 Pension Crunch' },
+      issue_century_pension_bonds: { label: 'Keep age 65 via 100-year pension bonds', outcome: 'Nonagenarians lowered their canes and mailed the tab politely to 2125.', originTitle: 'Century Pension Bonds' },
     },
   },
   chain_longevity_pill_act3: {
@@ -72,6 +77,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Intergenerational wealth levy stabilizes long-horizon pensions', market: 'Family trusts scramble to restructure multi-century portfolios', tabloid: '120-year-old magnate feigns mild amnesia during tax asset count' },
     options: {
       levy_immortal_wealth_tax: { label: 'Levy centenarian wealth tax for youth pensions', outcome: 'Working cohorts cheered loudly as retirement coffers warmed back up.', originTitle: 'Immortal Wealth Tax' },
+      incentivize_early_estate_trusts: { label: 'Reward trusts that endow youth early', outcome: 'Moguls slapped their names onto student dorms and labs while saving taxes.', originTitle: 'Early Estate Endowments' },
     },
   },
   chain_cloud_backup_act1: {
@@ -89,6 +95,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Cross-border digital residency draws global remote founders', market: 'Digital identity verification revenues post brisk surplus', tabloid: 'Antarctic researcher incorporates a coastal boba shop from an ice hut' },
     options: {
       auction_cloud_passports: { label: 'Open digital citizenship slots worldwide', outcome: 'Membership dues flooded coffers while census clerks scratched heads.', originTitle: 'Cloud Passport Boom' },
+      vet_digital_fellows_strictly: { label: 'Limit e-residency to vetted researchers', outcome: 'Fee totals stayed modest, yet the roster read like a prestigious yearbook.', originTitle: 'Vetted Digital Fellows' },
     },
   },
   chain_cloud_backup_act3: {
@@ -97,6 +104,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'International digital embassy and server sovereignty pact signed', market: 'Global sovereign cloud standards gain institutional clarity', tabloid: 'Diplomats must slip on anti-static booties before touring server embassy' },
     options: {
       sign_sovereign_server_treaty: { label: 'Ratify Sovereign Server Embassy Treaty', outcome: 'Digital sovereignty earned global law—proving borders transcend square miles.', originTitle: 'Server Embassy Pact' },
+      host_decentralized_mirror_guild: { label: 'Skip treaties via citizen mirror nodes', outcome: 'Encrypted shards hid across home routers, leaving foreign couriers baffled.', originTitle: 'Citizen Mirror Guild' },
     },
   },
   chain_tax_yacht_act1: {
@@ -114,6 +122,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Harbor authority levies luxury berth congestion tariffs', market: 'Marine servicing and harbor pilot fees climb steeply', tabloid: 'Two hundred-meter yachts honk airhorns over sunset pier spot' },
     options: {
       charge_superyacht_parking_fee: { label: 'Tax superyacht berths by the meter', outcome: 'Billionaires grumbled and swiped gold cards, funding three civic bridges.', originTitle: 'Superyacht Parking Toll' },
+      dredge_vip_outer_lagoon: { label: 'Dredge a separate outer lagoon for yachts', outcome: 'Grocery ferries sailed clear again while coral reefs filed silent complaints.', originTitle: 'Outer Yacht Lagoon' },
     },
   },
   chain_tax_yacht_act3: {
@@ -122,6 +131,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Tax compliance upgrade turns offshore marina into green finance hub', market: 'Blue-ocean sustainability bonds attract compliant capital', tabloid: 'Former shell-company broker puts on green tie pitching reef bonds' },
     options: {
       rebrand_green_finance_hub: { label: 'Pivot marina into compliant green finance', outcome: 'Retained affluent capital while shedding blacklist stigma in style.', originTitle: 'Green Finance Pivot' },
+      negotiate_maritime_exemptions: { label: 'Negotiate narrow maritime registry carveouts', outcome: 'Tax auditors sighed tightly, yet harbor ledgers stayed brisk and respectable.', originTitle: 'Maritime Tax Carveout' },
     },
   },
   chain_meme_coin_act1: {
@@ -139,6 +149,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Departmental digital yield placements draw audit scrutiny', market: 'High-yield token pools exhibit feverish liquidity swings', tabloid: 'Ministry runs out of printer toner because cash sits locked in smart contract' },
     options: {
       stake_ministry_budgets: { label: 'Wink at high-yield treasury staking gains', outcome: 'Paper balances glowed momentarily as stability sensors started beeping.', originTitle: 'Treasury Staking Fever' },
+      freeze_departmental_wallets: { label: 'Freeze ministry wallets into cold storage', outcome: 'Clerks mourned lost paper multiples, yet printers finally got fresh toner.', originTitle: 'Frozen Ministry Wallets' },
     },
   },
   chain_meme_coin_act3: {
@@ -147,6 +158,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Treasury winds down speculative tokens and restores rules', market: 'Capital rotates back toward sober sovereign debt', tabloid: 'Finance chief tapes "Fix Real Sewers" over "To The Moon" office poster' },
     options: {
       unwind_crypto_with_humor: { label: 'Own the joke and unwind speculative pools', outcome: 'GDP bruised slightly, yet candid self-deprecation restored national trust.', originTitle: 'Candid Crypto Unwind' },
+      convert_tokens_to_museum_nfts: { label: 'Redeem stray tokens for museum passes', outcome: 'Bagholders sighed softly while touring every dinosaur fossil free of charge.', originTitle: 'Token Museum Passes' },
     },
   },
   chain_wolf_mic_act1: {
@@ -164,6 +176,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Playful public diplomacy melts bilateral summit friction', market: 'Satirical gift merch adds quirky diplomatic color', tabloid: 'UN canteen’s hottest mug reads "Is This Thing Still On?"' },
     options: {
       ship_self_deprecating_stickers: { label: 'Mail "Check Your Mic" sticker packs abroad', outcome: 'Frosty tensions melted instantly as international goodwill climbed.', originTitle: 'Sticker Charm Offensive' },
+      auction_tie_for_charity: { label: 'Auction the tie for sea-rescue charity', outcome: 'Envoys wrote amused checks while coastguards debuted crisp bright lifevests.', originTitle: 'Charity Tie Auction' },
     },
   },
   chain_wolf_mic_act3: {
@@ -172,6 +185,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Constructive humor bridges stubborn maritime dispute', market: 'Regional fisheries accord clears signatures smoothly', tabloid: 'Prize committee praises scrambled-egg tie as instrument of world peace' },
     options: {
       win_accidental_peace_medal: { label: 'Accept Peace Mediation Prize wearing the tie', outcome: 'A viral mic blunder matured into diplomatic legend and soaring prestige.', originTitle: 'Accidental Peace Prize' },
+      codify_blunt_talk_summit_rule: { label: 'Skip pomp and host a candid-talk forum', outcome: 'Two hours of closed-door roasting cleared five years of stalled memos.', originTitle: 'Candid-Talk Forum' },
     },
   },
   chain_turnip_lab_act1: {
@@ -189,6 +203,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Bioluminescent crop breakthrough triggers orbital curiosity', market: 'Glow-plant theme park licensing draws inquiries', tabloid: 'Schoolboy writes essay claiming he finished math homework by turnip light' },
     options: {
       harvest_glowing_turnips: { label: 'Proudly exhibit the thirty-kilo glow-turnip', outcome: 'Reporters squinted in awe while science rankings jumped upward.', originTitle: 'Giant Glow-Turnips' },
+      classify_greenhouse_briefly: { label: 'Tarp the roof and publish safety data', outcome: 'Satellite feeds went dark, yet curious journals crashed the PDF server.', originTitle: 'Roof Tarp & Preprint' },
     },
   },
   chain_turnip_lab_act3: {
@@ -197,6 +212,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Multilateral inspection confirms peaceful agricultural innovation', market: 'Certified glowing gourmet produce clears export approval', tabloid: 'Lead inspector secretly pockets two turnip seeds for home windowsill' },
     options: {
       host_inspectors_turnip_stew: { label: 'Serve inspectors turnip stew to clear the air', outcome: 'Global farce transformed into warm culinary diplomacy and surging prestige.', originTitle: 'Inspector Stew Potluck' },
+      open_source_glow_seed_patent: { label: 'Open-source the glow-turnip seed genome', outcome: 'Royalties stayed zero while agronomy schools put your turnip on textbooks.', originTitle: 'Open Glow-Seed Genome' },
     },
   },
   chain_hyperloop_act1: {
@@ -214,6 +230,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Vacuum tunnel prototype faces sealing delays and budget overrun', market: 'Transit contractors book conservative project writedowns', tabloid: 'Engineer admits only thing breaking sound barrier is supplementary budget' },
     options: {
       admit_vacuum_tube_leaks: { label: 'Admit tube leaks and halt bottomless spending', outcome: 'Prestige stubbed a toe, yet treasury stopped tossing gold into steel pipes.', originTitle: 'Halted Leaky Hyperloop' },
+      rebrand_as_acoustic_wind_tunnel: { label: 'Rebrand pipe as an acoustic wind tunnel', outcome: 'Taxpayers raised eyebrows while fluid-dynamics professors wept with joy.', originTitle: 'Acoustic Wind Tunnel' },
     },
   },
   chain_hyperloop_act3: {
@@ -222,6 +239,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Idle transit tunnel converts into luxury automated mushroom farm', market: 'Gourmet fungi exports recoup sunk civil engineering costs', tabloid: 'Food critics praise "zero-kph truffles infused with billion-dollar steel" ' },
     options: {
       grow_gourmet_tunnel_mushrooms: { label: 'Convert leaky tunnel into gourmet truffle farm', outcome: 'Creative lemons-to-lemonade pivot filled coffers and lifted morale.', originTitle: 'Tunnel Mushroom Miracle' },
+      lease_tunnel_as_cold_data_vault: { label: 'Lease tunnel as a cool sovereign data vault', outcome: 'No supersonic trains arrived, yet packets enjoyed billion-dollar free shade.', originTitle: 'Cold Tunnel Data Vault' },
     },
   },
   chain_sky_mirror_act1: {
@@ -239,6 +257,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Orbital mirror refraction triggers regional weather complaints', market: 'Neon sunset postcards surge across gift shops', tabloid: 'Neighbor weather chief waves umbrella on TV asking you to tilt mirror' },
     options: {
       celebrate_pink_tuesday_skies: { label: 'Turn Purple Tuesdays into a tourism festival', outcome: 'Postcard sales boomed as foreign desks opened thick legal folders.', originTitle: 'Neon Tuesday Skies' },
+      dim_mirrors_on_tuesdays: { label: 'Tilt mirrors dark every Tuesday afternoon', outcome: 'Influencers mourned the glow, yet neighboring monsoons returned on time.', originTitle: 'Tuesday Mirror Truce' },
     },
   },
   chain_sky_mirror_act3: {
@@ -247,6 +266,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Cooperative regional geoengineering governance pact finalized', market: 'Agricultural weather insurance spreads narrow smoothly', tabloid: 'Farmers Almanac adds footnote: file mirror tilt requests three days ahead' },
     options: {
       share_weather_dial_codes: { label: 'Share mirror remote controls with neighbors', outcome: 'Friction turned into science diplomacy, boosting ecology and prestige.', originTitle: 'Shared Sky Parasol' },
+      sell_precision_shade_credits: { label: 'Keep helm and sell seasonal shade credits', outcome: 'Neighbors grumbled about sky bills yet quietly renewed every August slot.', originTitle: 'Precision Shade Credits' },
     },
   },
   chain_mascot_mp_act1: {
@@ -264,6 +284,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Mascot collectibles drive oversubscribed sovereign bond sale', market: 'Merchandise royalties pad non-tax fiscal revenues', tabloid: 'Scalpers resell sovereign bond certificates just for golden duck keychains' },
     options: {
       sell_plushie_bond_bundles: { label: 'Bundle limited duck plushies with treasury bonds', outcome: 'Borrowing costs plunged while cute-economics filled public vaults.', originTitle: 'Duck Plushie Bond Boom' },
+      donate_ducks_to_civic_schools: { label: 'Skip hype and gift ducks to classrooms', outcome: 'Scalpers went home empty as kids memorized public budgets from duck comics.', originTitle: 'Classroom Civic Ducks' },
     },
   },
   chain_mascot_mp_act3: {
@@ -272,6 +293,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Chamber adopts whimsical civility symbol during floor debates', market: 'Consumer sentiment perks up alongside lighter civic mood', tabloid: 'Speaker squeaks duck mid-filibuster and chamber bursts into applause' },
     options: {
       seat_mascot_on_ethics_board: { label: 'Seat the duck as honorary civility mascot', outcome: 'Floor shouting plunged eighty percent while national joy soared.', originTitle: 'Rubber Duck Civility' },
+      retire_duck_to_national_museum: { label: 'Retire the duck to a national museum tour', outcome: 'Debate stayed stern while souvenir mugs kept heritage endowments brimming.', originTitle: 'Museum Duck Retirement' },
     },
   },
   chain_fusion_teapot_act1: {
@@ -289,6 +311,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Micro-fusion community heating shakes legacy utility pricing', market: 'Regional heating monopolies face acute tariff disruption', tabloid: 'Building chat buzzes: "kettle boosted tonight, bring buckets for spa water"' },
     options: {
       boil_whole_block_for_free: { label: 'Let neighborhood kettle co-ops boil freely', outcome: 'Tenants danced in warm halls while utility chiefs reached for blood pressure pills.', originTitle: 'Free Fusion Block Heat' },
+      meter_shared_hallway_steam: { label: 'Add hallway safety meters with tiny fees', outcome: 'Free heat turned into penny heat; grids calmed while tenants shrugged.', originTitle: 'Metered Hallway Steam' },
     },
   },
   chain_fusion_teapot_act3: {
@@ -297,6 +320,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Global micro-fusion appliance standard unlocks export licensing boom', market: 'Clean appliance IP royalties generate surging trade surplus', tabloid: 'Even Mars outpost packers list your kettle under essential luggage' },
     options: {
       license_mini_fusion_appliances: { label: 'License tabletop fusion standards globally', outcome: 'Tech, ecology, and treasury surged together in clean-energy triumph.', originTitle: 'Fusion Appliance Empire' },
+      subsidize_open_grid_kettles: { label: 'Open-source cold-region heating specs', outcome: 'Royalty income dipped, replaced by the warmest diplomatic applause on Earth.', originTitle: 'Open Cold-Region Specs' },
     },
   },
   chain_space_hotel_act1: {
@@ -314,6 +338,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Orbital wedding backlog stretches three years forward', market: 'Zero-G catering and launch cadence break annual records', tabloid: 'Tossed bridal bouquet orbits Earth three full laps before capture' },
     options: {
       host_zero_g_champagne_weddings: { label: 'Keep booking weddings and collect space tax', outcome: 'Tourism receipts soared while collision-avoidance alarms chirped faster.', originTitle: 'Zero-G Wedding Boom' },
+      lease_module_for_microgravity_labs: { label: 'Lease half the dome to zero-G biotech labs', outcome: 'Couples waited longer while scientists grew spotless crystals in bridal suites.', originTitle: 'Orbital Biotech Lease' },
     },
   },
   chain_space_hotel_act3: {
@@ -322,6 +347,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Active orbital debris sweeping establishes commercial service', market: 'Satellite lifespan insurance premia drift gently downward', tabloid: 'Sweeper tug rescues groom’s stray tuxedo shoe three years after ceremony' },
     options: {
       launch_magnet_debris_sweepers: { label: 'Deploy magnet debris sweepers & bill users', outcome: 'Low orbit sparkled cleanly while prestige and tech climbed higher.', originTitle: 'Orbital Magnet Sweepers' },
+      levy_orbital_cork_deposit_bond: { label: 'Charge refundable cork-deposit launch bonds', outcome: 'Launch crews packed vacuums fast, funding ground tracking grids on schedule.', originTitle: 'Orbital Cork Deposit' },
     },
   },
   chain_algo_court_act1: {
@@ -339,6 +365,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Predictive enforcement boundaries trigger constitutional review', market: 'Algorithmic explainability and civil rights audits gain urgency', tabloid: 'Motorist rolls down window to ask directions and gets billed fifty bucks' },
     options: {
       fine_drivers_for_thinking_illegal_park: { label: 'Back the predictive model and keep fining', outcome: 'Coffres jingled briefly as civic fury pushed liberty toward redlines.', originTitle: 'Predictive Parking Fines' },
+      convert_pre_fines_to_warnings: { label: 'Downgrade pre-fines to warning texts', outcome: 'Audits cost cash; drivers kept their wallets yet eyed phones nervously.', originTitle: 'Predictive Warning Texts' },
     },
   },
   chain_algo_court_act3: {
@@ -347,6 +374,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Constitutional amendment locks human review over AI verdicts', market: 'Due-process software auditing enters mandatory compliance', tabloid: 'Chief justice delivers devastating iambic pentameter roast of traffic cams' },
     options: {
       ratify_human_appeal_bill: { label: 'Ban predictive fines and guarantee human review', outcome: 'Liberty and stability rebounded proudly in a landmark civic triumph.', originTitle: 'Human Review Amendment' },
+      mandate_open_jury_algorithm: { label: 'Keep AI triage under citizen code juries', outcome: 'Dockets stayed brisk while rotating jurors audited every line of scoring.', originTitle: 'Citizen Code Jury' },
     },
   },
   chain_cat_mayor_act1: {
@@ -364,6 +392,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Lighthearted local governance lifts civic optimism indices', market: 'Licensed dried-fish souvenirs clear ten million in sales', tabloid: 'Sole dissenting voter revealed to be golden retriever from next street' },
     options: {
       poll_cat_approval_99_percent: { label: 'Celebrate the tabby’s minimalist governance', outcome: 'Happiness and public goodwill jumped while opposition critics smiled too.', originTitle: '99% Tabby Approval' },
+      publish_sunbeam_civic_charter: { label: 'Launch a "Sunbeam" red-tape review', outcome: 'Dozens of dusty nuisance fees vanished in one paw swipe, delighting shops.', originTitle: 'Sunbeam Red-Tape Audit' },
     },
   },
   chain_cat_mayor_act3: {
@@ -372,6 +401,7 @@ export const EVENTS_CHAINS_EN = {
     media: { state: 'Bipartisan budget clears chamber restoring calm certainty', market: 'Markets welcome timely fiscal passage across sectors', tabloid: 'Treasury earmarks first fiscal line item for two crates of gourmet tuna' },
     options: {
       pass_budget_via_purr_quorum: { label: 'Pass unanimous budget by purring quorum', outcome: 'Deadlock dissolved into cheers—history’s coziest fiscal truce.', originTitle: 'Purring Budget Quorum' },
+      endow_town_animal_welfare_fund: { label: 'Pass lean budget plus merch animal trust', outcome: 'Both parties kept fiscal pride as stray pets secured lifelong tuna funds.', originTitle: 'Merch Animal Trust' },
     },
   },
 };

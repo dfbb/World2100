@@ -94,8 +94,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('CHN'),
     options: [
-      { key: 'declare_dual_sauce_truce', effects: { happiness: 6, stability: 4, prestige: 2 }, factions: { workers: 4, tradition: 4 } },
-      { key: 'tax_bubble_tea_toppings', effects: { treasury: 5, happiness: -2, le: 0.4 }, factions: { scholars: 3 } },
+      { key: 'declare_dual_sauce_truce', cost: { treasury: 6 }, effects: { happiness: 4, stability: 3, prestige: 1 }, factions: { workers: 4, tradition: 4 } },
+      { key: 'tax_bubble_tea_toppings', effects: { treasury: 14, economy: 2, stability: 2, happiness: -2, le: 0.4 }, factions: { scholars: 4 } },
     ],
   },
   {
@@ -186,8 +186,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('JPN'),
     options: [
-      { key: 'automate_midnight_bento', effects: { economy: 4, happiness: 5, tech: 4 }, factions: { accel: 6, capitalists: 4 } },
-      { key: 'keep_human_greeting', effects: { happiness: 4, stability: 3 }, factions: { workers: 5, tradition: 4 } },
+      { key: 'automate_midnight_bento', cost: { treasury: 6 }, effects: { economy: 4, happiness: 4, tech: 4 }, factions: { accel: 6, capitalists: 4, workers: -4 } },
+      { key: 'keep_human_greeting', effects: { happiness: 4, stability: 4 }, factions: { workers: 5, tradition: 4 } },
     ],
   },
   {
@@ -209,8 +209,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('DEU'),
     options: [
-      { key: 'fix_tracks_cancel_fax', cost: { treasury: 9 }, effects: { economy: 4, happiness: 5, tech: 3 }, factions: { accel: 5, workers: 4 } },
-      { key: 'redefine_late_as_15_min', effects: { treasury: 2, happiness: -3, prestige: -2 }, factions: { tradition: 2 } },
+      { key: 'fix_tracks_cancel_fax', cost: { treasury: 18 }, effects: { economy: 3, happiness: 4, tech: 3, stability: -2 }, factions: { accel: 5, workers: 4 } },
+      { key: 'redefine_late_as_15_min', effects: { treasury: 12, stability: 2, economy: 1, happiness: -2, prestige: -2 }, factions: { tradition: 4 } },
     ],
   },
   {
@@ -255,8 +255,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('GBR'),
     options: [
-      { key: 'apologize_and_queue_again', effects: { stability: 5, happiness: 3, prestige: 3 }, factions: { tradition: 5 } },
-      { key: 'install_digital_queue_app', effects: { tech: 3, economy: 2, happiness: -2 }, factions: { accel: 4, tradition: -4 } },
+      { key: 'apologize_and_queue_again', effects: { stability: 4, happiness: 3, prestige: 2, economy: -2 }, factions: { tradition: 5 } },
+      { key: 'install_digital_queue_app', effects: { tech: 4, economy: 3, happiness: -2 }, factions: { accel: 5, tradition: -3 } },
     ],
   },
   {
@@ -439,8 +439,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('KOR'),
     options: [
-      { key: 'export_pop_idols_and_ramen', effects: { prestige: 7, economy: 5, happiness: 3 }, factions: { globalists: 7, capitalists: 5 } },
-      { key: 'subsidize_ice_machines', effects: { happiness: 4, tech: 3, economy: 2 }, factions: { workers: 4 } },
+      { key: 'export_pop_idols_and_ramen', cost: { treasury: 6 }, effects: { prestige: 6, economy: 5, happiness: 2 }, factions: { globalists: 7, capitalists: 5 } },
+      { key: 'subsidize_ice_machines', effects: { happiness: 5, tech: 3, economy: 2 }, factions: { workers: 5 } },
     ],
   },
   {
@@ -485,8 +485,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: 'explosions/cartoon-pow',
     cond: forCountry('ITA'),
     options: [
-      { key: 'outlaw_snapping_spaghetti', effects: { happiness: 6, prestige: 3, stability: 3 }, factions: { tradition: 8, nationalists: 5 } },
-      { key: 'export_moka_espresso_tax', effects: { treasury: 6, economy: 3 }, factions: { capitalists: 4 } },
+      { key: 'outlaw_snapping_spaghetti', effects: { happiness: 5, prestige: 3, stability: 2, liberty: -2 }, factions: { tradition: 8, nationalists: 5, globalists: -4 } },
+      { key: 'export_moka_espresso_tax', effects: { treasury: 12, economy: 4, liberty: 1 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -623,8 +623,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('TUR'),
     options: [
-      { key: 'appoint_stray_cat_guardians', effects: { happiness: 6, prestige: 5, stability: 2 }, factions: { tradition: 4, globalists: 4 } },
-      { key: 'collect_bosphorus_tolls', effects: { treasury: 8, economy: 4 }, factions: { nationalists: 5 } },
+      { key: 'appoint_stray_cat_guardians', cost: { treasury: 6 }, effects: { happiness: 5, prestige: 4, stability: 2 }, factions: { tradition: 4, globalists: 4 } },
+      { key: 'collect_bosphorus_tolls', effects: { treasury: 12, economy: 4, stability: 1 }, factions: { nationalists: 5 } },
     ],
   },
   {
@@ -762,8 +762,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('BTN'),
     options: [
-      { key: 'host_archery_satire_festival', effects: { happiness: 8, ecology: 5, prestige: 4 }, factions: { tradition: 6, scholars: 4 } },
-      { key: 'monetize_carbon_negative_grid', effects: { treasury: 7, ecology: 4, tech: 3 }, factions: { globalists: 5 } },
+      { key: 'host_archery_satire_festival', cost: { treasury: 8 }, effects: { happiness: 6, ecology: 4, prestige: 3 }, factions: { tradition: 6, scholars: 4 } },
+      { key: 'monetize_carbon_negative_grid', effects: { treasury: 10, economy: 2, ecology: 4, tech: 3 }, factions: { globalists: 5 } },
     ],
   },
   {
@@ -831,8 +831,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('RWA'),
     options: [
-      { key: 'ban_single_use_plastics_strict', effects: { ecology: 8, prestige: 6, stability: 3 }, factions: { scholars: 6 } },
-      { key: 'build_drone_blood_network', cost: { treasury: 5 }, effects: { tech: 6, le: 1.2, happiness: 4 }, factions: { accel: 6 } },
+      { key: 'ban_single_use_plastics_strict', effects: { ecology: 7, prestige: 5, stability: 2, economy: -2 }, factions: { scholars: 6, capitalists: -4 } },
+      { key: 'build_drone_blood_network', cost: { treasury: 4 }, effects: { tech: 6, le: 1.2, happiness: 4, economy: 2 }, factions: { accel: 6 } },
     ],
   },
   {
@@ -877,8 +877,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('ARE'),
     options: [
-      { key: 'appoint_ai_minister', effects: { tech: 7, economy: 5, prestige: 5 }, factions: { accel: 8 } },
-      { key: 'cool_every_bus_stop', cost: { treasury: 6 }, effects: { happiness: 6, stability: 3, ecology: -2 }, factions: { workers: 5 } },
+      { key: 'appoint_ai_minister', cost: { treasury: 10 }, effects: { tech: 6, economy: 4, prestige: 4, stability: -2 }, factions: { accel: 8, tradition: -4 } },
+      { key: 'cool_every_bus_stop', cost: { treasury: 4 }, effects: { happiness: 6, stability: 4, economy: 1, ecology: -2 }, factions: { workers: 6 } },
     ],
   },
   {
@@ -900,8 +900,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('NOR'),
     options: [
-      { key: 'electrify_last_fjord_ferry', effects: { ecology: 7, tech: 4, prestige: 5 }, factions: { scholars: 6 } },
-      { key: 'reinvest_global_index_dividends', effects: { treasury: 10, economy: 4, happiness: 3 }, factions: { capitalists: 5 } },
+      { key: 'electrify_last_fjord_ferry', cost: { treasury: 8 }, effects: { ecology: 7, tech: 4, prestige: 4 }, factions: { scholars: 6 } },
+      { key: 'reinvest_global_index_dividends', effects: { treasury: 12, economy: 5, happiness: 3 }, factions: { capitalists: 5 } },
     ],
   },
   {
@@ -946,8 +946,8 @@ export const NATIONS_TOP20_EVENTS = [
     fxKey: null,
     cond: forCountry('NLD'),
     options: [
-      { key: 'bill_split_down_to_cents', effects: { treasury: 6, economy: 4, stability: 2 }, factions: { capitalists: 5 } },
-      { key: 'raise_smart_polder_dikes', cost: { treasury: 6 }, effects: { ecology: 5, tech: 4, stability: 4 }, setFlags: ['super_seawall'], factions: { scholars: 5 } },
+      { key: 'bill_split_down_to_cents', effects: { treasury: 12, economy: 5, stability: 3, happiness: 2 }, factions: { capitalists: 6 } },
+      { key: 'raise_smart_polder_dikes', cost: { treasury: 16 }, effects: { ecology: 4, tech: 4, stability: 3 }, setFlags: ['super_seawall'], factions: { scholars: 5, capitalists: -3 } },
     ],
   },
   {

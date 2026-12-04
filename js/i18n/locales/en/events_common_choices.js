@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_EN = {
     media: { state: 'Expense audit forces restitution over bizarre manor claim', market: 'Public procurement watchdogs demand tight digital receipts', tabloid: 'Pet duck owners note ministry duck enjoyed nicer porch than renters' },
     options: {
       make_clerk_repay_duck_house: { label: 'Order full public repayment & tighter audits', outcome: 'Public trust soared on crisp accountability.', originTitle: 'Repaid Duck House' },
-      bury_audit_with_media_lunch: { label: 'Use discreet Swiss cash to silence editors', outcome: 'Papers went quiet today—leaving one heavier entry in secret ledgers.', originTitle: 'Hushed Duck Scandal' },
+      bury_audit_with_media_lunch: { label: 'Use discreet Swiss cash to silence editors', outcome: 'Papers went quiet today—leaving one heavier entry in secret ledgers.', originTitle: 'Hushed Duck Scandal', fallbackOutcome: 'The Swiss account came up short; editors politely declined lunch and ran the duck villa on page one.' },
     },
   },
   com_pol_daylight_savings_repeal: {

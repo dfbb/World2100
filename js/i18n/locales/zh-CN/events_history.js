@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_buffered: '厚实的宏观体量与科技底蕴消化了跨洋抛压，少数优质实验室反倒低价捡回一批人才。',
         outcome_bruised: '本土薄弱的科技园区没能顶住估值雪崩，几家刚挂牌的软件社连夜摘下了霓虹招牌。',
       },
+      poach_dotcom_engineers: { label: '趁低发签证打包挖角失业程序员', outcome: '本土股市晃了半天，实验室却用半价薪水招满了一整层硅谷逃兵。', originTitle: '低价挖角科网工程师', fallbackOutcome: '对外渠道偏窄，只能发几封客气邮件把本国留洋程序员请回来。' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_held: '凭借严密制度稳定性与盟友协防，秩序迅捷恢复且国际威望逆势上扬。',
         outcome_rattled: '突发安全震荡击穿机场调度，经济增速与治安满意度同时被扯出一道口子。',
       },
+      keep_civil_aviation_rights: { label: '加设司法日落条款并保留基本通关权', outcome: '机场保留了穿鞋尊严与货运效率，代价是情报高官在听证会上拍碎了茶杯。', originTitle: '安检日落条款', fallbackOutcome: '局势紧张令日落条款被迫缩水，仅勉强守住了旅客随身书报免审。' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_deterred: '高昂的常规军备与防线令远征车队望而却步，全国以轻度摩擦守住了山地门户。',
         outcome_shocked: '实力悬殊下重要关隘被闪电突破，经济、民生与秩序遭到多年难愈的重创。',
       },
+      seek_tribal_neutrality_pact: { label: '召集部族长老斡旋停火与中立走廊', outcome: '山谷少响了几轮炮声，只是主战派指责这份协议写得像委婉投降书。', originTitle: '山谷部族中立斡旋', fallbackOutcome: '长老茶会喝光三壶红茶，仅换来一条勉强通行的骡马粮道。' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_upgraded: '凭借厚实的研发与经济底座顺利跃升为高端配套中心，利润率不降反升。',
         outcome_hollowed: '低端订单像潮水般外流，部分铁锈城区的百货大楼贴出了清仓告示。',
       },
+      impose_safeguard_quotas: { label: '启动临时纺织配额硬护老厂饭碗', outcome: '老厂工人们欢呼续命五年，超市里的袜子价格也顺便悄悄涨了一截。', originTitle: '老工业带配额护盘', fallbackOutcome: '海关表册堆满桌面，只给几类棉纱拉上了象征性的缓冲闸门。' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_insulated: '强劲经济体量与充裕金库反而吸收了避险资本，本币威望更上一层。',
         outcome_pressured: '受邻区超大货币圈磁吸挤压，外贸小微企业面临着汇兑与成本双重压力。',
       },
+      shadow_euro_clearing_corridor: { label: '开放离岸欧元清算通道抢赚过路费', outcome: '本币照用不误，金融城却顺手把半个大陆的债券清算生意搬进了自家机房。', originTitle: '离岸欧元清算枢纽', fallbackOutcome: '跨境接口受限，银行只来得及给游客多装了几台双币取款机。' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_deterred: '凭借威慑军备或战略底牌令对手心生忌惮，边防稳住并赢得了空前威望。',
         outcome_shocked: '面对压倒性立体突击，关键枢纽与经济动脉遭受重挫，恢复期漫长而艰难。',
       },
+      open_un_inspector_corridors: { label: '敞开仓库大门请核查员现场直播拆箱', outcome: '镜头前只拍出几箱过期化肥，国际舆论略显松动，军方鹰派却脸色铁青。', originTitle: '直播迎检透明博弈', fallbackOutcome: '核查团拍完仓库封条就匆匆登机，只留下一份措辞谨慎的附录。' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_contained: '充足财政与有序执行力将传播链精准掐断在口岸与病房内，人均预期寿命反升。',
         outcome_strained: '医疗冗余不足叠加财政紧张，街头口罩涨价与医院挤兑拉低了短期民生分。',
       },
+      keep_ports_open_with_masks: { label: '保持口岸畅通，仅派发口罩与自愿申报', outcome: '货运与商场保住了人气，代驾和急诊室却同时拉响了连轴转警报。', originTitle: '口岸畅通口罩应对', fallbackOutcome: '口岸按兵不动，药店门口的板蓝根和口罩倒是先售罄了。' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_resilient: '凭借充裕财政迅速兜底重建防波堤与预警塔，灾民安居而国际声誉逆势上升。',
         outcome_scarred: '预算拮据导致重建步履维艰，渔港经济与居民心理创伤持续了好几个夏天。',
       },
+      relocate_towns_inland: { label: '把低洼渔村整体迁往高地并退滩还林', outcome: '红树林重新占领了海岸线，省下水泥钱却让老渔民对着山坡直叹气。', originTitle: '渔村内迁红树林', fallbackOutcome: '搬迁预算拮据，只先在半山腰划出几片临时帐篷高地。' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_exempted: '凭借庞大工业体量或盟友掩护成功绕开刚性约束，工厂继续冒烟却遭到全球环保派唾骂。',
         outcome_pressured: '在多边舆论压迫下被迫接受高价技改指标，工业老板捂着钱包开始了绿色改造。',
       },
+      pilot_domestic_clean_standards: { label: '先推本土清洁能效试点换取绿牌口碑', outcome: '烟囱确实淡了两分，只是重工协会连夜把电费账单贴满了议会布告栏。', originTitle: '本土清洁能效试点', fallbackOutcome: '技术储备尚浅，只能先把部委大楼的走廊白炽灯换成节能灯。' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_deterred: '凭借雄厚军力、盟友保护伞或反制底牌稳住阵脚，街市照常运转且外交加分。',
         outcome_rattled: '反导拦截网捉襟见肘，资本市场与周边渔港同时陷入一阵不安的冷汗。',
       },
+      open_six_party_hotline: { label: '重启多方热线与粮食能源换冻结核谈', outcome: '股市和市民松了半口气，将军们则抱怨谈判桌上浪费了采购雷达的好时机。', originTitle: '多方热线外交斡旋', fallbackOutcome: '热线拨通三分钟后变成互相念稿，至少股市没再继续跳水。' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -251,13 +261,14 @@ export const EVENTS_HISTORY_ZH = {
       unveil_touchscreen: { label: '发布划时代全触控智能终端', outcome: '全球消费者连夜排队买单，科技赛道直接拉开代差。', originTitle: '触屏革命引爆', fallbackOutcome: '新品发布会顺利落幕，整条产业链随之步入触屏年代。' },
       refuse_glass_gimmick: { label: '砍掉触屏立项，专攻折叠翻盖', outcome: '情怀党狂喜，只是利润表在五年后显得格外刺眼。', originTitle: '错过触屏浪潮', fallbackOutcome: '守住了经典翻盖工程哲学，可惜未来订单悄然缩水。' },
       defend_keypad_flagship: {
-        label: '捍卫老牌实体键盘王国还是紧急掉头跟进',
+        label: '押注耐摔实体键盘旗舰守住老粉',
         outcome: '昔日霸主研发部彻夜亮灯，高管们争吵着要不要扔掉引以为傲的九宫格按钮。',
         originTitle: '键盘巨头触屏冲击',
         fallbackOutcome: '传统大厂勉强推出一款半触控半键盘怪胎机，不料销量惨淡。',
         outcome_pivoted: '过硬的研发底子与充裕资金支撑生态迅速转舵，传统电子巨轮稳稳驶入智能时代。',
         outcome_disrupted: '路径依赖锁死了软件转型，曾经称霸全球街头的国民手机品牌利润在几年内雪崩。',
       },
+      license_touch_os_early: { label: '忍痛砍掉键盘产线，高价授权触屏系统', outcome: '老厂裁员与授权费疼得龇牙咧嘴，但至少没沦为砸核桃专用机博物馆。', originTitle: '忍痛转向触屏生态', fallbackOutcome: '研发转弯太慢，勉强凑出一款既带滑盖键盘又带电阻笔的混血机。' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_buffered: '丰厚的国库储备与稳健实业底盘顺利吸干了外溢毒账，银行稳步度险。',
         outcome_frozen: '高杠杆影子银行一夜窒息，房价与岗位双双冰封并拖累国债急剧攀升。',
       },
+      guarantee_retail_deposits: { label: '举债全额兜底居民储蓄，让债权人吞亏', outcome: '取款机前长队散去，主权债务曲线却一飞冲天并引来海外债主连环诉讼。', originTitle: '举债兜底居民存款', fallbackOutcome: '担保额度被迫封顶，储户排着长队先领走了一半活期现金。' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -312,13 +324,14 @@ export const EVENTS_HISTORY_ZH = {
       enact_emergency_austerity: { label: '签下紧缩谅解备忘录换取紧急纾困', outcome: '银行自动提款机保住了现钞供应，议会台阶前瞬间摆满了抗议锅碗瓢盆。', originTitle: '主权债紧缩谅解', fallbackOutcome: '含泪签署折衷削支法案，勉强换回国际清算通道继续呼吸。' },
       refuse_creditor_diktat: { label: '拒绝债权人紧缩清单，坚持保住民生底线', outcome: '广场市民热烈鼓掌喊出“不当账单奴隶”，国债收益率瞬间冲破两位数。', originTitle: '拒签紧缩清单', fallbackOutcome: '在违约边缘硬着头皮重排偿付次序，留住一丝政治喘息。' },
       underwrite_bailout_desk: {
-        label: '出手担保外围主权债还是冷眼逼其先砍福利',
+        label: '出手担保外围主权债稳住货币区',
         outcome: '北方财政部长攥着支票本眉头紧锁，每天都在算政治代价和汇率稳健度。',
         originTitle: '核心国纾困抉择',
         fallbackOutcome: '只批出小额附带严苛审计条款的流动性贷款，被南欧报纸画成铁公鸡。',
         outcome_anchored: '厚实国库与强健经济稳稳兜住了区域金融盘子，赢得货币圈霸主声望与稳定红利。',
         outcome_drained: '掏出救命钱后发现自家金库和财政余粮也被抽空一大块，国内纳税人骂声四起。',
       },
+      insist_on_treaty_haircuts: { label: '拒绝无限兜底，坚持先削债再谈援助', outcome: '本国纳税人鼓掌称快，邻国报纸却把你的财长画成了铁石心肠的账房先生。', originTitle: '坚持先削债再援助', fallbackOutcome: '谈判僵持到凌晨四点，最终只签出一份谁都不满意的延期备忘录。' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_rerouted: '发达的高效基建与镇定治理火速分流了客货运输，顺道赢来一波低碳生态口碑。',
         outcome_grounded: '铁海接驳准备不足导致口岸与机场滞留爆满，旅游和物流单周失血惨重。',
       },
+      subsidize_airlines_and_hotels: { label: '财政补贴滞留酒店并放宽航司复飞评估', outcome: '旅客们在免费自助餐前重展笑颜，国库账单与引擎滤芯损耗却双双飙升。', originTitle: '滞留旅客酒店补贴', fallbackOutcome: '手头紧巴，只能给滞留航站楼的旅客多发几条印着国徽的毛毯。' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_stabilized: '雄厚现金储备与稳健治安秩序化险为夷，平价面包与改革承诺稳住了大局。',
         outcome_fractured: '空虚国库无力安抚剧烈裂痕，城市停摆与动荡将国家拽入了漫长寒冬。',
       },
+      fast_track_municipal_elections: { label: '提前开放地方议会直选释放街头压力', outcome: '广场口号变成了竞选传单，自由与口碑齐飞，但短期政局颠簸得像越野车。', originTitle: '提前开放地方直选', fallbackOutcome: '选务仓促上马，先在首都试点选出了一批爱发长帖的社区代表。' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -392,13 +407,14 @@ export const EVENTS_HISTORY_ZH = {
       audit_coastal_reactors: { label: '全面体检并加高所有反应堆堤坝', outcome: '工程账单惊人，但至少居民夜里不用盯着海浪失眠。', originTitle: '核电防灾全面体检', fallbackOutcome: '科技力有限下先筑高沙袋，并下调沿海机组出力求稳。' },
       coal_backstop_rush: { label: '紧急重启火电厂顶住供电缺口', outcome: '灯泡倒是继续亮着，空气指数和碳排放表一起爆表。', originTitle: '火电应急替代', fallbackOutcome: '煤堆紧急入炉勉强不断电，只是天空灰蒙蒙一片。' },
       phase_out_or_harden: {
-        label: '在关停弃核与硬核加固间二选一',
+        label: '按技术能力硬核加固或有序关停机组',
         outcome: '高研发国家咬牙攻克安全补丁，薄弱电网则陷入漫长电荒。',
         originTitle: '震后能源路线重塑',
         fallbackOutcome: '紧急拉闸限电保底线，城市夜晚暂时暗淡了几分。',
         outcome_hardened: '过硬工程科技扛下了超强安全升级，滨海电站成功加固且推动了一波尖端能源研发。',
         outcome_crisis: '应急技改跟不上机组关停节奏，夏季高峰断电危机狠狠啃了一口工业与生态。',
       },
+      import_emergency_lng_bridge: { label: '全线停机并天价抢购液化天然气顶峰', outcome: '居民不用摸黑做饭了，代价是港口运煤船排成长龙、国库与碳表一起发黑。', originTitle: '天价抢购燃气顶峰', fallbackOutcome: '海外船期告急，只得重启几座落灰的旧火电锅炉硬撑寒冬。' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -430,13 +446,14 @@ export const EVENTS_HISTORY_ZH = {
       finance_mega_corridors: { label: '重金输出跨洲港口铁路网', outcome: '全球版图上到处立起施工牌，国际话语权肉眼可见飙升。', originTitle: '全球基建大输出', fallbackOutcome: '收缩至重点港口示范段，稳健提升了外部商誉。' },
       refuse_overseas_loans: { label: '收紧海外放贷优先修国内管道', outcome: '国库现金流无比充沛，对外工程局却提前进入了休假。', originTitle: '收缩海外基建贷', fallbackOutcome: '守紧本国钱袋子，留给内部老旧小区换水管。' },
       audit_port_concession: {
-        label: '核查新港盈利前景决定借船出海还是背债承压',
+        label: '核查新港盈利并签约跨洲特许经营',
         outcome: '深水岸线吊车一天接一天把混凝土打入海底，账本上的数字也在同步狂奔。',
         originTitle: '大港特许经营审计',
         fallbackOutcome: '只够先建起两座简易集装箱泊位，慢慢等船东上门。',
         outcome_leveraged: '稳健的经济与财政实力撑住了前期投入，新港如期投运成为区域转运金鸡母。',
         outcome_indebted: '货柜吞吐量远逊预期，飙升的工程账单让未来几年预算表频频告急。',
       },
+      co_finance_domestic_feeder_rail: { label: '拒签长租约，自掏腰包先修本土支线铁路', outcome: '港口主权一寸未让且口碑极佳，只是自筹工期慢得像一列观光小火车。', originTitle: '自筹本土支线铁路', fallbackOutcome: '国库精打细算，先替几座老车站换上了崭新枕木和时刻表。' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -453,13 +470,14 @@ export const EVENTS_HISTORY_ZH = {
       pump_at_full_throttle: { label: '绝不减产，开足马力抢份额', outcome: '把高成本对手挤出市场，顺便把自家的环保指标也挤碎了。', originTitle: '原油份额价格战', fallbackOutcome: '保持常规产能稳住基本盘，静待对手撑不住。' },
       refuse_price_war: { label: '主动稳产避免资源贱卖', outcome: '外交声望温和回升，虽然财团抱怨错过抢地盘良机。', originTitle: '克制石油价格战', fallbackOutcome: '稳健克制稳住了声望，账本上静静看着。' },
       absorb_petrodollar_slump: {
-        label: '动用主权基金或硬扛财政腰斩',
+        label: '动用主权缓冲基金平抑油价冲击',
         outcome: '有厚实储蓄罐的国家还能微笑，月光族产油国被迫当场紧缩。',
         originTitle: '油价腰斩财政冲击',
         fallbackOutcome: '只够先停建几座豪华喷泉，紧巴巴熬过这个石油寒冬。',
         outcome_sovereign_fund: '提前攒下的厚实主权储蓄顺利垫平了油价落差，民生支出稳如泰山。',
         outcome_budget_crunch: '缺少缓冲垫的国库一夜间断粮，津贴削减与汇市波动同时砸向街头。',
       },
+      devalue_and_push_non_oil_exports: { label: '顺势贬值本币，倒逼非油产业出海转型', outcome: '进口奢侈品瞬间变贵引发满城牢骚，但本土加工厂和科技园悄悄拿到了订单。', originTitle: '贬值倒逼非油转型', fallbackOutcome: '汇率波动吓坏进口商，好在农产品和软件外包略微回暖。' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_funded: '借助外交威望与盟友网络拿到实打实适应基金，环礁防波工程有了着落。',
         outcome_exposed: '承诺空心化让海平面压力愈发紧迫，岛民看着日渐逼近的潮水满心忧虑。',
       },
+      issue_blue_sovereignty_bonds: { label: '不等他国签支票，自发蓝色海洋主权债', outcome: '把珊瑚礁保护打包成金融债券，提前拿到工程款也顺手添了一笔绿债利息。', originTitle: '蓝色海洋主权债', fallbackOutcome: '债市认购略显谨慎，仅筹够首批潮汐监测浮标的费用。' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_attracted: '稳健营商环境成功接住出逃的投行与货运中枢，写字楼租金和税收双双大涨。',
         outcome_tangled: '本国供应链与对岸高度绑定却未能及时接住，滞留关单拉低了季度经济活力。',
       },
+      offer_fast_track_ferry_waivers: { label: '财政补贴临时渡轮豁免，先保鲜货通关', outcome: '超市奶酪和鲜鱼准时上架，虽然布鲁塞尔法务官皱着眉记了你一笔破例账。', originTitle: '渡轮通关临时豁免', fallbackOutcome: '只能给冷链货车开了一条窄窄的夜间优先通道救急。' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_rerouted: '灵活的工业体系与多边盟友市场迅速接盘，顺势逼出一段自研升级小高潮。',
         outcome_squeezed: '单一客户依赖叠加高额惩罚关税令工厂利润骤降，沿海园区一度缩减班次。',
       },
+      negotiate_bilateral_exemptions: { label: '派团赴美加购农产品换取核心关税豁免', outcome: '出口商长舒一口气，强硬派却吐槽这趟采购清单买得比双十一还客气。', originTitle: '采购换关税豁免', fallbackOutcome: '特使团带回几页措辞模糊的豁免意向书，勉强稳住港口情绪。' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_reclaimed: '借着科研秩序与稳定治理将算力资源和富余水电转回高校与民生，一举两得。',
         outcome_stranded: '过量电厂投资一时无人接盘，算力泡沫退潮留下一堆待售的铝壳铁箱。',
       },
+      convert_hangars_to_render_farms: { label: '补贴旧矿场转型影视渲染与算力外包', outcome: '嗡嗡作响的显卡从挖空气币改成渲染怪兽电影，电表照转但GDP漂亮多了。', originTitle: '矿场转型影视渲染', fallbackOutcome: '算力改造偏慢，几间机房先用来帮高校跑气象模拟挣电费。' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_buffered: '靠着厚实仓储与财力轻松扛住两周断航，甚至小秀了一把供应链韧性。',
         outcome_delayed: '零库存生产模式在堵船面前原形毕露，几条装配线停工数日且通胀小幅升温。',
       },
+      airlift_critical_parts_express: { label: '砸钱包机空运芯片与急需医药零件', outcome: '工厂和药房没断档，只是碳排放曲线和财政包机账单一起起飞了。', originTitle: '包机空运救急零件', fallbackOutcome: '经费只够包下两架老货机，优先运回医院耗材与咖啡豆。' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_held: '凭借铁血防务意志或结盟体系硬生生顶住寒冬猛攻，赢得了世界尊重。',
         outcome_strained: '能源与粮道受创叠加孤立无援，经济产能与社会秩序在寒冬里剧烈承压。',
       },
+      broker_emergency_grain_corridor: { label: '力推陆海联运粮食走廊并补贴冬日燃气', outcome: '面包和暖气勉强保住，代价是军备拨款被挪走一截、鹰派频频叹气。', originTitle: '粮食走廊与冬日补贴', fallbackOutcome: '粮车在边境排起长龙，至少先把面粉价格按在了恐慌线以下。' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -655,13 +679,14 @@ export const EVENTS_HISTORY_ZH = {
       slam_rate_hikes: { label: '狠手连续加息摁死国内通胀', outcome: '本国物价慢慢降温，地球另一端的财政部长却集体打起了喷嚏。', originTitle: '激进加息吸金', fallbackOutcome: '连续高息终于稳住国内物价，虽然顺带震碎了几个海外债市。' },
       refuse_tightening: { label: '按兵不动维持宽松刺激消费', outcome: '股市立刻撒花庆祝，代价是鸡蛋与房租价格继续一路飙升。', originTitle: '拒不加息放水', fallbackOutcome: '继续保持柔和货币水位，经济增长喘了口缓气。' },
       defend_fx_reserves: {
-        label: '抛出外汇储备稳住本币还是被迫大幅贬值',
+        label: '动用外汇储备出手捍卫本币汇率',
         outcome: '外债偿付表排满了行长办公桌，每天收盘都像是一场外汇保卫战。',
         originTitle: '外汇储备保卫战',
         fallbackOutcome: '只够稳住主要进口食品汇兑，其余汇率随市场震荡起伏。',
         outcome_defended: '充盈的外储与轻量级外债轻松抗住了资本回流抽血，市场纷纷点赞金融韧性。',
         outcome_devalued: '浅薄外储被空头几天打穿，输入性通胀叠加外债滚雪球让菜价飙涨不止。',
       },
+      float_currency_for_exporters: { label: '放手让汇率随行就市，保住储备促出口', outcome: '出口商和海滨旅游业笑得合不拢嘴，超市进口咖啡却一夜贵成了奢侈品。', originTitle: '汇率浮动保储备', fallbackOutcome: '市场汇率晃悠了几周，央行总算没把家底打光。' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -678,13 +703,14 @@ export const EVENTS_HISTORY_ZH = {
       unleash_foundation_models: { label: '放开基础大模型跑马圈地', outcome: '科技指数火箭般蹿升，白领与程序员开始重读电工考证指南。', originTitle: '生成式AI大爆发', fallbackOutcome: '大模型产业迅猛拔节生长，全社会争论起提示词工程学。' },
       refuse_untested_rollout: { label: '设立安全红线暂缓公开发布', outcome: '伦理学者鼓掌致敬，风投圈则连夜把显卡搬去了隔壁国。', originTitle: '暂缓大模型商用', fallbackOutcome: '用安全听证换来一段慢思冷静期，科研依然按部就班。' },
       pivot_outsourcing_workforce: {
-        label: '引导软件与外包大军升级智能体编排还是遭遇冲击',
+        label: '推动软件与外包大军升级智能体编排',
         outcome: '夜班外包园区里的客服和代码校对台一夜间都在学怎么调教智能助手。',
         originTitle: 'AI对软件外包冲击',
         fallbackOutcome: '匆忙开设夜校培训班，勉强留住部分老客户的初级维护单子。',
         outcome_augmented: '深厚的研发储备与灵活经济结构把聊天机器人化为倍增器，人均产出原地起飞。',
         outcome_displaced: '基础外包与初级客服席位大量被自动工具抢走，白领就业街区焦虑情绪升温。',
       },
+      certify_human_crafted_services: { label: '推出“纯手工人类客服与审计”认证标志', outcome: '受够了复读机机器人的海外客户鼓掌买单，但前沿算力追赶脚步慢了半拍。', originTitle: '纯人类服务认证', fallbackOutcome: '行业协会印了一批“绝无幻觉”贴纸，稳住了老客户情绪。' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_ZH = {
         outcome_essential: '凭借不可替代的核心技术门槛和开放身位左右逢源，国库收税与声望齐齐拉满。',
         outcome_sidelined: '由于缺少硬核底牌在补贴大战中被巨头绕道分流，本土配套厂感到了凉意。',
       },
+      sign_multilateral_chip_commons: { label: '拒玩卡脖子博弈，倡议开放供应链互保', outcome: '在达沃斯赢得满堂掌声，代价是补贴大赛里少了块最硬的谈判筹码。', originTitle: '开放芯片互保倡议', fallbackOutcome: '各方代表礼貌鼓掌合影后，转身继续给自家晶圆厂签支票。' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -724,13 +751,14 @@ export const EVENTS_HISTORY_ZH = {
       build_gigawatt_clusters: { label: '特批吉瓦级园区，全力喂饱大模型', outcome: '科技力突飞猛进，只是郊区河水温度顺便升高了两度。', originTitle: '吉瓦算力园区', fallbackOutcome: '预算紧缩下批出一座中型园，顺便稍微拉高了点河水温。' },
       refuse_grid_rationing: { label: '否决拉闸给居民，逼机房自建绿电', outcome: '群众满意度保住了，算力公司被迫连夜研究起屋顶风车。', originTitle: '拒绝拉闸供算力', fallbackOutcome: '坚定不给居民电表动刀子，算力企业乖乖自掏腰包加电池。' },
       auction_clean_rack_power: {
-        label: '按高溢价拍卖绿电机房托管权还是电网吃紧限流',
+        label: '按高溢价拍卖绿电机房托管配额',
         outcome: '全国的电表在半夜集体加速旋转，硅谷算力买家挥着美钞敲开了电力局大门。',
         originTitle: '绿电算力机柜竞拍',
         fallbackOutcome: '只卖出几排冷清机柜位置，勉强贴补了变电站维修费。',
         outcome_monetized: '靠雄厚绿电底盘与充裕资本将海外天价算力单变成滚滚财政税源，科技与环保双丰收。',
         outcome_browned_out: '火急火燎盲目接单挤爆了老旧电网，夏夜居民区电压不稳跳闸频频引来抱怨。',
       },
+      mandate_waste_heat_district_grid: { label: '限批新机房，强制现有算力余热并网供暖', outcome: '市民靠显卡余热洗上了热水澡，几家算力巨头却拎着机柜改飞隔壁沙漠。', originTitle: '机房余热民生供暖', fallbackOutcome: '管网改造工期偏紧，先给紧邻机房的两个街区接上了免费暖气。' },
     },
   },
   hist_2025_lunar_south_pole_race: {

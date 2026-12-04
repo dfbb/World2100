@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_ZH = {
     media: { state: '核心领军人才保留与科研生态激励升级', market: '高校顶尖研究员薪酬与住房保障标准大幅抬升', tabloid: '课题组吃光猎头果篮然后婉拒了高薪跳槽' },
     options: {
       double_lab_housing_grants: { label: '大幅翻倍科研津贴加配顶尖学者安居楼', outcome: '科学家感动留下安心搞研发，实验室灯火通明更有干劲。', originTitle: '翻倍留住核心学者' },
-      bribe_back_with_secret_grants: { label: '动用私房黑金给关键核心悄悄发隐秘安家费', outcome: '团队纹丝不动留了下来，不过秘密账本悄悄厚了一页。', originTitle: '黑金密留核心团队' },
+      bribe_back_with_secret_grants: { label: '动用私房黑金给关键核心悄悄发隐秘安家费', outcome: '团队纹丝不动留了下来，不过秘密账本悄悄厚了一页。', originTitle: '黑金密留核心团队', fallbackOutcome: '瑞士暗账捉襟见肘，两位首席研究员礼貌留下实验笔记，拎包飞往了海滨别墅。' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_ZH = {
     media: { state: '生物安全与核心基因数据出境监管收紧', market: '口岸基因序列快速筛查设备部署提速', tabloid: '海关犬凭闻出液氮罐异常冷气味立下大功' },
     options: {
       prosecute_data_brokers_publicly: { label: '公开审理重判商业间谍树立科学法治威信', outcome: '科研人员安心如山，透明法治赢尽掌声。', originTitle: '公审生物间谍案' },
-      hush_leak_with_swiss_vault: { label: '动用瑞士黑金封口私了，绝不让丑闻见光', outcome: '媒体风平浪静，秘密账本却再次增添一条沉重把柄。', originTitle: '黑金封口样本失窃' },
+      hush_leak_with_swiss_vault: { label: '动用瑞士黑金封口私了，绝不让丑闻见光', outcome: '媒体风平浪静，秘密账本却再次增添一条沉重把柄。', originTitle: '黑金封口样本失窃', fallbackOutcome: '瑞士暗账见底没凑齐封口费，保温杯里的菌株照还是在晚间新闻里准时亮相了。' },
     },
   },
   tech_agi_singularity_dawn: {
