@@ -1457,7 +1457,7 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('island'),
     options: [
-      { key: 'host_transoceanic_fiber_station', cost: { treasury: 6 }, effects: { tech: 6, treasury: 6, economy: 4 }, factions: { accel: 6, globalists: 5 } },
+      { key: 'host_transoceanic_fiber_station', effects: { tech: 6, economy: 4 }, factions: { accel: 6, globalists: 5 } },
       { key: 'charge_marine_biodiversity_fee', effects: { ecology: 6, stability: 2, treasury: 8 }, factions: { scholars: 5 } },
     ],
   },
@@ -1501,7 +1501,7 @@ export const CULTURE_SMALL_EVENTS = [
     fxKey: null,
     cond: hasRes('minerals'),
     options: [
-      { key: 'mandate_local_battery_refining', cost: { treasury: 12 }, effects: { economy: 5, tech: 4, ecology: -2, treasury: 4 }, factions: { nationalists: 5, workers: 5 } },
+      { key: 'mandate_local_battery_refining', cost: { treasury: 8 }, effects: { economy: 5, tech: 4, ecology: -2 }, factions: { nationalists: 5, workers: 5 } },
       { key: 'auction_clean_mining_concessions', effects: { treasury: 18, economy: 2, prestige: 1, ecology: -2 }, factions: { capitalists: 6, globalists: 4 } },
     ],
   },

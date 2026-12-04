@@ -15,20 +15,20 @@ const lowFaction = (fid) => (st) => Number(st?.factions?.[fid] ?? 50) < 35 || Bo
 
 // 14 Orthogonal liberty < 25 underground revolt events
 const UNDERGROUND_REVOLT_EVENTS = [
-  ['cho_rev_samizdat_meme_zine', 'politics', 'protest', 'interior', { liberty: 6, stability: 4, happiness: 2, military: -4, economy: -2 }, { stability: 2, military: 5, economy: 4, liberty: -4, happiness: -2 }],
-  ['cho_rev_vpn_tunnel_guild', 'tech', 'other', 'tech', { liberty: 6, tech: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 5, economy: 4, liberty: -4, tech: -2 }],
-  ['cho_rev_whisper_satire_cabaret', 'politics', 'protest', 'interior', { liberty: 6, happiness: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 5, economy: 4, liberty: -3, happiness: -3 }],
-  ['cho_rev_blank_paper_square', 'politics', 'protest', 'interior', { liberty: 6, prestige: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 6, economy: 4, prestige: -3, liberty: -4 }],
-  ['cho_rev_pirate_fm_rooftop', 'tech', 'other', 'interior', { liberty: 5, stability: 4, military: -3, economy: -2 }, { stability: 2, military: 5, economy: 3, liberty: -4 }],
-  ['cho_rev_chalk_poetry_night', 'politics', 'protest', 'interior', { liberty: 6, happiness: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 5, economy: 4, prestige: -2, happiness: -2 }],
-  ['cho_rev_coded_recipe_blog', 'weird', 'other', 'interior', { liberty: 5, stability: 4, military: -3, economy: -2 }, { stability: 2, military: 4, economy: 3, liberty: -3 }],
-  ['cho_rev_anonymous_whistle_drop', 'politics', 'scandal', 'broker', { liberty: 6, prestige: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 5, economy: 4, treasury: 8, prestige: -4, liberty: -2 }],
-  ['cho_rev_silent_commuter_boycott', 'economy', 'crash', 'finance', { liberty: 6, economy: -3, stability: 4, military: -3 }, { stability: 2, economy: 3, military: 5, liberty: -4 }],
-  ['cho_rev_midnight_stencil_murals', 'politics', 'protest', 'interior', { liberty: 6, happiness: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 5, economy: 3, liberty: -4 }],
-  ['cho_rev_coded_knitting_scarves', 'weird', 'other', 'interior', { liberty: 5, happiness: 3, stability: 4, military: -4, economy: -2 }, { stability: 2, military: 5, economy: 3, liberty: -3 }],
-  ['cho_rev_underground_book_club', 'politics', 'other', 'interior', { liberty: 6, tech: 2, stability: 4, military: -4, economy: -2 }, { stability: 2, military: 5, economy: 4, prestige: -3, liberty: -2 }],
-  ['cho_rev_sneaker_flash_mob', 'politics', 'protest', 'interior', { liberty: 6, stability: 4, happiness: 2, military: -4, economy: -2 }, { stability: 2, military: 5, economy: 4, happiness: -3, liberty: -2 }],
-  ['cho_rev_lantern_signal_hills', 'politics', 'protest', 'interior', { liberty: 6, prestige: 3, stability: 4, military: -4, economy: -3 }, { stability: 2, military: 5, economy: 4, liberty: -4, prestige: -2 }],
+  ['cho_rev_samizdat_meme_zine', 'politics', 'protest', 'interior', { liberty: 6, stability: 4, happiness: 2, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, liberty: -4, happiness: -2 }],
+  ['cho_rev_vpn_tunnel_guild', 'tech', 'other', 'tech', { liberty: 6, tech: 2, stability: 4, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, liberty: -4, tech: -2 }],
+  ['cho_rev_whisper_satire_cabaret', 'politics', 'protest', 'interior', { liberty: 6, happiness: 2, stability: 4, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, liberty: -3, happiness: -3 }],
+  ['cho_rev_blank_paper_square', 'politics', 'protest', 'interior', { liberty: 6, prestige: 3, stability: 4, military: -6, economy: -4 }, { military: 9, stability: -1, economy: -1, prestige: -3, liberty: -4 }],
+  ['cho_rev_pirate_fm_rooftop', 'tech', 'other', 'interior', { liberty: 5, stability: 4, military: -4, economy: -3 }, { military: 7, stability: -1, economy: -1, liberty: -4 }],
+  ['cho_rev_chalk_poetry_night', 'politics', 'protest', 'interior', { liberty: 6, happiness: 3, stability: 4, military: -6, economy: -4 }, { military: 8, stability: -1, economy: -1, prestige: -2, happiness: -2 }],
+  ['cho_rev_coded_recipe_blog', 'weird', 'other', 'interior', { liberty: 5, stability: 4, military: -4, economy: -3 }, { military: 7, stability: -1, economy: -1, liberty: -3 }],
+  ['cho_rev_anonymous_whistle_drop', 'politics', 'scandal', 'broker', { liberty: 6, prestige: 3, stability: 4, military: -6, economy: -4 }, { military: 8, stability: -1, economy: -1, prestige: -4, liberty: -2 }],
+  ['cho_rev_silent_commuter_boycott', 'economy', 'crash', 'finance', { liberty: 6, economy: -3, stability: 4, military: -5 }, { military: 8, stability: -1, economy: -3, liberty: -3 }],
+  ['cho_rev_midnight_stencil_murals', 'politics', 'protest', 'interior', { liberty: 6, happiness: 2, stability: 4, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, liberty: -4, happiness: -1 }],
+  ['cho_rev_coded_knitting_scarves', 'weird', 'other', 'interior', { liberty: 5, happiness: 2, stability: 4, military: -5, economy: -3 }, { military: 7, stability: -1, economy: -1, liberty: -3, happiness: -1 }],
+  ['cho_rev_underground_book_club', 'politics', 'other', 'interior', { liberty: 6, tech: 2, stability: 4, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, prestige: -3, liberty: -2 }],
+  ['cho_rev_sneaker_flash_mob', 'politics', 'protest', 'interior', { liberty: 6, stability: 4, happiness: 2, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, happiness: -3, liberty: -2 }],
+  ['cho_rev_lantern_signal_hills', 'politics', 'protest', 'interior', { liberty: 6, prestige: 2, stability: 4, military: -5, economy: -4 }, { military: 8, stability: -1, economy: -1, liberty: -4, prestige: -2 }],
 ].map(([id, category, subtype, speakerRole, reformEff, crackEff], idx) => ({
   id,
   era: 1,
@@ -50,7 +50,7 @@ const UNDERGROUND_REVOLT_EVENTS = [
   options: [
     {
       key: 'ease_speech_open_valve',
-      cost: { treasury: 4 },
+      cost: { treasury: 8 },
       effects: reformEff,
       factions: { scholars: 6, workers: 4, hawks: -8 },
       inertia: [{ delayYears: 3, deltas: { stability: 2, prestige: 1 } }],
@@ -58,8 +58,8 @@ const UNDERGROUND_REVOLT_EVENTS = [
     {
       key: 'tighten_crackdown_curfew',
       effects: crackEff,
-      factions: { hawks: 8, tradition: 2, scholars: -6, workers: -4 },
-      inertia: [{ delayYears: 2, deltas: { stability: -2, happiness: -1 } }],
+      factions: { hawks: 10, tradition: 5, scholars: -5, workers: -4 },
+      inertia: [{ delayYears: 2, deltas: { stability: -3, happiness: -1 } }],
     },
   ],
 }));
@@ -137,7 +137,7 @@ const RIVAL_FACTION = {
 const FACTION_ULTIMATUM_SPECS = [
   ['cho_ult_capitalists_tax_walkout', 'capitalists', 'economy', 'crash', 'finance', { treasury: -20, economy: 4, stability: 3, happiness: -5 }, { treasury: 16, happiness: 4, prestige: 2, economy: -3, stability: -2 }],
   ['cho_ult_capitalists_regulation_freeze', 'capitalists', 'politics', 'other', 'broker', { treasury: -12, economy: 4, stability: 4, ecology: -5, happiness: -2 }, { treasury: 10, ecology: 5, happiness: 3, economy: -3, stability: -3 }],
-  ['cho_ult_workers_general_strike', 'workers', 'politics', 'protest', 'interior', { treasury: -24, happiness: 5, stability: 5, economy: -5 }, { treasury: 16, economy: 5, prestige: 2, stability: -3, happiness: -3 }],
+  ['cho_ult_workers_general_strike', 'workers', 'politics', 'protest', 'interior', { treasury: -28, happiness: 4, stability: 4, economy: -4, prestige: -2 }, { treasury: 10, military: 3, prestige: 1, economy: -2, stability: -4, happiness: -3 }],
   ['cho_ult_workers_overtime_blockade', 'workers', 'economy', 'other', 'interior', { treasury: -22, happiness: 5, stability: 4, economy: -5 }, { treasury: 14, economy: 5, tech: 2, stability: -3, liberty: -2 }],
   ['cho_ult_hawks_brass_ultimatum', 'hawks', 'war', 'other', 'military', { treasury: -24, military: 5, stability: 4, prestige: -5 }, { treasury: 16, prestige: 4, liberty: 3, military: -3, stability: -3 }],
   ['cho_ult_hawks_border_alarm_demand', 'hawks', 'war', 'skirmish', 'military', { treasury: -20, military: 5, stability: 4, prestige: -5, economy: -3 }, { treasury: 14, prestige: 5, economy: 3, stability: -3, military: -2 }],
@@ -537,7 +537,7 @@ const GENERAL_DILEMMA_SPECS = [
   ['cho_gen_longevity_pension_age_nudge', 2, [2, 3], 'economy', 'other', 'finance', null, false, { treasury: 8, economy: 3, happiness: -4 }, { happiness: 5, cumulativeDebt: 6 }, null],
   ['cho_gen_mercenary_contract_offer', 2, [1, 2, 3], 'war', 'skirmish', 'military', 'explosions/big-explosion', false, { military: 7, treasury: 10, prestige: -5 }, { prestige: 4, stability: 3, military: -2 }, null],
   ['cho_gen_global_pandemic_stockpile', 2, [1, 2, 3], 'weird', 'pandemic', 'interior', null, false, { stability: 5, le: 0.8, treasury: -5 }, { treasury: 4, stability: -3 }, null],
-  ['cho_gen_century_constitution_rewrite', 3, [2, 3], 'politics', 'parliament', 'interior', 'explosions/firework-burst', false, { liberty: 6, prestige: 4, stability: -3, treasury: -8 }, { stability: 6, economy: 2, liberty: -3 }, null],
+  ['cho_gen_century_constitution_rewrite', 3, [2, 3], 'politics', 'parliament', 'interior', 'explosions/firework-burst', false, { liberty: 6, stability: 2, prestige: 4, economy: -2, treasury: -20 }, { stability: 5, economy: 2, liberty: -3 }, null],
 ];
 
 const GENERAL_DILEMMA_EVENTS = GENERAL_DILEMMA_SPECS.map(([

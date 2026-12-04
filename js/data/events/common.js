@@ -154,7 +154,7 @@ const CHOICE_EVENTS_POOL = [
     fxKey: 'fire/meteor',
     options: [
       { key: 'launch_water_bomber_fleet', cost: { treasury: 8 }, effects: { ecology: 5, happiness: 3 }, factions: { scholars: 4 } },
-      { key: 'hire_goat_brush_grazers', effects: { ecology: 3, treasury: 2, stability: 2, happiness: 1 }, factions: { tradition: 4 } },
+      { key: 'hire_goat_brush_grazers', effects: { ecology: 3, treasury: -1, stability: 2, happiness: 1 }, factions: { tradition: 4 } },
     ],
   },
   {

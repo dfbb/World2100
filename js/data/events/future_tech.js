@@ -50,7 +50,7 @@ const ERA2_AI_EVENTS = makeEra2TrackEvents('ai', [
     level: 1,
     minTech: 35,
     options: [
-      { key: 'automate_tax_forms', cost: { treasury: 10 }, techLevels: { ai: 1 }, effects: { tech: 4, economy: 3, liberty: -2, treasury: 2 }, factions: { accel: 5, capitalists: 4, workers: -4 } },
+      { key: 'automate_tax_forms', cost: { treasury: 8 }, techLevels: { ai: 1 }, effects: { tech: 4, economy: 3, liberty: -2 }, factions: { accel: 5, capitalists: 4, workers: -4 } },
       { key: 'require_wet_ink_stamps', effects: { stability: 4, liberty: 2, tech: -1 }, factions: { tradition: 5 } },
     ],
   },
@@ -343,8 +343,8 @@ const ERA2_FUSION_EVENTS = makeEra2TrackEvents('fusion', [
     level: 2,
     minTech: 50,
     options: [
-      { key: 'refine_seawater_deuterium', cost: { treasury: 18 }, techLevels: { fusion: 1 }, effects: { tech: 5, economy: 4, ecology: 4, stability: -2 }, factions: { accel: 6, scholars: 5 } },
-      { key: 'import_isotope_capsules', effects: { treasury: 4, economy: 4, stability: 3, prestige: 1 }, factions: { globalists: 6 } },
+      { key: 'refine_seawater_deuterium', cost: { treasury: 24 }, techLevels: { fusion: 1 }, effects: { tech: 5, economy: 4, ecology: 4, stability: -2 }, factions: { accel: 6, scholars: 5 } },
+      { key: 'import_isotope_capsules', effects: { treasury: -4, economy: 4, stability: 3, prestige: 1 }, factions: { globalists: 6 } },
     ],
   },
   {
@@ -415,8 +415,8 @@ const ERA2_SPACE_EVENTS = makeEra2TrackEvents('space', [
     minTech: 36,
     fxKey: 'fire/meteor',
     options: [
-      { key: 'catch_boosters_on_chopsticks', cost: { treasury: 16 }, techLevels: { space: 1 }, effects: { tech: 5, prestige: 4, economy: 2, stability: -2 }, factions: { accel: 7, scholars: 4 } },
-      { key: 'rent_foreign_launch_slots', effects: { treasury: 6, stability: 3, prestige: 2 }, factions: { globalists: 5 } },
+      { key: 'catch_boosters_on_chopsticks', cost: { treasury: 24 }, techLevels: { space: 1 }, effects: { tech: 5, prestige: 4, economy: 2, stability: -2 }, factions: { accel: 7, scholars: 4 } },
+      { key: 'rent_foreign_launch_slots', effects: { treasury: -2, stability: 3, prestige: 2 }, factions: { globalists: 5 } },
     ],
   },
   {
@@ -461,7 +461,7 @@ const ERA2_SPACE_EVENTS = makeEra2TrackEvents('space', [
     minTech: 78,
     fxKey: 'fire/meteor',
     options: [
-      { key: 'mine_nickel_asteroid_belt', cost: { treasury: 18 }, techLevels: { space: 1 }, effects: { treasury: 10, economy: 5, tech: 5, stability: -2 }, factions: { capitalists: 7, accel: 7 } },
+      { key: 'mine_nickel_asteroid_belt', cost: { treasury: 8 }, techLevels: { space: 1 }, effects: { economy: 5, tech: 5, stability: -2 }, factions: { capitalists: 7, accel: 7 } },
       { key: 'warn_platinum_price_collapse', effects: { stability: 5, prestige: 4 }, factions: { tradition: 5 } },
     ],
   },
@@ -497,8 +497,8 @@ const ERA2_SPACE_EVENTS = makeEra2TrackEvents('space', [
     minTech: 105,
     fxKey: 'explosions/firework-burst',
     options: [
-      { key: 'anchor_carbon_nanotube_elevator', cost: { treasury: 28 }, techLevels: { space: 1 }, effects: { prestige: 9, tech: 7, economy: 5, stability: -4, ecology: -2 }, setFlags: ['space_elevator', 'tech_breakthrough'], addWonders: ['space_elevator'], factions: { accel: 10, globalists: 7, workers: -6 } },
-      { key: 'build_skyhook_cargo_catapults', effects: { tech: 6, economy: 6, stability: 4, treasury: 8 }, techLevels: { space: 1 }, factions: { capitalists: 7, workers: 4 } },
+      { key: 'anchor_carbon_nanotube_elevator', cost: { treasury: 34 }, techLevels: { space: 1 }, effects: { prestige: 9, tech: 7, economy: 5, stability: -4, ecology: -2 }, setFlags: ['space_elevator', 'tech_breakthrough'], addWonders: ['space_elevator'], factions: { accel: 10, globalists: 7, workers: -6 } },
+      { key: 'build_skyhook_cargo_catapults', cost: { treasury: 8 }, effects: { tech: 6, economy: 6, stability: 4 }, techLevels: { space: 1 }, factions: { capitalists: 7, workers: 4 } },
     ],
   },
 ]);

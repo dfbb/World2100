@@ -249,8 +249,8 @@ export const HISTORY_EVENTS = [
       {
         key: 'sign_accession_protocol',
         cond: () => true,
-        cost: { treasury: 16 },
-        effects: { economy: 6, treasury: 6, prestige: 3, ecology: -5, happiness: -2 },
+        cost: { treasury: 10 },
+        effects: { economy: 6, prestige: 3, ecology: -5, happiness: -2 },
         factions: { globalists: 8, capitalists: 6, workers: -8 },
         inertia: [{ delayYears: 5, deltas: { economy: 3, tech: 2, ecology: -4 } }],
         fallbackOption: makeFallback({ economy: 4 }),
@@ -1482,8 +1482,8 @@ export const HISTORY_EVENTS = [
       {
         key: 'poach_bank_headquarters',
         cond: isHighIncome,
-        cost: { treasury: 8 },
-        effects: { economy: 3, treasury: 4, prestige: 2, stability: -1 },
+        cost: { treasury: 4 },
+        effects: { economy: 3, prestige: 2, stability: -1 },
         factions: { capitalists: 7, globalists: 4 },
         fallbackOption: makeFallback({ economy: 1 }),
       },
@@ -1826,8 +1826,8 @@ export const HISTORY_EVENTS = [
       {
         key: 'deploy_tugs_and_dredgers',
         cond: () => true,
-        cost: { treasury: 14 },
-        effects: { prestige: 4, economy: 2, stability: 1, treasury: 4 },
+        cost: { treasury: 10 },
+        effects: { prestige: 4, economy: 2, stability: 1 },
         factions: { nationalists: 6, workers: 4 },
         fallbackOption: makeFallback({ treasury: 3, prestige: 2 }),
       },
