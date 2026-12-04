@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,8 +40,18 @@ const VALID_ROLES = new Set(OFFICIAL_ROLES);
 const ATLAS_NAMES = ['icons_metrics', 'icons_actions', 'icons_tech_status', 'icons_moods', 'ui_dq_atlas'];
 const VALID_ONLY_TARGETS = new Set(['events', 'map', 'officials', 'atlases']);
 const MAX_EVENT_BYTES = 450 * 1024;
+const MAX_EVENT_V6_BYTES = 400 * 1024;
 const MAX_MAP_BYTES = 600 * 1024;
 const MAX_OFFICIAL_BYTES = 180 * 1024;
+const V6_EVENT_WIDTH = 1024;
+const V6_EVENT_HEIGHT = 576;
+const V6_OFFICIAL_WIDTH = 480;
+const V6_OFFICIAL_HEIGHT = 640;
+const V6_CORNER_MAX_CHANNEL = 85;
+const V6_CORNER_MAX_SPREAD = 28;
+const V6_OFFICIAL_MIN_STDDEV = 12;
+const V6_EVENT_MIN_STDDEV = 14;
+const V6_AHASH_MIN_HAMMING = 3;
 const METRIC_KEYS = ['economy', 'happiness', 'liberty', 'stability', 'tech', 'military', 'prestige', 'ecology'];
 const VECTOR_KEYS = [...METRIC_KEYS, 'fiscal', 'faction', 'special'];
 const OPTION_GROUP_KEYS = ['options', 'actorOptions', 'targetOptions', 'externalOptions'];
@@ -830,8 +841,30 @@ function readRowPixelAlpha(rowBuf, x, colorType, bitDepth, trnsBuf) {
   return 255;
 }
 
-function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false } = {}) {
-  const needIdat = decodeCorners || decodePixels;
+export function hammingDistance64(hashA, hashB) {
+  let diff = hashA ^ hashB;
+  let count = 0;
+  while (diff > 0n) {
+    diff &= diff - 1n;
+    count += 1;
+  }
+  return count;
+}
+
+export function formatAHashHex(hash) {
+  return hash.toString(16).padStart(16, '0');
+}
+
+function unpackSubByteSample(rowBuf, x, bitDepth) {
+  if (bitDepth === 8) return rowBuf[x];
+  if (bitDepth === 4) return (rowBuf[x >> 1] >> ((1 - (x & 1)) * 4)) & 0x0f;
+  if (bitDepth === 2) return (rowBuf[x >> 2] >> ((3 - (x & 3)) * 2)) & 0x03;
+  if (bitDepth === 1) return (rowBuf[x >> 3] >> (7 - (x & 7))) & 0x01;
+  return 0;
+}
+
+export function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false, decodeMetrics = false } = {}) {
+  const needIdat = decodeCorners || decodePixels || decodeMetrics;
   let buf;
   try {
     buf = fs.readFileSync(filePath);
@@ -845,6 +878,7 @@ function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false 
   let offset = 8;
   let ihdr = null;
   let trnsBuf = null;
+  let plteBuf = null;
   const idatChunks = [];
 
   while (offset + 12 <= buf.length) {
@@ -865,6 +899,8 @@ function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false 
         colorType: chunkData[9],
         interlace: chunkData[12],
       };
+    } else if (type === 'PLTE') {
+      plteBuf = Buffer.from(chunkData);
     } else if (type === 'tRNS') {
       trnsBuf = Buffer.from(chunkData);
     } else if (type === 'IDAT') {
@@ -886,15 +922,18 @@ function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false 
     || ((ihdr.colorType === 3 || ihdr.colorType === 2 || ihdr.colorType === 0) && Boolean(trnsBuf));
 
   if (!needIdat) {
-    return { ...ihdr, hasAlpha, corners: null, alphaGrid: null };
+    return { ...ihdr, hasAlpha, corners: null, alphaGrid: null, metrics: null };
   }
 
   if (ihdr.interlace !== 0) {
-    return { error: `Interlaced PNG not supported for alpha inspection: ${filePath}` };
+    return { error: `Interlaced PNG not supported for pixel inspection: ${filePath}` };
   }
   const samples = samplesPerPixelForColorType(ihdr.colorType);
   if (!samples) {
     return { error: `Unsupported PNG colorType ${ihdr.colorType} in ${filePath}` };
+  }
+  if (decodeMetrics && ihdr.colorType === 3 && !plteBuf) {
+    return { error: `Missing PLTE chunk for indexed PNG ${filePath}` };
   }
 
   let inflated;
@@ -904,22 +943,41 @@ function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false 
     return { error: `Corrupt PNG IDAT stream in ${filePath}: ${err.message}` };
   }
 
-  const rowBytes = Math.ceil((ihdr.width * samples * ihdr.bitDepth) / 8);
+  const { width: w, height: h, colorType, bitDepth } = ihdr;
+  const rowBytes = Math.ceil((w * samples * bitDepth) / 8);
   const stride = 1 + rowBytes;
-  if (inflated.length < ihdr.height * stride) {
+  if (inflated.length < h * stride) {
     return { error: `Incomplete PNG scanlines in ${filePath}` };
   }
 
-  const filterBpp = Math.max(1, Math.ceil((samples * ihdr.bitDepth) / 8));
+  const filterBpp = Math.max(1, Math.ceil((samples * bitDepth) / 8));
   let prevRow = Buffer.alloc(rowBytes, 0);
   let curRow = Buffer.alloc(rowBytes, 0);
-  const alphaGrid = decodePixels ? new Uint8Array(ihdr.width * ihdr.height) : null;
+  const alphaGrid = decodePixels ? new Uint8Array(w * h) : null;
   let tl = 255;
   let tr = 255;
   let bl = 255;
   let br = 255;
 
-  for (let y = 0; y < ihdr.height; y += 1) {
+  const cornerPatch = Math.min(8, w, h);
+  const edgeStrip = Math.min(2, w, h);
+  const cornerSums = decodeMetrics ? new Float64Array(12) : null;
+  const cornerCounts = decodeMetrics ? new Uint32Array(4) : null;
+  const cellSums = decodeMetrics ? new Float64Array(64) : null;
+  const cellCounts = decodeMetrics ? new Uint32Array(64) : null;
+  const edgeSums = decodeMetrics ? new Float64Array(4) : null;
+  const edgeCounts = decodeMetrics ? new Uint32Array(4) : null;
+  const xBins = decodeMetrics ? new Uint8Array(w) : null;
+  if (xBins) {
+    for (let x = 0; x < w; x += 1) {
+      xBins[x] = Math.min(7, Math.floor((x * 8) / w));
+    }
+  }
+  const grayScale = colorType === 0 && bitDepth < 8 ? 255 / ((1 << bitDepth) - 1) : 1;
+  let lumaSum = 0;
+  let lumaSqSum = 0;
+
+  for (let y = 0; y < h; y += 1) {
     const rowStart = y * stride;
     const filterType = inflated[rowStart];
     const scan = inflated.subarray(rowStart + 1, rowStart + 1 + rowBytes);
@@ -936,25 +994,173 @@ function inspectPngFile(filePath, { decodeCorners = false, decodePixels = false 
       else return { error: `Unknown PNG filter type ${filterType} in ${filePath}` };
     }
     if (decodePixels) {
-      const rowOffset = y * ihdr.width;
-      for (let x = 0; x < ihdr.width; x += 1) {
-        alphaGrid[rowOffset + x] = readRowPixelAlpha(curRow, x, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+      const rowOffset = y * w;
+      for (let x = 0; x < w; x += 1) {
+        alphaGrid[rowOffset + x] = readRowPixelAlpha(curRow, x, colorType, bitDepth, trnsBuf);
+      }
+    }
+    if (decodeMetrics) {
+      const yBinBase = Math.min(7, Math.floor((y * 8) / h)) * 8;
+      const inTopPatch = y < cornerPatch;
+      const inBotPatch = y >= h - cornerPatch;
+      const inTopEdge = y < edgeStrip;
+      const inBotEdge = y >= h - edgeStrip;
+      const rightPatchStart = w - cornerPatch;
+      const rightEdgeStart = w - edgeStrip;
+
+      for (let x = 0; x < w; x += 1) {
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        if (colorType === 2) {
+          if (bitDepth === 8) {
+            const p = x * 3;
+            r = curRow[p];
+            g = curRow[p + 1];
+            b = curRow[p + 2];
+          } else {
+            const p = x * 6;
+            r = curRow[p];
+            g = curRow[p + 2];
+            b = curRow[p + 4];
+          }
+        } else if (colorType === 6) {
+          if (bitDepth === 8) {
+            const p = x * 4;
+            r = curRow[p];
+            g = curRow[p + 1];
+            b = curRow[p + 2];
+          } else {
+            const p = x * 8;
+            r = curRow[p];
+            g = curRow[p + 2];
+            b = curRow[p + 4];
+          }
+        } else if (colorType === 3) {
+          const idx = unpackSubByteSample(curRow, x, bitDepth) * 3;
+          if (idx + 2 < plteBuf.length) {
+            r = plteBuf[idx];
+            g = plteBuf[idx + 1];
+            b = plteBuf[idx + 2];
+          }
+        } else if (colorType === 0) {
+          const v = bitDepth === 16
+            ? curRow[x * 2]
+            : bitDepth === 8
+              ? curRow[x]
+              : Math.round(unpackSubByteSample(curRow, x, bitDepth) * grayScale);
+          r = v;
+          g = v;
+          b = v;
+        } else if (colorType === 4) {
+          const v = bitDepth === 16 ? curRow[x * 4] : curRow[x * 2];
+          r = v;
+          g = v;
+          b = v;
+        }
+
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        lumaSum += luma;
+        lumaSqSum += luma * luma;
+
+        const cellIdx = yBinBase + xBins[x];
+        cellSums[cellIdx] += luma;
+        cellCounts[cellIdx] += 1;
+
+        if (inTopPatch) {
+          if (x < cornerPatch) {
+            cornerSums[0] += r;
+            cornerSums[1] += g;
+            cornerSums[2] += b;
+            cornerCounts[0] += 1;
+          }
+          if (x >= rightPatchStart) {
+            cornerSums[3] += r;
+            cornerSums[4] += g;
+            cornerSums[5] += b;
+            cornerCounts[1] += 1;
+          }
+        }
+        if (inBotPatch) {
+          if (x < cornerPatch) {
+            cornerSums[6] += r;
+            cornerSums[7] += g;
+            cornerSums[8] += b;
+            cornerCounts[2] += 1;
+          }
+          if (x >= rightPatchStart) {
+            cornerSums[9] += r;
+            cornerSums[10] += g;
+            cornerSums[11] += b;
+            cornerCounts[3] += 1;
+          }
+        }
+        if (inTopEdge) {
+          edgeSums[0] += luma;
+          edgeCounts[0] += 1;
+        }
+        if (inBotEdge) {
+          edgeSums[1] += luma;
+          edgeCounts[1] += 1;
+        }
+        if (x < edgeStrip) {
+          edgeSums[2] += luma;
+          edgeCounts[2] += 1;
+        }
+        if (x >= rightEdgeStart) {
+          edgeSums[3] += luma;
+          edgeCounts[3] += 1;
+        }
       }
     }
     if (y === 0) {
-      tl = readRowPixelAlpha(curRow, 0, ihdr.colorType, ihdr.bitDepth, trnsBuf);
-      tr = readRowPixelAlpha(curRow, ihdr.width - 1, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+      tl = readRowPixelAlpha(curRow, 0, colorType, bitDepth, trnsBuf);
+      tr = readRowPixelAlpha(curRow, w - 1, colorType, bitDepth, trnsBuf);
     }
-    if (y === ihdr.height - 1) {
-      bl = readRowPixelAlpha(curRow, 0, ihdr.colorType, ihdr.bitDepth, trnsBuf);
-      br = readRowPixelAlpha(curRow, ihdr.width - 1, ihdr.colorType, ihdr.bitDepth, trnsBuf);
+    if (y === h - 1) {
+      bl = readRowPixelAlpha(curRow, 0, colorType, bitDepth, trnsBuf);
+      br = readRowPixelAlpha(curRow, w - 1, colorType, bitDepth, trnsBuf);
     }
     const swap = prevRow;
     prevRow = curRow;
     curRow = swap;
   }
 
-  return { ...ihdr, hasAlpha, corners: [tl, tr, bl, br], alphaGrid };
+  let metrics = null;
+  if (decodeMetrics) {
+    const totalPx = Math.max(1, w * h);
+    const lumaMean = lumaSum / totalPx;
+    const lumaStddev = Math.sqrt(Math.max(0, lumaSqSum / totalPx - lumaMean * lumaMean));
+    const labels = ['tl', 'tr', 'bl', 'br'];
+    const cornerMeans = labels.map((label, idx) => {
+      const cnt = Math.max(1, cornerCounts[idx]);
+      const r = cornerSums[idx * 3] / cnt;
+      const g = cornerSums[idx * 3 + 1] / cnt;
+      const b = cornerSums[idx * 3 + 2] / cnt;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      return { label, r, g, b, max, min, spread: max - min };
+    });
+    const cellMeans = new Float64Array(64);
+    let cellTotal = 0;
+    for (let i = 0; i < 64; i += 1) {
+      const m = cellCounts[i] > 0 ? cellSums[i] / cellCounts[i] : 0;
+      cellMeans[i] = m;
+      cellTotal += m;
+    }
+    const cellAvg = cellTotal / 64;
+    let aHash = 0n;
+    for (let i = 0; i < 64; i += 1) {
+      if (cellMeans[i] >= cellAvg) {
+        aHash |= (1n << BigInt(i));
+      }
+    }
+    const edgeMeans = [0, 1, 2, 3].map((i) => (edgeCounts[i] > 0 ? edgeSums[i] / edgeCounts[i] : 0));
+    const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+    metrics = { sha256, cornerMeans, lumaMean, lumaStddev, aHash, edgeMeans };
+  }
+
+  return { ...ihdr, hasAlpha, corners: [tl, tr, bl, br], alphaGrid, metrics };
 }
 
 function validateEventArtManifest(assetsDir, errors) {
@@ -1219,6 +1425,114 @@ function validateM2ArtAssets(assetsDir, onlySet, errors) {
   if (onlySet.has('atlases')) validateM2Atlases(assetsDir, errors);
 }
 
+function validateV6Officials(assetsDir, errors) {
+  for (const role of VALID_ROLES) {
+    for (const variant of OFFICIAL_VARIANTS) {
+      const rel = path.join('officials', `${role}_${variant}.png`);
+      const fullPath = path.join(assetsDir, rel);
+      if (!fs.existsSync(fullPath)) {
+        errors.push(`Missing v6 official portrait: assets/${rel}`);
+        continue;
+      }
+      const size = fs.statSync(fullPath).size;
+      if (size > MAX_OFFICIAL_BYTES) {
+        errors.push(`v6 official portrait assets/${rel} exceeds 180 KB (${size} bytes)`);
+      }
+      const png = inspectPngFile(fullPath, { decodeMetrics: true });
+      if (png.error) {
+        errors.push(png.error);
+        continue;
+      }
+      if (png.width !== V6_OFFICIAL_WIDTH || png.height !== V6_OFFICIAL_HEIGHT) {
+        errors.push(`v6 official portrait assets/${rel} must be ${V6_OFFICIAL_WIDTH}x${V6_OFFICIAL_HEIGHT}, got ${png.width}x${png.height}`);
+      }
+      const { cornerMeans, lumaStddev } = png.metrics;
+      for (const c of cornerMeans) {
+        if (c.max > V6_CORNER_MAX_CHANNEL || c.spread > V6_CORNER_MAX_SPREAD) {
+          errors.push(
+            `v6 official portrait assets/${rel} corner ${c.label} failed charcoal check: rgb(${c.r.toFixed(0)},${c.g.toFixed(0)},${c.b.toFixed(0)}) max=${c.max.toFixed(1)} spread=${c.spread.toFixed(1)} (expected max<=${V6_CORNER_MAX_CHANNEL}, spread<=${V6_CORNER_MAX_SPREAD})`,
+          );
+        }
+      }
+      if (lumaStddev < V6_OFFICIAL_MIN_STDDEV) {
+        errors.push(
+          `v6 official portrait assets/${rel} failed non-blank variance check (stddev=${lumaStddev.toFixed(2)} < ${V6_OFFICIAL_MIN_STDDEV})`,
+        );
+      }
+    }
+  }
+}
+
+function validateV6Events(assetsDir, errors) {
+  const manifestKeys = validateEventArtManifest(assetsDir, errors);
+  if (manifestKeys) {
+    const manifestSet = new Set(manifestKeys);
+    const missingFromManifest = EVENT_ILLUSTRATION_KEYS.filter((k) => !manifestSet.has(k));
+    if (missingFromManifest.length > 0) {
+      errors.push(
+        `v6 assets/events/manifest.json must list all ${EVENT_ILLUSTRATION_KEYS.length}/${EVENT_ILLUSTRATION_KEYS.length} keys (missing ${missingFromManifest.length}, e.g. ${missingFromManifest.slice(0, 5).join(', ')})`,
+      );
+    }
+  }
+
+  const seenSha = new Map();
+  const decoded = [];
+
+  for (const key of EVENT_ILLUSTRATION_KEYS) {
+    const rel = path.join('events', `${key}.png`);
+    const fullPath = path.join(assetsDir, rel);
+    if (!fs.existsSync(fullPath)) {
+      errors.push(`Missing v6 event illustration: assets/${rel}`);
+      continue;
+    }
+    const size = fs.statSync(fullPath).size;
+    if (size > MAX_EVENT_V6_BYTES) {
+      errors.push(`v6 event illustration assets/${rel} exceeds 400 KB (${size} bytes)`);
+    }
+    const png = inspectPngFile(fullPath, { decodeMetrics: true });
+    if (png.error) {
+      errors.push(png.error);
+      continue;
+    }
+    if (png.width !== V6_EVENT_WIDTH || png.height !== V6_EVENT_HEIGHT) {
+      errors.push(`v6 event illustration assets/${rel} must be ${V6_EVENT_WIDTH}x${V6_EVENT_HEIGHT}, got ${png.width}x${png.height}`);
+    }
+    const { sha256, lumaStddev, aHash } = png.metrics;
+    if (lumaStddev < V6_EVENT_MIN_STDDEV) {
+      errors.push(
+        `v6 event illustration assets/${rel} failed non-blank variance check (stddev=${lumaStddev.toFixed(2)} < ${V6_EVENT_MIN_STDDEV})`,
+      );
+    }
+    if (seenSha.has(sha256)) {
+      errors.push(
+        `v6 event illustration assets/${rel} has duplicate SHA-256 matching assets/events/${seenSha.get(sha256)}.png (${sha256.slice(0, 12)})`,
+      );
+    } else {
+      seenSha.set(sha256, key);
+    }
+    decoded.push({ key, sha256, aHash });
+  }
+
+  for (let i = 0; i < decoded.length; i += 1) {
+    for (let j = i + 1; j < decoded.length; j += 1) {
+      if (decoded[i].sha256 === decoded[j].sha256) continue;
+      const dist = hammingDistance64(decoded[i].aHash, decoded[j].aHash);
+      if (dist < V6_AHASH_MIN_HAMMING) {
+        errors.push(
+          `v6 event illustration assets/events/${decoded[j].key}.png has near-duplicate 8x8 aHash with assets/events/${decoded[i].key}.png (hamming=${dist} <= ${V6_AHASH_MIN_HAMMING - 1})`,
+        );
+      }
+    }
+  }
+}
+
+function validateV6ArtAssets(assetsDir, onlySet, errors) {
+  if (onlySet.has('events')) validateV6Events(assetsDir, errors);
+  if (onlySet.has('map')) validateM2WorldMap(assetsDir, errors);
+  if (onlySet.has('officials')) validateV6Officials(assetsDir, errors);
+  if (onlySet.has('atlases')) validateM2Atlases(assetsDir, errors);
+}
+
 function resolveOnlyTargets(onlyOpt, errors) {
   if (onlyOpt == null) {
     return new Set(VALID_ONLY_TARGETS);
@@ -1260,8 +1574,8 @@ export function validateEvents(opts = {}) {
   const errors = [];
   const warnings = [];
 
-  if (stage !== 'm1' && stage !== 'm2' && stage !== 'p2') {
-    errors.push(`Unsupported stage "${stage}" (expected "m1", "m2", or "p2")`);
+  if (stage !== 'm1' && stage !== 'm2' && stage !== 'p2' && stage !== 'v6') {
+    errors.push(`Unsupported stage "${stage}" (expected "m1", "m2", "p2", or "v6")`);
   }
 
   const onlySet = resolveOnlyTargets(opts.only ?? null, errors);
@@ -1277,6 +1591,8 @@ export function validateEvents(opts = {}) {
     validateM2ArtAssets(assetsDir, onlySet, errors);
   } else if (stage === 'p2') {
     validateP2EventAssets(assetsDir, errors);
+  } else if (stage === 'v6') {
+    validateV6ArtAssets(assetsDir, onlySet, errors);
   }
 
   return {
@@ -1326,7 +1642,7 @@ export function main(argv = process.argv.slice(2)) {
   }
   const res = validateEvents({ stage: parsed.stage, only: parsed.only });
   if (res.ok) {
-    const scopeTag = res.stage === 'm2' && res.only.length < 4 ? ` [${res.only.join(',')}]` : '';
+    const scopeTag = (res.stage === 'm2' || res.stage === 'v6') && res.only.length < 4 ? ` [${res.only.join(',')}]` : '';
     console.log(
       `[validate_events:${res.stage}${scopeTag}] PASS — ${res.stats.countryCount} UN nations, ${res.stats.flagCount} SVG flags, ${res.stats.eventCount} events, ${res.stats.illustrationKeyCount} illustration keys.`,
     );

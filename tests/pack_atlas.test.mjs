@@ -305,7 +305,7 @@ describe('scripts/pack_atlas.mjs', () => {
     }
   });
 
-  it('resizes and compresses event banners (1024x640 <= 450 KB) and world map (1600x900 <= 600 KB)', async () => {
+  it('resizes and compresses event banners (default 1024x576 <= 400 KB, explicit 1024x640 override) and world map (1600x900 <= 600 KB)', async () => {
     const tmpDir = makeTempDir();
     try {
       const evRaw = Buffer.alloc(1408 * 768 * 3);
@@ -316,13 +316,27 @@ describe('scripts/pack_atlas.mjs', () => {
       }
       const evIn = path.join(tmpDir, 'ev_raw.jpg');
       const evOut = path.join(tmpDir, 'ev_out.png');
+      const evLegacyOut = path.join(tmpDir, 'ev_legacy.png');
       await sharp(evRaw, { raw: { width: 1408, height: 768, channels: 3 } }).jpeg({ quality: 92 }).toFile(evIn);
       await packEventBanner({ inputPath: evIn, outputPng: evOut });
 
       const evMeta = await sharp(evOut).metadata();
       assert.equal(evMeta.width, 1024);
-      assert.equal(evMeta.height, 640);
-      assert.ok(fs.statSync(evOut).size <= 450 * 1024);
+      assert.equal(evMeta.height, 576);
+      assert.ok(fs.statSync(evOut).size <= 400 * 1024);
+
+      await packEventBanner({
+        inputPath: evIn,
+        outputPng: evLegacyOut,
+        width: 1024,
+        height: 640,
+        maxBytes: 450 * 1024,
+        pixelArt: false,
+      });
+      const legacyMeta = await sharp(evLegacyOut).metadata();
+      assert.equal(legacyMeta.width, 1024);
+      assert.equal(legacyMeta.height, 640);
+      assert.ok(fs.statSync(evLegacyOut).size <= 450 * 1024);
 
       const mapRaw = Buffer.alloc(1920 * 1080 * 3);
       for (let i = 0; i < mapRaw.length; i += 3) {
@@ -367,33 +381,66 @@ describe('scripts/pack_atlas.mjs', () => {
     assert.match(prompts.map.world_blur_dq.prompt, /ZERO country border lines/i);
   });
 
-  it('runs CLI --all end-to-end on synthetic .jpg/.png raw tree and passes validateEvents({ stage: "m2" })', async () => {
-    const tmpDir = makeTempDir('world2100-m2-e2e-');
+  it('runs CLI --all --manifest-out end-to-end on synthetic .jpg/.png raw tree and passes validateEvents({ stage: "v6" })', async () => {
+    const tmpDir = makeTempDir('world2100-v6-e2e-');
     try {
       const rawDir = path.join(tmpDir, 'raw');
       const outDir = path.join(tmpDir, 'assets');
+      const manifestOut = path.join(outDir, 'events', 'manifest.json');
       for (const sub of ['events', 'map', 'officials', 'atlases']) {
         fs.mkdirSync(path.join(rawDir, sub), { recursive: true });
       }
 
-      const evJpgBuf = await sharp({
-        create: { width: 1024, height: 640, channels: 3, background: { r: 210, g: 190, b: 145 } },
-      }).jpeg({ quality: 85 }).toBuffer();
-      for (const key of EVENT_ILLUSTRATION_KEYS) {
-        fs.writeFileSync(path.join(rawDir, 'events', `${key}.jpg`), evJpgBuf);
+      // Generate 140 visually distinct 8x8 block patterns (guaranteed pairwise aHash Hamming >= 10)
+      const masks = [];
+      let state = 0x9e3779b97f4a7c15n;
+      const nextMask = () => {
+        state = (state * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n);
+        return state;
+      };
+      const popcnt = (x) => {
+        let c = 0;
+        let v = x;
+        while (v > 0n) {
+          v &= v - 1n;
+          c += 1;
+        }
+        return c;
+      };
+      while (masks.length < EVENT_ILLUSTRATION_KEYS.length) {
+        const cand = nextMask();
+        const ones = popcnt(cand);
+        if (ones < 20 || ones > 44) continue;
+        if (masks.every((m) => popcnt(m ^ cand) >= 12)) masks.push(cand);
       }
+
+      await Promise.all(EVENT_ILLUSTRATION_KEYS.map(async (key, idx) => {
+        const tiny = Buffer.alloc(8 * 8 * 3);
+        const mask = masks[idx];
+        for (let i = 0; i < 64; i += 1) {
+          const hi = ((mask >> BigInt(i)) & 1n) === 1n;
+          tiny[i * 3] = hi ? 215 : 42;
+          tiny[i * 3 + 1] = hi ? 175 : 58;
+          tiny[i * 3 + 2] = hi ? 95 : 108;
+        }
+        await sharp(tiny, { raw: { width: 8, height: 8, channels: 3 } })
+          .resize(128, 72, { fit: 'fill', kernel: 'nearest' })
+          .png({ compressionLevel: 1 })
+          .toFile(path.join(rawDir, 'events', `${key}.png`));
+      }));
 
       await sharp({
         create: { width: 1600, height: 900, channels: 3, background: { r: 205, g: 220, b: 200 } },
       }).jpeg({ quality: 85 }).toFile(path.join(rawDir, 'map', 'world_blur_dq.jpg'));
 
-      const offRaw = Buffer.alloc(512 * 512 * 4);
-      fillRect(offRaw, 512, 512, 0, 0, 512, 512, [255, 0, 255, 255]);
-      fillCircle(offRaw, 512, 512, 256, 230, 120, [30, 20, 16, 255]);
-      fillCircle(offRaw, 512, 512, 256, 230, 110, [235, 195, 165, 255]);
-      const offJpgBuf = await sharp(offRaw, { raw: { width: 512, height: 512, channels: 4 } })
+      const offRaw = Buffer.alloc(480 * 640 * 4);
+      fillRect(offRaw, 480, 640, 0, 0, 480, 640, [38, 40, 46, 255]);
+      fillCircle(offRaw, 480, 640, 240, 210, 96, [24, 30, 56, 255]);
+      fillCircle(offRaw, 480, 640, 240, 210, 88, [235, 195, 165, 255]);
+      fillRect(offRaw, 480, 640, 120, 315, 240, 290, [48, 92, 148, 255]);
+      const offJpgBuf = await sharp(offRaw, { raw: { width: 480, height: 640, channels: 4 } })
         .removeAlpha()
-        .jpeg({ quality: 85 })
+        .jpeg({ quality: 88 })
         .toBuffer();
       for (const role of OFFICIAL_ROLES) {
         for (const variant of OFFICIAL_VARIANTS) {
@@ -427,11 +474,38 @@ describe('scripts/pack_atlas.mjs', () => {
         .png()
         .toFile(path.join(rawDir, 'atlases', 'ui_dq_atlas.png'));
 
-      const exitCode = await packAtlasMain(['--all', '--raw-dir', rawDir, '--out-dir', outDir]);
+      const exitCode = await packAtlasMain([
+        '--all',
+        '--raw-dir', rawDir,
+        '--out-dir', outDir,
+        '--manifest-out', manifestOut,
+      ]);
       assert.equal(exitCode, 0);
 
-      const m2Check = validateEvents({ stage: 'm2', assetsDir: outDir });
-      assert.equal(m2Check.ok, true, `Expected M2 validation pass, got: ${m2Check.errors.join('; ')}`);
+      const v6Check = validateEvents({ stage: 'v6', assetsDir: outDir });
+      assert.equal(v6Check.ok, true, `Expected v6 validation pass, got: ${v6Check.errors.join('; ')}`);
+
+      // Legacy chroma-key CLI mode still outputs transparent 512x512 portraits
+      const legacyOut = path.join(tmpDir, 'legacy_assets');
+      const legacyRaw = path.join(tmpDir, 'legacy_raw');
+      fs.mkdirSync(path.join(legacyRaw, 'officials'), { recursive: true });
+      const mRaw = Buffer.alloc(512 * 512 * 4);
+      fillRect(mRaw, 512, 512, 0, 0, 512, 512, [255, 0, 255, 255]);
+      fillCircle(mRaw, 512, 512, 256, 230, 110, [235, 195, 165, 255]);
+      const mPng = await sharp(mRaw, { raw: { width: 512, height: 512, channels: 4 } }).png().toBuffer();
+      for (const role of OFFICIAL_ROLES) {
+        for (const variant of OFFICIAL_VARIANTS) {
+          fs.writeFileSync(path.join(legacyRaw, 'officials', `${role}_${variant}.png`), mPng);
+        }
+      }
+      const legacyCode = await packAtlasMain([
+        '--only', 'officials',
+        '--mode', 'chroma-key',
+        '--raw-dir', legacyRaw,
+        '--out-dir', legacyOut,
+      ]);
+      assert.equal(legacyCode, 0);
+      assert.equal(validateEvents({ stage: 'm2', only: 'officials', assetsDir: legacyOut }).ok, true);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -722,5 +796,351 @@ describe('scripts/pack_atlas.mjs', () => {
     assert.equal(cleaned[3], 0, 'Background corner must be transparent');
     assert.equal(cleaned[(32 * W + 32) * 4 + 3], 255, 'Icon interior must stay opaque');
     assert.equal(cleaned[(18 * W + 18) * 4 + 3], 255, 'Dark ink outline must stay solid');
+  });
+
+  it('art_prompts_v6.json matches 24 officials + 140 EVENT_ILLUSTRATION_KEYS with required verbatim style/negative clauses and zero unresolved placeholders', () => {
+    const v6Path = path.resolve('scripts/art_prompts_v6.json');
+    assert.ok(fs.existsSync(v6Path), 'scripts/art_prompts_v6.json must exist');
+    const data = JSON.parse(fs.readFileSync(v6Path, 'utf8'));
+
+    assert.equal(data.version, 6);
+    assert.equal(typeof data.templates?.char, 'string');
+    assert.equal(typeof data.templates?.event, 'string');
+    assert.equal(data.templates.char.trim(), fs.readFileSync(path.resolve('3rd/doc/char-prompt.txt'), 'utf8').trim());
+    assert.equal(data.templates.event.trim(), fs.readFileSync(path.resolve('3rd/doc/event-prompt.txt'), 'utf8').trim());
+
+    assert.equal(Array.isArray(data.officials), true);
+    assert.equal(data.officials.length, 24);
+    const expectedOfficialKeys = new Set();
+    for (const role of OFFICIAL_ROLES) {
+      for (const variant of OFFICIAL_VARIANTS) {
+        expectedOfficialKeys.add(`${role}_${variant}`);
+      }
+    }
+    const seenOfficialKeys = new Set();
+    const seenPrompts = new Set();
+    const requiredCharPhrases = [
+      '3:4 vertical character portrait',
+      'colorful 16-bit JRPG',
+      'top of the head to the waist',
+      'slight three-quarter turn',
+      'margin above the head',
+      'both shoulders inside the frame',
+      'crisp pixel art on a uniform square-pixel grid',
+      'deliberate pixel clusters',
+      'dark navy and brown outlines',
+      'stepped shadows',
+      'flat charcoal background',
+      'No text, UI, border, blur, or smooth gradients.',
+    ];
+    for (const entry of data.officials) {
+      assert.equal(entry.batch, 'officials');
+      assert.equal(entry.key, `${entry.role}_${entry.variant}`);
+      assert.ok(expectedOfficialKeys.has(entry.key), `Unexpected official key: ${entry.key}`);
+      assert.ok(!seenOfficialKeys.has(entry.key), `Duplicate official key: ${entry.key}`);
+      seenOfficialKeys.add(entry.key);
+      assert.ok(!/\{\{[^}]+\}\}/.test(entry.prompt), `Unresolved placeholder in official ${entry.key}`);
+      for (const phrase of requiredCharPhrases) {
+        assert.ok(entry.prompt.includes(phrase), `Official ${entry.key} missing phrase: ${phrase}`);
+      }
+      assert.ok(!seenPrompts.has(entry.prompt), `Duplicate prompt for ${entry.key}`);
+      seenPrompts.add(entry.prompt);
+    }
+    assert.equal(seenOfficialKeys.size, 24);
+
+    assert.equal(Array.isArray(data.events), true);
+    assert.equal(data.events.length, 140);
+    assert.deepEqual(data.events.map((e) => e.key), [...EVENT_ILLUSTRATION_KEYS]);
+
+    const batchCounts = {};
+    const requiredEventPhrases = [
+      'single 16:9 widescreen story illustration',
+      'colorful 16-bit JRPG',
+      'eye-level, medium-wide three-quarter view',
+      'consistent square-pixel grid, crisp pixel clusters, stepped shading',
+      'No dialogue boxes, captions, readable lettering, UI, motion lines, blur, or smooth gradients.',
+    ];
+    for (const entry of data.events) {
+      assert.equal(entry.batch, entry.category);
+      assert.equal(entry.key, `${entry.category}_${entry.subtype}`);
+      assert.equal(typeof entry.eraLight, 'string');
+      assert.ok(entry.eraLight.length > 0, `Missing eraLight in event ${entry.key}`);
+      batchCounts[entry.batch] = (batchCounts[entry.batch] || 0) + 1;
+      assert.ok(!/\{\{[^}]+\}\}/.test(entry.prompt), `Unresolved placeholder in event ${entry.key}`);
+      for (const phrase of requiredEventPhrases) {
+        assert.ok(entry.prompt.includes(phrase), `Event ${entry.key} missing phrase: ${phrase}`);
+      }
+      assert.ok(!seenPrompts.has(entry.prompt), `Duplicate prompt for ${entry.key}`);
+      seenPrompts.add(entry.prompt);
+    }
+    for (const cat of ['disaster', 'economy', 'politics', 'war', 'diplomacy', 'tech', 'weird']) {
+      assert.equal(batchCounts[cat], 20, `Expected 20 prompts in batch ${cat}, got ${batchCounts[cat]}`);
+    }
+  });
+
+  it('cleanPortrait charcoal-frame outputs 480x640 <= 180 KB preserving #26282e corners & top-weighted headroom, while explicit chroma-key keeps transparent corners', async () => {
+    const tmpDir = makeTempDir('world2100-portrait-v6-');
+    try {
+      // Tall 9:16 source (720x1280) with charcoal #26282e background and bright gold crown band near y=160 (preserved by top bias, cut off by bottom crop)
+      const W = 720;
+      const H = 1280;
+      const tall = Buffer.alloc(W * H * 4);
+      fillRect(tall, W, H, 0, 0, W, H, [38, 40, 46, 255]);
+      fillRect(tall, W, H, 260, 150, 200, 70, [240, 200, 60, 255]);
+      fillCircle(tall, W, H, 360, 420, 140, [230, 185, 148, 255]);
+      fillRect(tall, W, H, 180, 580, 360, 420, [32, 68, 122, 255]);
+
+      const srcPng = path.join(tmpDir, 'tall_portrait.png');
+      const outCharcoal = path.join(tmpDir, 'out_charcoal.png');
+      const outDefault = path.join(tmpDir, 'out_default.png');
+      await sharp(tall, { raw: { width: W, height: H, channels: 4 } }).png().toFile(srcPng);
+
+      const res = await cleanPortrait({ inputPath: srcPng, outputPng: outCharcoal, mode: 'charcoal-frame' });
+      assert.equal(res.width, 480);
+      assert.equal(res.height, 640);
+      assert.ok(fs.statSync(outCharcoal).size <= 180 * 1024);
+
+      const meta = await sharp(outCharcoal).metadata();
+      assert.equal(meta.width, 480);
+      assert.equal(meta.height, 640);
+
+      const { data } = await sharp(outCharcoal).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      for (const [cx, cy] of [[0, 0], [479, 0], [0, 639], [479, 639]]) {
+        const o = (cy * 480 + cx) * 4;
+        assert.equal(data[o + 3], 255, `Charcoal corner (${cx},${cy}) must stay opaque`);
+        assert.ok(Math.abs(data[o] - 38) <= 3 && Math.abs(data[o + 1] - 40) <= 3 && Math.abs(data[o + 2] - 46) <= 3,
+          `Corner (${cx},${cy}) expected ~#26282e, got rgb(${data[o]},${data[o + 1]},${data[o + 2]})`);
+      }
+
+      // Verify gold crown band survived near top of 480x640 crop due to top-weighted bias
+      let goldPixels = 0;
+      for (let y = 20; y < 140; y += 1) {
+        for (let x = 150; x < 330; x += 1) {
+          const o = (y * 480 + x) * 4;
+          if (data[o] > 210 && data[o + 1] > 170 && data[o + 2] < 90) goldPixels += 1;
+        }
+      }
+      assert.ok(goldPixels > 1000, `Expected top-weighted crop to preserve gold crown band, got ${goldPixels} px`);
+
+      // Default (neither mode nor size) also resolves to charcoal-frame 480x640
+      const defRes = await cleanPortrait({ inputPath: srcPng, outputPng: outDefault });
+      assert.equal(defRes.width, 480);
+      assert.equal(defRes.height, 640);
+
+      // Explicit mode: 'chroma-key' outputs transparent corners
+      const magRaw = Buffer.alloc(512 * 512 * 4);
+      fillRect(magRaw, 512, 512, 0, 0, 512, 512, [255, 0, 255, 255]);
+      fillCircle(magRaw, 512, 512, 256, 256, 120, [50, 120, 190, 255]);
+      const magIn = path.join(tmpDir, 'mag.png');
+      const magOut = path.join(tmpDir, 'mag_out.png');
+      await sharp(magRaw, { raw: { width: 512, height: 512, channels: 4 } }).png().toFile(magIn);
+      const ckRes = await cleanPortrait({ inputPath: magIn, outputPng: magOut, mode: 'chroma-key' });
+      assert.equal(ckRes.width, 512);
+      assert.equal(ckRes.height, 512);
+      const ckData = await sharp(magOut).ensureAlpha().raw().toBuffer();
+      assert.equal(ckData[3], 0, 'Explicit chroma-key corner must be transparent');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports --only events --batch disaster,economy, flat fallback raw lookup, and --manifest-out sorted merge', async () => {
+    const tmpDir = makeTempDir('world2100-batch-manifest-');
+    try {
+      const rawDir = path.join(tmpDir, 'raw');
+      const outDir = path.join(tmpDir, 'assets');
+      const evOutDir = path.join(outDir, 'events');
+      const manifestOut = path.join(evOutDir, 'manifest.json');
+      fs.mkdirSync(path.join(rawDir, 'events'), { recursive: true });
+      fs.mkdirSync(evOutDir, { recursive: true });
+
+      const sampleBuf = await sharp({
+        create: { width: 320, height: 180, channels: 3, background: { r: 120, g: 160, b: 200 } },
+      }).png().toBuffer();
+
+      // Pre-existing valid PNG outside requested batch (must be preserved in manifest)
+      await sharp({
+        create: { width: 1024, height: 576, channels: 3, background: { r: 90, g: 110, b: 140 } },
+      }).png().toFile(path.join(evOutDir, 'weird_other.png'));
+
+      const batchKeys = EVENT_ILLUSTRATION_KEYS.filter(
+        (k) => k.startsWith('disaster_') || k.startsWith('economy_'),
+      );
+      batchKeys.forEach((key, idx) => {
+        // Put the first key directly in flat rawDir to verify flat fallback
+        const dest = idx === 0
+          ? path.join(rawDir, `${key}.png`)
+          : path.join(rawDir, 'events', `${key}.png`);
+        fs.writeFileSync(dest, sampleBuf);
+      });
+
+      const exitCode = await packAtlasMain([
+        '--only', 'events',
+        '--batch', 'disaster,economy',
+        '--raw-dir', rawDir,
+        '--out-dir', outDir,
+        '--manifest-out', manifestOut,
+      ]);
+      assert.equal(exitCode, 0);
+
+      const manifest = JSON.parse(fs.readFileSync(manifestOut, 'utf8'));
+      assert.equal(manifest.version, 6);
+      assert.equal(manifest.available.length, 41);
+      assert.deepEqual(manifest.available, [...batchKeys, 'weird_other']);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('audit_art_v6.mjs produces compact pass counts and flags dimension, corner, white-border, blank, SHA-256, and aHash outliers', async () => {
+    const auditMod = await import('../scripts/audit_art_v6.mjs');
+    const tmpDir = makeTempDir('world2100-audit-v6-');
+    try {
+      fs.mkdirSync(path.join(tmpDir, 'officials'), { recursive: true });
+      fs.mkdirSync(path.join(tmpDir, 'events'), { recursive: true });
+
+      const offBase = Buffer.alloc(480 * 640 * 3);
+      for (let y = 0; y < 640; y += 1) {
+        for (let x = 0; x < 480; x += 1) {
+          const o = (y * 480 + x) * 3;
+          const inside = x >= 120 && x < 360 && y >= 140 && y < 580;
+          offBase[o] = inside ? 210 : 38;
+          offBase[o + 1] = inside ? 160 : 40;
+          offBase[o + 2] = inside ? 110 : 46;
+        }
+      }
+      let offIdx = 0;
+      for (const role of OFFICIAL_ROLES) {
+        for (const variant of OFFICIAL_VARIANTS) {
+          const copy = Buffer.from(offBase);
+          copy[(300 * 480 + 240 + offIdx) * 3] = (offIdx * 11) % 256;
+          offIdx += 1;
+          await sharp(copy, { raw: { width: 480, height: 640, channels: 3 } })
+            .png({ compressionLevel: 1 })
+            .toFile(path.join(tmpDir, 'officials', `${role}_${variant}.png`));
+        }
+      }
+
+      const disasterKeys = EVENT_ILLUSTRATION_KEYS.filter((k) => k.startsWith('disaster_'));
+      const masks = [];
+      let st = 0x123456789abcdef1n;
+      const popcnt = (v) => {
+        let c = 0;
+        for (let x = v; x > 0n; x &= x - 1n) c += 1;
+        return c;
+      };
+      while (masks.length < disasterKeys.length) {
+        st = (st * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n);
+        if (popcnt(st) >= 22 && popcnt(st) <= 42 && masks.every((m) => popcnt(m ^ st) >= 12)) {
+          masks.push(st);
+        }
+      }
+      for (let i = 0; i < disasterKeys.length; i += 1) {
+        const tiny = Buffer.alloc(8 * 8 * 3);
+        for (let b = 0; b < 64; b += 1) {
+          const hi = ((masks[i] >> BigInt(b)) & 1n) === 1n;
+          tiny[b * 3] = hi ? 200 : 45;
+          tiny[b * 3 + 1] = hi ? 165 : 65;
+          tiny[b * 3 + 2] = hi ? 110 : 120;
+        }
+        await sharp(tiny, { raw: { width: 8, height: 8, channels: 3 } })
+          .resize(1024, 576, { fit: 'fill', kernel: 'nearest' })
+          .png({ compressionLevel: 1 })
+          .toFile(path.join(tmpDir, 'events', `${disasterKeys[i]}.png`));
+      }
+
+      const okOff = await auditMod.auditArtV6({ only: 'officials', assetsDir: tmpDir });
+      assert.equal(okOff.failCount, 0, `Expected 0 official failures: ${JSON.stringify(okOff.failures)}`);
+      assert.equal(okOff.passCount, 24);
+      const compactText = auditMod.formatAuditReport(okOff);
+      assert.equal(compactText.split('\n').length, 1, 'Passing audit report must stay single-line compact');
+      assert.ok(!compactText.includes('finance_east_asia.png'), 'Passing filenames must not bloat report');
+
+      const okDis = await auditMod.auditArtV6({ only: 'events', batches: ['disaster'], assetsDir: tmpDir });
+      assert.equal(okDis.failCount, 0, `Expected 0 disaster failures: ${JSON.stringify(okDis.failures)}`);
+      assert.equal(okDis.passCount, 20);
+      assert.equal(await auditMod.main(['--only', 'events', '--batch', 'disaster', '--assets-dir', tmpDir]), 0);
+
+      // Inject warn-zone corner (rgb 80,80,80) on one official & white corner on another
+      const warnBuf = Buffer.from(offBase);
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 3;
+          warnBuf[o] = 80;
+          warnBuf[o + 1] = 80;
+          warnBuf[o + 2] = 80;
+        }
+      }
+      await sharp(warnBuf, { raw: { width: 480, height: 640, channels: 3 } })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'officials', 'finance_western.png'));
+
+      const whiteCorner = Buffer.from(offBase);
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 3;
+          whiteCorner[o] = 255;
+          whiteCorner[o + 1] = 255;
+          whiteCorner[o + 2] = 255;
+        }
+      }
+      await sharp(whiteCorner, { raw: { width: 480, height: 640, channels: 3 } })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'officials', 'finance_east_asia.png'));
+
+      const badOff = await auditMod.auditArtV6({ only: 'officials', assetsDir: tmpDir });
+      assert.ok(badOff.failures.some((f) => f.file.includes('finance_east_asia.png')));
+      assert.ok(badOff.warnings.some((w) => w.file.includes('finance_western.png')));
+
+      // Inject duplicate event SHA-256 + pitch-black event + white border strip + near-duplicate aHash
+      fs.copyFileSync(
+        path.join(tmpDir, 'events', disasterKeys[0] + '.png'),
+        path.join(tmpDir, 'events', disasterKeys[1] + '.png'),
+      );
+      await sharp({ create: { width: 1024, height: 576, channels: 3, background: { r: 8, g: 8, b: 10 } } })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'events', disasterKeys[2] + '.png'));
+      const borderRaw = Buffer.alloc(1024 * 576 * 3, 90);
+      for (let y = 0; y < 576; y += 1) {
+        for (let x = 0; x < 1024; x += 1) {
+          const o = (y * 1024 + x) * 3;
+          if (y < 4) {
+            borderRaw[o] = 255;
+            borderRaw[o + 1] = 255;
+            borderRaw[o + 2] = 255;
+          } else if (x > 512) {
+            borderRaw[o] = 180;
+            borderRaw[o + 1] = 140;
+            borderRaw[o + 2] = 90;
+          }
+        }
+      }
+      await sharp(borderRaw, { raw: { width: 1024, height: 576, channels: 3 } })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'events', disasterKeys[3] + '.png'));
+
+      // Near-duplicate of disasterKeys[4]: flip 1 of 64 cells (hamming = 1)
+      const nearTiny = Buffer.alloc(8 * 8 * 3);
+      const flipped = masks[4] ^ 1n;
+      for (let b = 0; b < 64; b += 1) {
+        const hi = ((flipped >> BigInt(b)) & 1n) === 1n;
+        nearTiny[b * 3] = hi ? 200 : 45;
+        nearTiny[b * 3 + 1] = hi ? 165 : 65;
+        nearTiny[b * 3 + 2] = hi ? 110 : 120;
+      }
+      await sharp(nearTiny, { raw: { width: 8, height: 8, channels: 3 } })
+        .resize(1024, 576, { fit: 'fill', kernel: 'nearest' })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'events', disasterKeys[5] + '.png'));
+
+      const badDis = await auditMod.auditArtV6({ only: 'events', batches: ['disaster'], assetsDir: tmpDir });
+      assert.ok(badDis.failures.some((f) => f.file.includes(disasterKeys[1]) && /sha-256|duplicate/i.test(f.reason)));
+      assert.ok(badDis.failures.some((f) => f.file.includes(disasterKeys[2]) && /stddev|luma|blank|dark/i.test(f.reason)));
+      assert.ok(badDis.failures.some((f) => f.file.includes(disasterKeys[3]) && /border/i.test(f.reason)));
+      assert.ok(badDis.failures.some((f) => f.file.includes(disasterKeys[5]) && /hamming=1/i.test(f.reason)));
+      assert.equal(await auditMod.main(['--only', 'events', '--batch', 'disaster', '--assets-dir', tmpDir]), 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -10,6 +10,21 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const DEFAULT_RAW_DIR = path.join(ROOT_DIR, 'assets', 'raw');
 const DEFAULT_OUT_DIR = path.join(ROOT_DIR, 'assets');
 const RAW_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.PNG', '.JPG', '.JPEG', '.WEBP'];
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const DEFAULT_CHARCOAL_BG = Object.freeze({ r: 38, g: 40, b: 46 });
+const VALID_ONLY_TARGETS = new Set(['events', 'map', 'officials', 'atlases']);
+const VALID_PORTRAIT_MODES = new Set(['charcoal-frame', 'chroma-key']);
+
+export const EVENT_CATEGORIES = Object.freeze([
+  'disaster',
+  'economy',
+  'politics',
+  'war',
+  'diplomacy',
+  'tech',
+  'weird',
+]);
+const VALID_EVENT_CATEGORY_SET = new Set(EVENT_CATEGORIES);
 
 export const OFFICIAL_ROLES = Object.freeze([
   'finance',
@@ -811,24 +826,39 @@ function blitRgba(src, srcW, srcH, dst, dstW, dstH, dstX, dstY) {
 
 async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = null, options = {}) {
   fs.mkdirSync(path.dirname(outputPng), { recursive: true });
-  const { preferPalette = true } = options;
-  const attempts = preferPalette
+  const {
+    preferPalette = true,
+    pixelArt = false,
+    coloursCascade = [256, 224, 192, 160, 128],
+  } = options;
+  const attempts = pixelArt
     ? [
-        { compressionLevel: 9, palette: true, quality: 95, effort: 8, dither: 0.5 },
-        { compressionLevel: 9, palette: true, quality: 88, effort: 9, dither: 0.4, colours: 256 },
-        { compressionLevel: 9, palette: true, quality: 80, effort: 9, dither: 0.3, colours: 192 },
-        { compressionLevel: 9, palette: true, quality: 72, effort: 10, dither: 0.25, colours: 128 },
-        { compressionLevel: 9, palette: true, quality: 65, effort: 10, dither: 0.2, colours: 96 },
-        { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
-      ]
-    : [
         { compressionLevel: 9, palette: false, effort: 8 },
-        { compressionLevel: 9, palette: true, quality: 92, effort: 9, dither: 0.4, colours: 256 },
-        { compressionLevel: 9, palette: true, quality: 82, effort: 9, dither: 0.3, colours: 192 },
-        { compressionLevel: 9, palette: true, quality: 72, effort: 10, dither: 0.25, colours: 128 },
-        { compressionLevel: 9, palette: true, quality: 64, effort: 10, dither: 0.2, colours: 96 },
-        { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
-      ];
+        ...coloursCascade.map((colours) => ({
+          compressionLevel: 9,
+          palette: true,
+          dither: 0,
+          effort: 9,
+          colours,
+        })),
+      ]
+    : preferPalette
+      ? [
+          { compressionLevel: 9, palette: true, quality: 95, effort: 8, dither: 0.5 },
+          { compressionLevel: 9, palette: true, quality: 88, effort: 9, dither: 0.4, colours: 256 },
+          { compressionLevel: 9, palette: true, quality: 80, effort: 9, dither: 0.3, colours: 192 },
+          { compressionLevel: 9, palette: true, quality: 72, effort: 10, dither: 0.25, colours: 128 },
+          { compressionLevel: 9, palette: true, quality: 65, effort: 10, dither: 0.2, colours: 96 },
+          { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
+        ]
+      : [
+          { compressionLevel: 9, palette: false, effort: 8 },
+          { compressionLevel: 9, palette: true, quality: 92, effort: 9, dither: 0.4, colours: 256 },
+          { compressionLevel: 9, palette: true, quality: 82, effort: 9, dither: 0.3, colours: 192 },
+          { compressionLevel: 9, palette: true, quality: 72, effort: 10, dither: 0.25, colours: 128 },
+          { compressionLevel: 9, palette: true, quality: 64, effort: 10, dither: 0.2, colours: 96 },
+          { compressionLevel: 9, palette: true, quality: 55, effort: 10, dither: 0.2, colours: 64 },
+        ];
 
   let lastBuf = null;
   for (const cfg of attempts) {
@@ -840,6 +870,86 @@ async function writePngWithinBudget(sharpInstanceFactory, outputPng, maxBytes = 
     }
   }
   throw new Error(`PNG output ${outputPng} exceeds byte budget (${lastBuf.length} > ${maxBytes} bytes)`);
+}
+
+function isExactIntegerScale(srcW, srcH, dstW, dstH) {
+  if (srcW === dstW && srcH === dstH) return true;
+  if (srcW >= dstW && srcH >= dstH && srcW % dstW === 0 && srcH % dstH === 0) {
+    return (srcW / dstW) === (srcH / dstH);
+  }
+  if (dstW >= srcW && dstH >= srcH && dstW % srcW === 0 && dstH % srcH === 0) {
+    return (dstW / srcW) === (dstH / srcH);
+  }
+  return false;
+}
+
+async function extractCoverRgbBuffer({
+  inputPath,
+  width,
+  height,
+  verticalBias = 0.5,
+  flattenBg = DEFAULT_CHARCOAL_BG,
+  pixelArt = true,
+}) {
+  const meta = await sharp(inputPath).metadata();
+  const srcW = meta.width;
+  const srcH = meta.height;
+  if (!srcW || !srcH) {
+    throw new Error(`Unable to read image dimensions for ${inputPath}`);
+  }
+
+  const srcRatio = srcW / srcH;
+  const dstRatio = width / height;
+  let left = 0;
+  let top = 0;
+  let cropW = srcW;
+  let cropH = srcH;
+
+  if (Math.abs(srcRatio - dstRatio) > 1e-6) {
+    if (srcRatio > dstRatio) {
+      cropH = srcH;
+      cropW = Math.max(1, Math.min(srcW, Math.round(srcH * dstRatio)));
+      left = Math.floor((srcW - cropW) / 2);
+    } else {
+      cropW = srcW;
+      cropH = Math.max(1, Math.min(srcH, Math.round(srcW / dstRatio)));
+      const bias = Math.max(0, Math.min(1, verticalBias));
+      top = Math.max(0, Math.min(srcH - cropH, Math.round((srcH - cropH) * bias)));
+    }
+  }
+
+  let pipeline = sharp(inputPath);
+  if (meta.hasAlpha) {
+    pipeline = pipeline.flatten({ background: flattenBg });
+  }
+  if (left !== 0 || top !== 0 || cropW !== srcW || cropH !== srcH) {
+    pipeline = pipeline.extract({ left, top, width: cropW, height: cropH });
+  }
+  if (cropW !== width || cropH !== height) {
+    const kernel = pixelArt && isExactIntegerScale(cropW, cropH, width, height) ? 'nearest' : 'mitchell';
+    pipeline = pipeline.resize(width, height, { kernel });
+  }
+
+  const { data, info } = await pipeline
+    .toColorspace('srgb')
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  if (info.channels === 3) {
+    return data;
+  }
+  if (info.channels === 1) {
+    const rgb = Buffer.alloc(width * height * 3);
+    for (let i = 0; i < width * height; i += 1) {
+      const v = data[i];
+      rgb[i * 3] = v;
+      rgb[i * 3 + 1] = v;
+      rgb[i * 3 + 2] = v;
+    }
+    return rgb;
+  }
+  throw new Error(`Unexpected channel count ${info.channels} while decoding ${inputPath}`);
 }
 
 function defaultManifestImagePath(outputPng) {
@@ -1011,8 +1121,12 @@ export async function cleanPortrait(opts) {
   const {
     inputPath,
     outputPng,
-    size = 512,
+    size,
+    width,
+    height,
+    mode,
     bgTolerance = 55,
+    verticalBias = 0.18,
     maxBytes = 180 * 1024,
   } = opts || {};
 
@@ -1020,6 +1134,40 @@ export async function cleanPortrait(opts) {
     throw new Error('cleanPortrait requires inputPath and outputPng');
   }
 
+  let resolvedMode;
+  if (mode !== undefined) {
+    if (!VALID_PORTRAIT_MODES.has(mode)) {
+      throw new Error(`Unsupported cleanPortrait mode "${mode}" (expected "charcoal-frame" or "chroma-key")`);
+    }
+    resolvedMode = mode;
+  } else if (size !== undefined && width === undefined && height === undefined) {
+    // Legacy compatibility: cleanPortrait({ inputPath, outputPng, size: 512 }) uses chroma-key
+    resolvedMode = 'chroma-key';
+  } else {
+    resolvedMode = 'charcoal-frame';
+  }
+
+  if (resolvedMode === 'charcoal-frame') {
+    const outW = width ?? 480;
+    const outH = height ?? 640;
+    const rawRgb = await extractCoverRgbBuffer({
+      inputPath,
+      width: outW,
+      height: outH,
+      verticalBias,
+      flattenBg: DEFAULT_CHARCOAL_BG,
+      pixelArt: true,
+    });
+    const bytes = await writePngWithinBudget(
+      () => sharp(rawRgb, { raw: { width: outW, height: outH, channels: 3 } }),
+      outputPng,
+      maxBytes,
+      { pixelArt: true, coloursCascade: [256, 224, 192, 160] },
+    );
+    return { width: outW, height: outH, bytes, mode: 'charcoal-frame' };
+  }
+
+  const outSize = size ?? 512;
   const { data: raw, info } = await sharp(inputPath)
     .ensureAlpha()
     .raw()
@@ -1027,11 +1175,11 @@ export async function cleanPortrait(opts) {
 
   const cleaned = removeChromaKeyBfs(raw, info.width, info.height, { bgTolerance });
   const bbox = findAlphaBbox(cleaned, info.width, 0, 0, info.width, info.height, 16);
-  const canvas = Buffer.alloc(size * size * 4, 0);
+  const canvas = Buffer.alloc(outSize * outSize * 4, 0);
 
   if (bbox) {
-    const maxW = Math.round(size * 0.84);
-    const maxH = Math.round(size * 0.88);
+    const maxW = Math.round(outSize * 0.84);
+    const maxH = Math.round(outSize * 0.88);
     const { data: resizedBuf, info: resInfo } = await fitCropIntoCanvas(
       cleaned,
       info.width,
@@ -1040,22 +1188,22 @@ export async function cleanPortrait(opts) {
       maxH,
     );
 
-    const topMargin = Math.round(size * 0.05);
-    const bottomMargin = Math.round(size * 0.04);
-    const destX = Math.floor((size - resInfo.width) / 2);
-    const idealY = Math.round((size - resInfo.height) * 0.55);
-    const destY = Math.max(topMargin, Math.min(size - bottomMargin - resInfo.height, idealY));
-    blitRgba(resizedBuf, resInfo.width, resInfo.height, canvas, size, size, destX, destY);
+    const topMargin = Math.round(outSize * 0.05);
+    const bottomMargin = Math.round(outSize * 0.04);
+    const destX = Math.floor((outSize - resInfo.width) / 2);
+    const idealY = Math.round((outSize - resInfo.height) * 0.55);
+    const destY = Math.max(topMargin, Math.min(outSize - bottomMargin - resInfo.height, idealY));
+    blitRgba(resizedBuf, resInfo.width, resInfo.height, canvas, outSize, outSize, destX, destY);
   }
 
   const bytes = await writePngWithinBudget(
-    () => sharp(canvas, { raw: { width: size, height: size, channels: 4 } }),
+    () => sharp(canvas, { raw: { width: outSize, height: outSize, channels: 4 } }),
     outputPng,
     maxBytes,
     { preferPalette: false },
   );
 
-  return { width: size, height: size, bytes };
+  return { width: outSize, height: outSize, bytes, mode: 'chroma-key' };
 }
 
 function rectsOverlap(a, b) {
@@ -1303,7 +1451,7 @@ export async function packUiAtlas(opts) {
 }
 
 /**
- * Cover-resize and compress an event illustration banner to 1024x640 <= 450 KB.
+ * Cover-resize and compress an event illustration banner to 1024x576 <= 400 KB (pixel-art mode by default).
  * @param {object} opts
  * @returns {Promise<{ width: number, height: number, bytes: number }>}
  */
@@ -1312,14 +1460,70 @@ export async function packEventBanner(opts) {
     inputPath,
     outputPng,
     width = 1024,
-    height = 640,
-    maxBytes = 450 * 1024,
+    height = 576,
+    maxBytes = 400 * 1024,
+    pixelArt = true,
   } = opts || {};
 
   if (!inputPath || !outputPng) {
     throw new Error('packEventBanner requires inputPath and outputPng');
   }
-  return packCoverImage({ inputPath, outputPng, width, height, maxBytes });
+  if (!pixelArt) {
+    return packCoverImage({ inputPath, outputPng, width, height, maxBytes });
+  }
+  const rawRgb = await extractCoverRgbBuffer({
+    inputPath,
+    width,
+    height,
+    verticalBias: 0.5,
+    flattenBg: { r: 0, g: 0, b: 0 },
+    pixelArt: true,
+  });
+  const bytes = await writePngWithinBudget(
+    () => sharp(rawRgb, { raw: { width, height, channels: 3 } }),
+    outputPng,
+    maxBytes,
+    { pixelArt: true, coloursCascade: [256, 224, 192, 160, 128] },
+  );
+  return { width, height, bytes };
+}
+
+function isValidPngFile(filePath) {
+  if (!fs.existsSync(filePath)) return false;
+  let fd;
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 33) return false;
+    const head = Buffer.alloc(8);
+    fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, head, 0, 8, 0);
+    return bytesRead === 8 && head.equals(PNG_SIGNATURE);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/**
+ * Write or update assets/events/manifest.json containing every valid PNG present in eventsDir,
+ * sorted strictly in canonical EVENT_ILLUSTRATION_KEYS order.
+ * @param {string} eventsDir
+ * @param {string} manifestOut
+ * @returns {{ version: number, available: string[] }}
+ */
+export function writeEventsManifest(eventsDir, manifestOut) {
+  const available = EVENT_ILLUSTRATION_KEYS.filter((key) =>
+    isValidPngFile(path.join(eventsDir, `${key}.png`)),
+  );
+  const payload = { version: 6, available };
+  fs.mkdirSync(path.dirname(manifestOut), { recursive: true });
+  fs.writeFileSync(manifestOut, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  return payload;
+}
+
+function resolveRawWithFallback(subDir, flatDir, stem) {
+  return resolveRawInput(subDir, stem) || resolveRawInput(flatDir, stem);
 }
 
 /**
@@ -1342,16 +1546,21 @@ export async function packWorldMap(opts) {
   return packCoverImage({ inputPath, outputPng, width, height, maxBytes });
 }
 
-async function runEventsBatch(rawDir, outDir) {
+async function runEventsBatch(rawDir, outDir, { batches = null, manifestOut = null } = {}) {
   const srcDir = path.join(rawDir, 'events');
   const dstDir = path.join(outDir, 'events');
   const missing = [];
   let count = 0;
 
-  for (const key of EVENT_ILLUSTRATION_KEYS) {
-    const rawPath = resolveRawInput(srcDir, key);
+  const batchSet = batches && batches.length > 0 ? new Set(batches) : null;
+  const targetKeys = batchSet
+    ? EVENT_ILLUSTRATION_KEYS.filter((key) => batchSet.has(key.slice(0, key.indexOf('_'))))
+    : EVENT_ILLUSTRATION_KEYS;
+
+  for (const key of targetKeys) {
+    const rawPath = resolveRawWithFallback(srcDir, rawDir, key);
     if (!rawPath) {
-      missing.push(path.join(srcDir, `${key}.{png,jpg}`));
+      missing.push(path.join(srcDir, `${key}.{png,jpg,webp}`));
       continue;
     }
     await packEventBanner({
@@ -1360,15 +1569,20 @@ async function runEventsBatch(rawDir, outDir) {
     });
     count += 1;
   }
-  return { count, missing };
+  let manifestCount = null;
+  if (manifestOut) {
+    const manifest = writeEventsManifest(dstDir, manifestOut);
+    manifestCount = manifest.available.length;
+  }
+  return { count, missing, manifestCount };
 }
 
 async function runMapBatch(rawDir, outDir) {
   const srcDir = path.join(rawDir, 'map');
   const dstDir = path.join(outDir, 'map');
-  const rawPath = resolveRawInput(srcDir, 'world_blur_dq');
+  const rawPath = resolveRawWithFallback(srcDir, rawDir, 'world_blur_dq');
   if (!rawPath) {
-    return { count: 0, missing: [path.join(srcDir, 'world_blur_dq.{png,jpg}')] };
+    return { count: 0, missing: [path.join(srcDir, 'world_blur_dq.{png,jpg,webp}')] };
   }
   await packWorldMap({
     inputPath: rawPath,
@@ -1377,7 +1591,7 @@ async function runMapBatch(rawDir, outDir) {
   return { count: 1, missing: [] };
 }
 
-async function runOfficialsBatch(rawDir, outDir) {
+async function runOfficialsBatch(rawDir, outDir, { mode = 'charcoal-frame' } = {}) {
   const srcDir = path.join(rawDir, 'officials');
   const dstDir = path.join(outDir, 'officials');
   const missing = [];
@@ -1386,16 +1600,28 @@ async function runOfficialsBatch(rawDir, outDir) {
   for (const role of OFFICIAL_ROLES) {
     for (const variant of OFFICIAL_VARIANTS) {
       const stem = `${role}_${variant}`;
-      const rawPath = resolveRawInput(srcDir, stem);
+      const rawPath = resolveRawWithFallback(srcDir, rawDir, stem);
       if (!rawPath) {
-        missing.push(path.join(srcDir, `${stem}.{png,jpg}`));
+        missing.push(path.join(srcDir, `${stem}.{png,jpg,webp}`));
         continue;
       }
-      await cleanPortrait({
-        inputPath: rawPath,
-        outputPng: path.join(dstDir, `${stem}.png`),
-        size: 512,
-      });
+      if (mode === 'chroma-key') {
+        await cleanPortrait({
+          inputPath: rawPath,
+          outputPng: path.join(dstDir, `${stem}.png`),
+          mode: 'chroma-key',
+          size: 512,
+        });
+      } else {
+        await cleanPortrait({
+          inputPath: rawPath,
+          outputPng: path.join(dstDir, `${stem}.png`),
+          mode: 'charcoal-frame',
+          width: 480,
+          height: 640,
+          maxBytes: 180 * 1024,
+        });
+      }
       count += 1;
     }
   }
@@ -1440,6 +1666,17 @@ async function runAtlasesBatch(rawDir, outDir) {
   return { count, missing };
 }
 
+function readFlagValue(argv, index, flagName) {
+  const arg = argv[index];
+  if (arg.startsWith(`${flagName}=`)) {
+    return { value: arg.slice(flagName.length + 1), nextIndex: index };
+  }
+  if (index + 1 >= argv.length) {
+    return { error: `Missing value for ${flagName}` };
+  }
+  return { value: argv[index + 1], nextIndex: index + 1 };
+}
+
 function parseCliArgs(argv) {
   const opts = {
     events: false,
@@ -1448,6 +1685,10 @@ function parseCliArgs(argv) {
     atlases: false,
     rawDir: DEFAULT_RAW_DIR,
     outDir: DEFAULT_OUT_DIR,
+    mode: 'charcoal-frame',
+    batches: null,
+    manifestOut: null,
+    promptsPath: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -1460,18 +1701,72 @@ function parseCliArgs(argv) {
       opts.map = true;
       opts.officials = true;
       opts.atlases = true;
-    } else if (arg === '--raw-dir' && i + 1 < argv.length) {
-      opts.rawDir = path.resolve(argv[i + 1]);
-      i += 1;
-    } else if (arg === '--out-dir' && i + 1 < argv.length) {
-      opts.outDir = path.resolve(argv[i + 1]);
-      i += 1;
+    } else if (arg === '--only' || arg.startsWith('--only=')) {
+      const res = readFlagValue(argv, i, '--only');
+      if (res.error) return res;
+      i = res.nextIndex;
+      const tokens = res.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (tokens.length === 0) {
+        return { error: 'Empty --only filter (expected officials, events, map, atlases)' };
+      }
+      for (const tok of tokens) {
+        if (!VALID_ONLY_TARGETS.has(tok)) {
+          return { error: `Unsupported --only target "${tok}" (expected officials, events, map, atlases)` };
+        }
+        opts[tok] = true;
+      }
+    } else if (arg === '--batch' || arg.startsWith('--batch=')) {
+      const res = readFlagValue(argv, i, '--batch');
+      if (res.error) return res;
+      i = res.nextIndex;
+      const tokens = res.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (tokens.length === 0) {
+        return { error: `Empty --batch filter (expected ${EVENT_CATEGORIES.join(', ')})` };
+      }
+      const eventCats = [];
+      for (const tok of tokens) {
+        if (tok === 'officials') continue;
+        if (!VALID_EVENT_CATEGORY_SET.has(tok)) {
+          return { error: `Unsupported --batch category "${tok}" (expected ${EVENT_CATEGORIES.join(', ')})` };
+        }
+        if (!eventCats.includes(tok)) eventCats.push(tok);
+      }
+      opts.batches = opts.batches ? [...new Set([...opts.batches, ...eventCats])] : eventCats;
+    } else if (arg === '--mode' || arg.startsWith('--mode=')) {
+      const res = readFlagValue(argv, i, '--mode');
+      if (res.error) return res;
+      i = res.nextIndex;
+      const modeVal = res.value.trim().toLowerCase();
+      if (!VALID_PORTRAIT_MODES.has(modeVal)) {
+        return { error: `Unsupported --mode "${modeVal}" (expected charcoal-frame or chroma-key)` };
+      }
+      opts.mode = modeVal;
+    } else if (arg === '--manifest-out' || arg.startsWith('--manifest-out=')) {
+      const res = readFlagValue(argv, i, '--manifest-out');
+      if (res.error) return res;
+      i = res.nextIndex;
+      opts.manifestOut = path.resolve(res.value);
+    } else if (arg === '--prompts' || arg.startsWith('--prompts=')) {
+      const res = readFlagValue(argv, i, '--prompts');
+      if (res.error) return res;
+      i = res.nextIndex;
+      opts.promptsPath = path.resolve(res.value);
+    } else if (arg === '--raw-dir' || arg.startsWith('--raw-dir=')) {
+      const res = readFlagValue(argv, i, '--raw-dir');
+      if (res.error) return res;
+      i = res.nextIndex;
+      opts.rawDir = path.resolve(res.value);
+    } else if (arg === '--out-dir' || arg.startsWith('--out-dir=')) {
+      const res = readFlagValue(argv, i, '--out-dir');
+      if (res.error) return res;
+      i = res.nextIndex;
+      opts.outDir = path.resolve(res.value);
     } else {
       return { error: `Unknown argument: ${arg}` };
     }
   }
   if (!opts.events && !opts.map && !opts.officials && !opts.atlases) {
-    return { error: 'Specify at least one target: --events, --map, --officials, --atlases, or --all' };
+    return { error: 'Specify at least one target: --only, --events, --map, --officials, --atlases, or --all' };
   }
   return opts;
 }
@@ -1483,12 +1778,30 @@ export async function main(argv = process.argv.slice(2)) {
     return 1;
   }
 
+  if (parsed.promptsPath) {
+    if (!fs.existsSync(parsed.promptsPath)) {
+      console.error(`[pack_atlas] Prompts file not found: ${parsed.promptsPath}`);
+      return 1;
+    }
+    try {
+      JSON.parse(fs.readFileSync(parsed.promptsPath, 'utf8'));
+    } catch (err) {
+      console.error(`[pack_atlas] Invalid prompts JSON ${parsed.promptsPath}: ${err.message}`);
+      return 1;
+    }
+  }
+
   const missingAll = [];
   const summary = [];
 
   if (parsed.events) {
-    const r = await runEventsBatch(parsed.rawDir, parsed.outDir);
-    summary.push(`events:${r.count}`);
+    const r = await runEventsBatch(parsed.rawDir, parsed.outDir, {
+      batches: parsed.batches,
+      manifestOut: parsed.manifestOut,
+    });
+    const batchTag = parsed.batches && parsed.batches.length > 0 ? `[${parsed.batches.join(',')}]` : '';
+    summary.push(`events${batchTag}:${r.count}`);
+    if (r.manifestCount !== null) summary.push(`manifest:${r.manifestCount}`);
     missingAll.push(...r.missing);
   }
   if (parsed.map) {
@@ -1497,8 +1810,8 @@ export async function main(argv = process.argv.slice(2)) {
     missingAll.push(...r.missing);
   }
   if (parsed.officials) {
-    const r = await runOfficialsBatch(parsed.rawDir, parsed.outDir);
-    summary.push(`officials:${r.count}`);
+    const r = await runOfficialsBatch(parsed.rawDir, parsed.outDir, { mode: parsed.mode });
+    summary.push(`officials(${parsed.mode}):${r.count}`);
     missingAll.push(...r.missing);
   }
   if (parsed.atlases) {

@@ -580,6 +580,240 @@ describe('validate_events.mjs', () => {
       assert.ok(scanned.includes(requiredFile), `Expected getDefaultLogicFiles to include ${requiredFile}`);
     }
   });
+
+  it('enforces --stage v6 dimensions, charcoal portrait corners, palette PNG decoding, manifest 140/140, variance, SHA-256, and 8x8 aHash uniqueness', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'world2100-v6-val-'));
+    try {
+      for (const sub of ['events', 'map', 'officials', 'atlases']) {
+        fs.mkdirSync(path.join(tmpDir, sub), { recursive: true });
+      }
+
+      // Generate 140 distinct 1024x576 event PNGs (first 2 palette-indexed colorType=3 to verify PLTE decode!)
+      const masks = [];
+      let st = 0x517cc1b727220a95n;
+      const popcnt = (v) => {
+        let c = 0;
+        for (let x = v; x > 0n; x &= x - 1n) c += 1;
+        return c;
+      };
+      while (masks.length < EVENT_ILLUSTRATION_KEYS.length) {
+        st = (st * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n);
+        if (popcnt(st) >= 22 && popcnt(st) <= 42 && masks.every((m) => popcnt(m ^ st) >= 12)) {
+          masks.push(st);
+        }
+      }
+      const makePatternPng = async (mask, { palette = false, width = 1024, height = 576 } = {}) => {
+        const tiny = Buffer.alloc(8 * 8 * 3);
+        for (let b = 0; b < 64; b += 1) {
+          const hi = ((mask >> BigInt(b)) & 1n) === 1n;
+          tiny[b * 3] = hi ? 212 : 44;
+          tiny[b * 3 + 1] = hi ? 172 : 62;
+          tiny[b * 3 + 2] = hi ? 96 : 114;
+        }
+        const pipe = sharp(tiny, { raw: { width: 8, height: 8, channels: 3 } })
+          .resize(width, height, { fit: 'fill', kernel: 'nearest' });
+        return palette
+          ? pipe.png({ palette: true, colours: 16, dither: 0, compressionLevel: 1 }).toBuffer()
+          : pipe.png({ compressionLevel: 1 }).toBuffer();
+      };
+
+      await Promise.all(EVENT_ILLUSTRATION_KEYS.map(async (key, idx) => {
+        const buf = await makePatternPng(masks[idx], { palette: idx < 2 });
+        fs.writeFileSync(path.join(tmpDir, 'events', `${key}.png`), buf);
+      }));
+      const manifestPath = path.join(tmpDir, 'events', 'manifest.json');
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify({ version: 6, available: [...EVENT_ILLUSTRATION_KEYS] }, null, 2),
+      );
+
+      // 24 valid 480x640 charcoal portraits (first one palette-indexed colorType=3)
+      const offRaw = Buffer.alloc(480 * 640 * 3);
+      for (let y = 0; y < 640; y += 1) {
+        for (let x = 0; x < 480; x += 1) {
+          const o = (y * 480 + x) * 3;
+          const body = x >= 120 && x < 360 && y >= 130 && y < 580;
+          offRaw[o] = body ? 215 : 38;
+          offRaw[o + 1] = body ? 168 : 40;
+          offRaw[o + 2] = body ? 120 : 46;
+        }
+      }
+      const offRgbBuf = await sharp(offRaw, { raw: { width: 480, height: 640, channels: 3 } })
+        .png({ compressionLevel: 1 })
+        .toBuffer();
+      const offPalBuf = await sharp(offRaw, { raw: { width: 480, height: 640, channels: 3 } })
+        .png({ palette: true, colours: 16, dither: 0, compressionLevel: 1 })
+        .toBuffer();
+      let offCount = 0;
+      for (const role of OFFICIAL_ROLES) {
+        for (const variant of OFFICIAL_VARIANTS) {
+          fs.writeFileSync(
+            path.join(tmpDir, 'officials', `${role}_${variant}.png`),
+            offCount === 0 ? offPalBuf : offRgbBuf,
+          );
+          offCount += 1;
+        }
+      }
+
+      // World map + 5 atlases
+      await sharp({
+        create: { width: 1600, height: 900, channels: 3, background: { r: 205, g: 220, b: 200 } },
+      }).png({ compressionLevel: 1 }).toFile(path.join(tmpDir, 'map', 'world_blur_dq.png'));
+
+      const gridRaw = Buffer.alloc(1024 * 1024 * 4, 0);
+      for (let i = 0; i < 16; i += 1) {
+        const cx = (i % 4) * 256 + 128;
+        const cy = Math.floor(i / 4) * 256 + 128;
+        for (let dy = -16; dy <= 16; dy += 1) {
+          for (let dx = -16; dx <= 16; dx += 1) {
+            const o = ((cy + dy) * 1024 + (cx + dx)) * 4;
+            gridRaw[o] = 60;
+            gridRaw[o + 1] = 140;
+            gridRaw[o + 2] = 220;
+            gridRaw[o + 3] = 255;
+          }
+        }
+      }
+      const gridPng = await sharp(gridRaw, { raw: { width: 1024, height: 1024, channels: 4 } })
+        .png({ compressionLevel: 1 })
+        .toBuffer();
+      for (const [atlasName, keys] of Object.entries(ATLAS_KEY_SETS)) {
+        fs.writeFileSync(path.join(tmpDir, 'atlases', `${atlasName}.png`), gridPng);
+        const frames = Object.fromEntries(
+          keys.map((k, idx) => [k, { x: (idx % 4) * 256, y: Math.floor(idx / 4) * 256, w: 256, h: 256 }]),
+        );
+        fs.writeFileSync(
+          path.join(tmpDir, 'atlases', `${atlasName}.json`),
+          JSON.stringify({ image: `assets/atlases/${atlasName}.png`, width: 1024, height: 1024, frames }),
+        );
+      }
+      const uiRaw = Buffer.alloc(2048 * 1024 * 4, 0);
+      const uiFrames = Object.fromEntries(
+        UI_SLICE_KEYS.map((k, idx) => {
+          const rx = (idx % 5) * 400 + 16;
+          const ry = Math.floor(idx / 5) * 500 + 16;
+          for (let dy = 20; dy < 120; dy += 1) {
+            for (let dx = 20; dx < 120; dx += 1) {
+              const o = ((ry + dy) * 2048 + (rx + dx)) * 4;
+              uiRaw[o] = 24;
+              uiRaw[o + 1] = 64;
+              uiRaw[o + 2] = 148;
+              uiRaw[o + 3] = 255;
+            }
+          }
+          return [k, { x: rx, y: ry, w: 360, h: 440 }];
+        }),
+      );
+      await sharp(uiRaw, { raw: { width: 2048, height: 1024, channels: 4 } })
+        .png({ compressionLevel: 1 })
+        .toFile(path.join(tmpDir, 'atlases', 'ui_dq_atlas.png'));
+      fs.writeFileSync(
+        path.join(tmpDir, 'atlases', 'ui_dq_atlas.json'),
+        JSON.stringify({
+          image: 'assets/atlases/ui_dq_atlas.png',
+          width: 2048,
+          height: 1024,
+          frames: uiFrames,
+          nineSlice: {
+            panel_blue_9slice: { top: 40, right: 40, bottom: 40, left: 40 },
+            scroll_parchment_9slice: { top: 40, right: 40, bottom: 40, left: 40 },
+          },
+        }),
+      );
+
+      const passAll = validateEvents({ stage: 'v6', assetsDir: tmpDir });
+      assert.equal(passAll.ok, true, `Expected v6 full pass, got: ${passAll.errors.join('; ')}`);
+      assert.equal(validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir }).ok, true);
+      assert.equal(validateEvents({ stage: 'v6', only: 'events', assetsDir: tmpDir }).ok, true);
+
+      // 1. Wrong official dimension (512x512)
+      const offTarget = path.join(tmpDir, 'officials', 'finance_east_asia.png');
+      await sharp({ create: { width: 512, height: 512, channels: 3, background: { r: 38, g: 40, b: 46 } } })
+        .png({ compressionLevel: 1 })
+        .toFile(offTarget);
+      const badOffSize = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(badOffSize.ok, false);
+      assert.ok(badOffSize.errors.some((e) => e.includes('480x640')));
+
+      // 2. Bright non-charcoal portrait corner (#ffffff)
+      const whiteCornerRaw = Buffer.from(offRaw);
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 3;
+          whiteCornerRaw[o] = 255;
+          whiteCornerRaw[o + 1] = 255;
+          whiteCornerRaw[o + 2] = 255;
+        }
+      }
+      await sharp(whiteCornerRaw, { raw: { width: 480, height: 640, channels: 3 } })
+        .png({ compressionLevel: 1 })
+        .toFile(offTarget);
+      const badCorner = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(badCorner.ok, false);
+      assert.ok(badCorner.errors.some((e) => /charcoal|corner/i.test(e)));
+
+      // 3. Saturated dark corner (spread > 28)
+      const satCornerRaw = Buffer.from(offRaw);
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const o = (y * 480 + x) * 3;
+          satCornerRaw[o] = 75;
+          satCornerRaw[o + 1] = 20;
+          satCornerRaw[o + 2] = 20;
+        }
+      }
+      await sharp(satCornerRaw, { raw: { width: 480, height: 640, channels: 3 } })
+        .png({ compressionLevel: 1 })
+        .toFile(offTarget);
+      const badSat = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(badSat.ok, false);
+      assert.ok(badSat.errors.some((e) => /charcoal|corner/i.test(e)));
+
+      // 4. Blank solid charcoal portrait
+      await sharp({ create: { width: 480, height: 640, channels: 3, background: { r: 38, g: 40, b: 46 } } })
+        .png({ compressionLevel: 1 })
+        .toFile(offTarget);
+      const blankOff = validateEvents({ stage: 'v6', only: 'officials', assetsDir: tmpDir });
+      assert.equal(blankOff.ok, false);
+      assert.ok(blankOff.errors.some((e) => /blank|stddev|variance/i.test(e)));
+      fs.writeFileSync(offTarget, offPalBuf);
+
+      // 5. Wrong event dimension (1024x640)
+      const ev0 = path.join(tmpDir, 'events', `${EVENT_ILLUSTRATION_KEYS[0]}.png`);
+      const ev0Orig = fs.readFileSync(ev0);
+      fs.writeFileSync(ev0, await makePatternPng(masks[0], { width: 1024, height: 640 }));
+      const badEvSize = validateEvents({ stage: 'v6', only: 'events', assetsDir: tmpDir });
+      assert.equal(badEvSize.ok, false);
+      assert.ok(badEvSize.errors.some((e) => e.includes('1024x576')));
+      fs.writeFileSync(ev0, ev0Orig);
+
+      // 6. Exact duplicate event PNG (SHA-256)
+      const ev1 = path.join(tmpDir, 'events', `${EVENT_ILLUSTRATION_KEYS[1]}.png`);
+      const ev1Orig = fs.readFileSync(ev1);
+      fs.writeFileSync(ev1, ev0Orig);
+      const dupEv = validateEvents({ stage: 'v6', only: 'events', assetsDir: tmpDir });
+      assert.equal(dupEv.ok, false);
+      assert.ok(dupEv.errors.some((e) => /duplicate|sha-256/i.test(e)));
+
+      // 7. Near-duplicate event PNG (different SHA-256, exact aHash Hamming = 1 <= 2)
+      fs.writeFileSync(ev1, await makePatternPng(masks[0] ^ (1n << 27n), { palette: true }));
+      const nearEv = validateEvents({ stage: 'v6', only: 'events', assetsDir: tmpDir });
+      assert.equal(nearEv.ok, false);
+      assert.ok(nearEv.errors.some((e) => /hamming=1/i.test(e)));
+      fs.writeFileSync(ev1, ev1Orig);
+
+      // 8. Incomplete manifest (< 140 keys)
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify({ version: 6, available: EVENT_ILLUSTRATION_KEYS.slice(0, 28) }),
+      );
+      const shortManifest = validateEvents({ stage: 'v6', only: 'events', assetsDir: tmpDir });
+      assert.equal(shortManifest.ok, false);
+      assert.ok(shortManifest.errors.some((e) => /manifest/i.test(e)));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('validate_i18n.mjs', () => {
