@@ -615,11 +615,11 @@ const TARGETED_SCENARIOS = [
     countries: ['CHN', 'USA', 'IND'],
     maxSeeds: 36,
     maintain: (st, world, y) => {
-      if (st.policies.diploStance !== 'neutral') switchPolicy(st, 'diploStance', 'neutral');
+      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
       if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
-      const desiredBudget = st.stability < 58
+      const desiredBudget = st.stability < 72
         ? 'balanced'
-        : (st.treasury > 24 ? 'tech_gamble' : 'industry');
+        : (st.treasury > 40 && st.tech < 90 ? 'tech_gamble' : 'industry');
       if (st.policies.budgetFocus !== desiredBudget) switchPolicy(st, 'budgetFocus', desiredBudget);
       tryUpgradeTrack(st, 'robotics', y, 10);
       if (st.techLevels.ai < 3) tryUpgradeTrack(st, 'ai', y, 12);
@@ -631,9 +631,7 @@ const TARGETED_SCENARIOS = [
       avoidWonders: true,
       avoidTechTracks: true,
       avoidBankrupt: true,
-      avoidHighEcology: st.ecology >= 70,
-      avoidHighPrestige: st.prestige >= 66,
-      weights: { economy: 2.8, tech: 2.4, stability: st.stability < 62 ? 5.0 : 2.6, liberty: 1.6, treasury: 1.2, happiness: -0.4 },
+      weights: { economy: 2.5, tech: 1.8, stability: st.stability < 78 ? 6.0 : 3.0, liberty: 1.6, happiness: 1.5, treasury: 1.2 },
     }),
   },
   {
@@ -805,14 +803,17 @@ const TARGETED_SCENARIOS = [
   },
   {
     id: 'oligarch_shareholder_state',
-    countries: ['KAZ', 'ZAF', 'UKR', 'PHL', 'COL', 'PER'],
+    countries: ['ZAF', 'KAZ', 'UKR', 'PHL', 'COL', 'PER'],
     maxSeeds: 36,
     maintain: (st) => {
       if (st.policies.regimeTrack !== 'oligarchy') switchPolicy(st, 'regimeTrack', 'oligarchy');
-      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
-      const desiredBudget = st.stability < 36
+      const desiredDiplo = (st.prestige >= 70 && st.warsFought === 0 && !st.flags.has('ever_at_war'))
+        ? 'wolf_diplomacy'
+        : 'ally_bloc';
+      if (st.policies.diploStance !== desiredDiplo) switchPolicy(st, 'diploStance', desiredDiplo);
+      const desiredBudget = st.stability < 38
         ? 'balanced'
-        : (st.ecology < 35 ? 'balanced' : 'industry');
+        : (st.ecology < 32 ? 'balanced' : 'industry');
       if (st.policies.budgetFocus !== desiredBudget) switchPolicy(st, 'budgetFocus', desiredBudget);
     },
     scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
@@ -823,10 +824,10 @@ const TARGETED_SCENARIOS = [
       avoidBankrupt: true,
       weights: {
         economy: 3.5,
-        happiness: -2.4,
-        liberty: st.liberty < 30 ? 3.5 : 1.5,
-        stability: st.stability < 42 ? 4.2 : 2.2,
-        swissFund: -1.8,
+        happiness: -3.2,
+        liberty: st.liberty < 32 ? 4.0 : 1.5,
+        stability: st.stability < 45 ? 4.5 : 2.0,
+        swissFund: -2.0,
       },
     }),
   },
@@ -876,24 +877,27 @@ const TARGETED_SCENARIOS = [
   },
   {
     id: 'turbulent_survivor',
-    countries: ['NGA', 'SDN', 'ETH', 'VEN'],
-    maxSeeds: 12,
+    countries: ['VEN', 'NGA', 'KAZ', 'ARG', 'COL'],
+    maxSeeds: 15,
     maintain: (st) => {
       if (st.policies.regimeTrack !== 'parliament') switchPolicy(st, 'regimeTrack', 'parliament');
-      if (st.policies.diploStance !== 'ally_bloc') switchPolicy(st, 'diploStance', 'ally_bloc');
-      if (st.bankruptCount === 0) switchPolicy(st, 'budgetFocus', 'welfare');
-      else switchPolicy(st, 'budgetFocus', 'balanced');
+      if (st.policies.diploStance !== 'isolation') switchPolicy(st, 'diploStance', 'isolation');
+      const desiredBudget = st.bankruptCount === 0 ? 'welfare' : 'industry';
+      if (st.policies.budgetFocus !== desiredBudget) switchPolicy(st, 'budgetFocus', desiredBudget);
     },
     scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {
       avoidWonders: true,
       avoidTechTracks: true,
       avoidHighEcology: true,
       avoidHighPrestige: true,
+      avoidBankrupt: st.bankruptCount >= 1,
       weights: {
-        treasury: st.bankruptCount === 0 ? -2.0 : 2.5,
-        stability: st.bankruptCount >= 1 ? 2.5 : -0.5,
-        happiness: -0.5,
-        liberty: 1.0,
+        treasury: st.bankruptCount === 0 ? -2.0 : 3.5,
+        stability: st.bankruptCount >= 1 ? 3.5 : -0.5,
+        happiness: -1.0,
+        liberty: 1.5,
+        prestige: -2.0,
+        swissFund: -1.5,
       },
     }),
   },
