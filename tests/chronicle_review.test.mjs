@@ -500,7 +500,7 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
   });
 });
 
-describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar fallback, and validate_i18n', () => {
+describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar localized, and validate_i18n', () => {
   it('contains zero hardcoded Chinese characters in js/engine/chronicle_review.js', () => {
     const src = fs.readFileSync(path.join(ROOT_DIR, 'js/engine/chronicle_review.js'), 'utf8');
     const match = src.match(CJK_RE);

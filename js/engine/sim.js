@@ -700,17 +700,23 @@ function ensureStateCollections(st) {
       }
     }
   }
-  const fallbackPowerRank = Number.isFinite(Number(st.powerRank))
-    ? Number(st.powerRank)
-    : (Number.isFinite(Number(st.initPowerRank)) ? Number(st.initPowerRank) : 193);
-  const fallbackProsperityRank = Number.isFinite(Number(st.prosperityRank))
-    ? Number(st.prosperityRank)
-    : (Number.isFinite(Number(st.initProsperityRank)) ? Number(st.initProsperityRank) : 193);
+  const parseRank = (val) => {
+    if (typeof val === 'number') return Number.isFinite(val) && val >= 1 ? val : null;
+    if (typeof val === 'string' && val.trim() !== '') {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 1 ? n : null;
+    }
+    return null;
+  };
+  const initPowerRank = parseRank(st.initPowerRank);
+  const initProsperityRank = parseRank(st.initProsperityRank);
+  const fallbackPowerRank = parseRank(st.powerRank) ?? initPowerRank ?? 193;
+  const fallbackProsperityRank = parseRank(st.prosperityRank) ?? initProsperityRank ?? 193;
   if (!Number.isFinite(st.peakPowerRank)) {
-    st.peakPowerRank = Number.isFinite(Number(st.initPowerRank)) ? Number(st.initPowerRank) : fallbackPowerRank;
+    st.peakPowerRank = initPowerRank ?? fallbackPowerRank;
   }
   if (!Number.isFinite(st.peakPowerYear)) {
-    st.peakPowerYear = Number.isFinite(Number(st.initPowerRank)) && st.peakPowerRank === Number(st.initPowerRank)
+    st.peakPowerYear = initPowerRank !== null && st.peakPowerRank === initPowerRank
       ? 2000
       : curYear;
   }
@@ -719,13 +725,11 @@ function ensureStateCollections(st) {
   }
   if (!Number.isFinite(st.worstPowerYear)) st.worstPowerYear = curYear;
   if (!Number.isFinite(st.peakProsperityRank)) {
-    st.peakProsperityRank = Number.isFinite(Number(st.initProsperityRank))
-      ? Number(st.initProsperityRank)
-      : fallbackProsperityRank;
+    st.peakProsperityRank = initProsperityRank ?? fallbackProsperityRank;
   }
   if (!Number.isFinite(st.peakProsperityYear)) {
-    st.peakProsperityYear = Number.isFinite(Number(st.initProsperityRank))
-      && st.peakProsperityRank === Number(st.initProsperityRank)
+    st.peakProsperityYear = initProsperityRank !== null
+      && st.peakProsperityRank === initProsperityRank
       ? 2000
       : curYear;
   }

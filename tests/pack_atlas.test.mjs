@@ -1271,4 +1271,18 @@ describe('scripts/pack_atlas.mjs', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('rejects empty CLI flag values instead of resolving cwd', async () => {
+    const emptyCases = [
+      ['--events', '--manifest-out='],
+      ['--events', '--manifest-out', '   '],
+      ['--events', '--prompts='],
+      ['--events', '--raw-dir='],
+      ['--events', '--out-dir='],
+    ];
+    for (const argv of emptyCases) {
+      const code = await packAtlasMain(argv);
+      assert.equal(code, 1, `Expected empty flag rejection for: ${argv.join(' ')}`);
+    }
+  });
 });

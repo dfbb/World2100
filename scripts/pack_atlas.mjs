@@ -1674,12 +1674,20 @@ async function runAtlasesBatch(rawDir, outDir) {
 function readFlagValue(argv, index, flagName) {
   const arg = argv[index];
   if (arg.startsWith(`${flagName}=`)) {
-    return { value: arg.slice(flagName.length + 1), nextIndex: index };
+    const value = arg.slice(flagName.length + 1);
+    if (value.trim() === '') {
+      return { error: `Empty value for ${flagName}` };
+    }
+    return { value, nextIndex: index };
   }
   if (index + 1 >= argv.length) {
     return { error: `Missing value for ${flagName}` };
   }
-  return { value: argv[index + 1], nextIndex: index + 1 };
+  const value = argv[index + 1];
+  if (value.trim() === '') {
+    return { error: `Empty value for ${flagName}` };
+  }
+  return { value, nextIndex: index + 1 };
 }
 
 function parseCliArgs(argv) {

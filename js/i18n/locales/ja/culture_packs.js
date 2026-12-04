@@ -380,7 +380,7 @@ export const CULTURE_PACKS = {
     transitCorridor: '赤道コンテナ航路',
   },
   sinic: {
-    metroHub: '霓虹の鉄道結節街',
+    metroHub: 'ネオンの鉄道結節街',
     civicLandmark: '花崗岩の鼓楼議堂',
     flagshipIndustry: '精密シリコン製造',
     exportGood: '電池パックと光学器',

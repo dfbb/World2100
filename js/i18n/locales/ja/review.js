@@ -53,10 +53,10 @@ export const REVIEW_COPY = {
 
   'review.grade.tech.label': '技術先見',
   'review.grade.tech.comment_s': '技術 {tech}（{techGain}）・奇観 {wondersCount} 基。研究所の査読前論文がSFのネタバレ同然。',
-  'review.grade.tech.comment_a': '技術 {tech}（{techGain}・奇観 {wondersCount} 基）。実験室のエスプレッソマシンに叙勲すべき水準。',
-  'review.grade.tech.comment_b': '技術 {tech}（{techGain}・奇観 {wondersCount} 基）。最新機器は買うが、特許料は律儀に払う側。',
-  'review.grade.tech.comment_c': '技術 {tech}（{techGain}・奇観 {wondersCount} 基）。研究助成金の大半は艶やかな発表資料に消えた。',
-  'review.grade.tech.comment_d': '技術 {tech}（{techGain}・奇観 {wondersCount} 基）。FAX機がいまなお国家重要インフラに指定中。',
+  'review.grade.tech.comment_a': '技術 {tech}（{techGain}）・奇観 {wondersCount} 基。実験室のエスプレッソマシンに叙勲すべき水準。',
+  'review.grade.tech.comment_b': '技術 {tech}（{techGain}）・奇観 {wondersCount} 基。最新機器は買うが、特許料は律儀に払う側。',
+  'review.grade.tech.comment_c': '技術 {tech}（{techGain}）・奇観 {wondersCount} 基。研究助成金の大半は艶やかな発表資料に消えた。',
+  'review.grade.tech.comment_d': '技術 {tech}（{techGain}）・奇観 {wondersCount} 基。FAX機がいまなお国家重要インフラに指定中。',
 
   'review.grade.fiscal.label': '財政規律',
   'review.grade.fiscal.comment_s': '債務 {debt}%・国庫 {treasury} $・破綻 {bankruptCount} 回。格付機関が嬉し泣きした。',

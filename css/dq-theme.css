@@ -13,6 +13,13 @@
 }
 
 .dq-parchment {
+  --era-surface: #faf6ed;
+  --era-surface-alt: #e6decd;
+  --era-ink: #182226;
+  --era-ink-muted: #536066;
+  --era-border: #c5baa4;
+  --era-accent: #9b2226;
+  --era-badge-bg: #efe1c6;
   position: relative;
   background: linear-gradient(180deg, #faf3e1 0%, #efe2c4 100%);
   color: #211a11;
@@ -320,6 +327,10 @@
   border-image-repeat: stretch;
   background: transparent;
   color: #2a1804;
+  font-family: var(--font-sans);
+  line-height: 1.2;
+  padding-block-start: 2px;
+  padding-block-end: 4px;
 }
 
 @media (max-width: 760px) {
@@ -334,4 +345,19 @@
 .m2-art-ready .newspaper-seal-accent {
   display: block;
   background-image: var(--dq-seal-stamp-img);
+}
+
+.m2-art-ready .newspaper-masthead-top {
+  padding-inline-end: 72px;
+}
+
+@media (max-width: 560px) {
+  .newspaper-seal-accent {
+    inline-size: 52px;
+    block-size: 52px;
+  }
+
+  .m2-art-ready .newspaper-masthead-top {
+    padding-inline-end: 56px;
+  }
 }

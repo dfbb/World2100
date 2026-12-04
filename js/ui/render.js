@@ -1283,7 +1283,7 @@ function renderEndRankingsSection(filteredRankings, state) {
   const { countText, total } = computeVisibleRankingSlice(filteredRankings, state);
   const tabsHtml = SORT_DIMENSIONS.map((dim) => {
     const active = state.sortBy === dim;
-    return `<button type="button" class="dq-btn end-rank-tab${active ? ' dq-btn--primary is-active' : ' dq-btn--ghost'}" data-rank-sort="${escapeHtml(dim)}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(t(`end.rank_tab.${dim}`))}</button>`;
+    return `<button type="button" class="dq-btn end-rank-tab${active ? ' dq-btn--primary is-active' : ' dq-btn--ghost'}" data-rank-sort="${escapeHtml(dim)}" role="tab" aria-selected="${active ? 'true' : 'false'}">${escapeHtml(t(`end.rank_tab.${dim}`))}</button>`;
   }).join('');
 
   const contOptsHtml = CONTINENT_IDS.map((cid) => {
@@ -1774,7 +1774,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
       if (countEl) countEl.innerHTML = biDiNum(countText);
       for (const tab of appEl.querySelectorAll('[data-rank-sort]')) {
         const isAct = tab.dataset.rankSort === rankState.sortBy;
-        tab.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        tab.setAttribute('aria-selected', isAct ? 'true' : 'false');
         if (tab.classList) {
           tab.classList.toggle('is-active', isAct);
           tab.classList.toggle('dq-btn--primary', isAct);

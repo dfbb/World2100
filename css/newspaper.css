@@ -81,6 +81,8 @@
 }
 
 .newspaper-masthead {
+  position: relative;
+  z-index: 1;
   border-block-start: 3px solid #2a2015;
   border-block-end: 4px double #2a2015;
   padding-block: 10px;
@@ -144,6 +146,11 @@
   letter-spacing: 0.06em;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+[dir="rtl"] .newspaper-extra-tag,
+[dir="rtl"] .newspaper-paper-name {
+  letter-spacing: 0;
 }
 
 .newspaper-headline {
