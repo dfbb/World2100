@@ -779,6 +779,7 @@ export class GameController {
   stepToChoice(opts = {}) {
     const instant = Boolean(opts?.instant) || this._isInstantStep();
     if (this._stepTimerId !== null && !instant) {
+      this.paused = true;
       this.stopLoop();
       this._emitRender();
       return {
@@ -1036,6 +1037,26 @@ function resolveChoiceFxKey(ev, optMeta) {
 }
 
 /**
+ * Open the world map modal while halting both regular loop and paused-state stepToChoice timers.
+ */
+export function openWorldMapWithPause(ctrl, modalRoot, openModal = openWorldMapModal) {
+  const wasPaused = ctrl.paused;
+  if (!wasPaused) {
+    ctrl.pause();
+  } else if (ctrl._stepTimerId !== null) {
+    ctrl.stopLoop();
+  }
+  return openModal(ctrl.world, ctrl.st?.iso3, {
+    container: modalRoot,
+    onClose: () => {
+      if (!wasPaused && !ctrl.awaitChoice && ctrl.screen === 'game') {
+        ctrl.resume();
+      }
+    },
+  });
+}
+
+/**
  * Attach World 2100 UI to browser DOM roots (#app, #modal-root, #fx-root).
  */
 export async function bootstrapWorld2100() {
@@ -1074,18 +1095,7 @@ export async function bootstrapWorld2100() {
       },
       onSpendSwiss: () => ctrl.spendBlackMoney(8, 'secret.cabinet_soothe'),
       onAppeaseFaction: (fid) => ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid),
-      onOpenWorldMap: () => {
-        const wasPaused = ctrl.paused;
-        if (!wasPaused) ctrl.pause();
-        openWorldMapModal(ctrl.world, ctrl.st?.iso3, {
-          container: modalRoot,
-          onClose: () => {
-            if (!wasPaused && !ctrl.awaitChoice && ctrl.screen === 'game') {
-              ctrl.resume();
-            }
-          },
-        });
-      },
+      onOpenWorldMap: () => openWorldMapWithPause(ctrl, modalRoot),
       onLangChange: async (code) => {
         await setLang(code);
         renderNow();

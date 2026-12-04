@@ -13,7 +13,7 @@ import { createWorldState, stepWorldYear, refreshRankings } from '../js/engine/w
 import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
 
-import { GameController } from '../js/main.js';
+import { GameController, openWorldMapWithPause } from '../js/main.js';
 import {
   renderOfficialWithMood,
   renderPublicMoodGrid10x10,
@@ -830,16 +830,58 @@ describe('v6-P1 animated 40ms stepToChoice, ambient deltas, worldHeadlines, and 
     assert.equal(timers.flushNextTimeout(), null);
     assert.equal(ctrl.st.year, pausedYear);
 
-    // Toggling stepToChoice() while stepping cancels immediately
+    // Toggling stepToChoice() while stepping cancels immediately and pauses cleanly
     ctrl.resume();
+    assert.equal(ctrl.paused, false);
     const s2 = ctrl.stepToChoice();
     assert.equal(s2.stepping, true);
     assert.equal(timers.activeCount(), 1);
     const cancelRes = ctrl.stepToChoice();
     assert.equal(cancelRes.ok, true);
     assert.equal(cancelRes.cancelled, true);
+    assert.equal(ctrl.paused, true, 'Cancelling stepToChoice must set paused=true so single togglePause resumes');
     assert.equal(ctrl._stepTimerId, null);
     assert.equal(timers.activeCount(), 0);
+    ctrl.togglePause();
+    assert.equal(ctrl.paused, false);
+    assert.equal(timers.activeCount(), 1);
+
+    // Opening world map while stepping from paused state clears _stepTimerId and stays paused on close
+    ctrl.pause();
+    const pausedStep = ctrl.stepToChoice();
+    assert.equal(pausedStep.stepping, true);
+    assert.equal(ctrl.paused, true);
+    assert.notEqual(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 1);
+    const yearBeforeMap = ctrl.st.year;
+    let closePausedMapCb = null;
+    openWorldMapWithPause(ctrl, null, (_world, _iso3, opts) => {
+      closePausedMapCb = opts.onClose;
+    });
+    assert.equal(ctrl._stepTimerId, null, 'World map must clear _stepTimerId even when already paused');
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(ctrl.paused, true);
+    assert.equal(timers.flushNextTimeout(), null);
+    assert.equal(ctrl.st.year, yearBeforeMap);
+    closePausedMapCb?.();
+    assert.equal(ctrl.paused, true);
+    assert.equal(timers.activeCount(), 0);
+
+    // Opening world map while stepping from unpaused state clears _stepTimerId and resumes loop on close
+    ctrl.resume();
+    ctrl.stepToChoice();
+    assert.equal(ctrl.paused, false);
+    assert.notEqual(ctrl._stepTimerId, null);
+    let closeRunningMapCb = null;
+    openWorldMapWithPause(ctrl, null, (_world, _iso3, opts) => {
+      closeRunningMapCb = opts.onClose;
+    });
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(ctrl.paused, true);
+    closeRunningMapCb?.();
+    assert.equal(ctrl.paused, false);
+    assert.equal(timers.activeCount(), 1);
 
     // Calling goHome() mid-run cancels _stepTimerId immediately
     ctrl.stepToChoice();
