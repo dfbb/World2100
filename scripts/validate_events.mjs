@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
-import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
+import {
+  ALL_EVENTS,
+  ALL_SKELETONS,
+  EVENT_ILLUSTRATION_KEYS,
+  LEGACY_EVENT_ILLUSTRATION_KEYS,
+} from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
 import { createCountryState } from '../js/engine/sim.js';
 import { makeRng } from '../js/rng.js';
@@ -47,6 +52,9 @@ const MIN_RELATIVE_TRADEOFF = 1.5;
 const MAX_SCORE_DELTA = 6.0;
 const MAX_BALANCE_HINT_DELTA = 4.0;
 const BALANCE_EPS = 1e-9;
+const MIN_TOTAL_EVENTS = 5060;
+const MIN_EVENTS_PER_SUBTYPE = 25;
+const MIN_CHOICE_SKELETONS_PER_SUBTYPE = 1;
 const OPTION_SHAPED_KEYS = new Set([
   'effects', 'cost', 'factions', 'inertia', 'addInertia', 'setFlags',
   'techLevels', 'addWonder', 'addWonders', 'scheduleChain', 'clearUltimatums',
@@ -505,7 +513,7 @@ export function validateOptionBalance(ev, errors = [], opts = {}) {
   return errors.length === startLen;
 }
 
-function getDefaultLogicFiles(rootDir = ROOT_DIR) {
+export function getDefaultLogicFiles(rootDir = ROOT_DIR) {
   const eventDir = path.join(rootDir, 'js', 'data', 'events');
   const engineDir = path.join(rootDir, 'js', 'engine');
   const eventFiles = fs.existsSync(eventDir)
@@ -609,6 +617,8 @@ function validateCountriesAndFlags(countries, flagsDir, errors) {
 
 function validateEventsCollection(events, errors, opts = {}) {
   const checkBalance = opts.checkBalance ?? true;
+  const checkExpansionCoverage = Boolean(opts.checkExpansionCoverage);
+  const skeletons = opts.skeletons ?? ALL_SKELETONS;
   if (!Array.isArray(events) || events.length === 0) {
     errors.push('ALL_EVENTS must be a non-empty array');
     return;
@@ -717,6 +727,43 @@ function validateEventsCollection(events, errors, opts = {}) {
       );
     }
   }
+
+  if (checkExpansionCoverage) {
+    if (events.length < MIN_TOTAL_EVENTS) {
+      errors.push(`Expected at least ${MIN_TOTAL_EVENTS} total events, got ${events.length}`);
+    }
+    const subtypeCounts = new Map(EVENT_ILLUSTRATION_KEYS.map((k) => [k, 0]));
+    for (const ev of events) {
+      const k = `${ev?.category}_${ev?.subtype}`;
+      if (subtypeCounts.has(k)) {
+        subtypeCounts.set(k, subtypeCounts.get(k) + 1);
+      }
+    }
+    for (const key of EVENT_ILLUSTRATION_KEYS) {
+      const count = subtypeCounts.get(key) || 0;
+      if (count < MIN_EVENTS_PER_SUBTYPE) {
+        errors.push(`Illustration subtype "${key}" has ${count} events (expected >= ${MIN_EVENTS_PER_SUBTYPE})`);
+      }
+    }
+
+    const choiceSkelCounts = new Map(EVENT_ILLUSTRATION_KEYS.map((k) => [k, 0]));
+    for (const skel of skeletons || []) {
+      if (skel?.type === 'choice') {
+        const k = `${skel.category}_${skel.subtype}`;
+        if (choiceSkelCounts.has(k)) {
+          choiceSkelCounts.set(k, choiceSkelCounts.get(k) + 1);
+        }
+      }
+    }
+    for (const key of EVENT_ILLUSTRATION_KEYS) {
+      const count = choiceSkelCounts.get(key) || 0;
+      if (count < MIN_CHOICE_SKELETONS_PER_SUBTYPE) {
+        errors.push(
+          `Illustration subtype "${key}" has ${count} choice skeleton(s) (expected >= ${MIN_CHOICE_SKELETONS_PER_SUBTYPE})`,
+        );
+      }
+    }
+  }
 }
 
 function validateNoHardcodedChinese(logicFiles, overrides, errors) {
@@ -732,7 +779,7 @@ function validateNoHardcodedChinese(logicFiles, overrides, errors) {
     }
   }
   for (const [label, content] of checked.entries()) {
-    const m = content.match(/[\u4e00-\u9fff]/);
+    const m = content.match(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/);
     if (m) {
       errors.push(`Hardcoded Chinese character "${m[0]}" found in logic module ${label}`);
     }
@@ -1221,7 +1268,9 @@ export function validateEvents(opts = {}) {
 
   const flagCount = validateCountriesAndFlags(countries, flagsDir, errors);
   const checkBalance = opts.checkBalance ?? true;
-  validateEventsCollection(events, errors, { checkBalance });
+  const checkExpansionCoverage = opts.checkExpansionCoverage ?? (opts.events === undefined);
+  const skeletons = opts.skeletons ?? ALL_SKELETONS;
+  validateEventsCollection(events, errors, { checkBalance, checkExpansionCoverage, skeletons });
   validateNoHardcodedChinese(logicFiles, logicSourceOverrides, errors);
 
   if (stage === 'm2') {

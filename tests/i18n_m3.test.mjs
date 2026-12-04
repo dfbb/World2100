@@ -11,9 +11,20 @@ import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { createCountryState } from '../js/engine/sim.js';
 import { SUPPORTED_LANGS, countryName, biDiNum, biDiIsolate, initI18n, setLang } from '../js/i18n/index.js';
 import { buildPosterCanvas } from '../js/ui/poster.js';
+import { UI_COPY as UI_ZH } from '../js/i18n/locales/zh-CN/ui.js';
 import { UI_COPY as UI_EN } from '../js/i18n/locales/en/ui.js';
+import { EVENT_COPY as EVENTS_ZH } from '../js/i18n/locales/zh-CN/events.js';
 import { EVENT_COPY as EVENTS_EN } from '../js/i18n/locales/en/events.js';
+import { ENDING_COPY as ENDINGS_ZH } from '../js/i18n/locales/zh-CN/endings.js';
 import { ENDING_COPY as ENDINGS_EN } from '../js/i18n/locales/en/endings.js';
+import { REVIEW_COPY as REVIEW_ZH } from '../js/i18n/locales/zh-CN/review.js';
+import { REVIEW_COPY as REVIEW_EN } from '../js/i18n/locales/en/review.js';
+import { CULTURE_PACKS as CP_ZH } from '../js/i18n/locales/zh-CN/culture_packs.js';
+import { CULTURE_PACKS as CP_EN } from '../js/i18n/locales/en/culture_packs.js';
+import { RESOURCE_PACKS as RP_ZH } from '../js/i18n/locales/zh-CN/resource_packs.js';
+import { RESOURCE_PACKS as RP_EN } from '../js/i18n/locales/en/resource_packs.js';
+import { EVENT_SKELETONS as SK_ZH } from '../js/i18n/locales/zh-CN/event_skeletons.js';
+import { EVENT_SKELETONS as SK_EN } from '../js/i18n/locales/en/event_skeletons.js';
 import { validateI18n, validateLocale } from '../scripts/validate_i18n.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -363,5 +374,178 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     } finally {
       await setLang('zh-CN');
     }
+  });
+
+  it('audits 5,476 expanded events and catches missing pack slot, {typoSlot}, city-name leaks, duplicate 40-char prefixes, and missing fallback/originTitle', async () => {
+    const cloneFullLocales = () => ({
+      'zh-CN': {
+        ui: structuredClone(UI_ZH),
+        events: structuredClone(EVENTS_ZH),
+        endings: structuredClone(ENDINGS_ZH),
+        review: structuredClone(REVIEW_ZH),
+        culturePacks: structuredClone(CP_ZH),
+        resourcePacks: structuredClone(RP_ZH),
+        eventSkeletons: structuredClone(SK_ZH),
+      },
+      en: {
+        ui: structuredClone(UI_EN),
+        events: structuredClone(EVENTS_EN),
+        endings: structuredClone(ENDINGS_EN),
+        review: structuredClone(REVIEW_EN),
+        culturePacks: structuredClone(CP_EN),
+        resourcePacks: structuredClone(RP_EN),
+        eventSkeletons: structuredClone(SK_EN),
+      },
+    });
+
+    // Baseline passes with 0 errors, 0 warnings, and full 5,476 expansion stats
+    const okRes = await validateI18n({ langs: ['zh-CN', 'en'], locales: cloneFullLocales() });
+    assert.equal(okRes.ok, true, `Expected clean expansion baseline, got: ${okRes.errors.slice(0, 5).join('; ')}`);
+    assert.equal(okRes.warnings.length, 0, `Expected 0 warnings, got: ${okRes.warnings.slice(0, 5).join('; ')}`);
+    assert.equal(okRes.stats.eventCount, 506);
+    assert.equal(okRes.stats.generatedEventCount, 4970);
+    assert.equal(okRes.stats.expandedEventCount, 5476);
+    assert.equal(okRes.stats.skeletonCount, 255);
+
+    // (a) Missing slot in CULTURE_PACKS and RESOURCE_PACKS
+    const missingCultureSlot = cloneFullLocales();
+    delete missingCultureSlot.en.culturePacks.sinic.metroHub;
+    const resMissingCulture = await validateI18n({ langs: ['zh-CN', 'en'], locales: missingCultureSlot });
+    assert.equal(resMissingCulture.ok, false);
+    assert.ok(
+      resMissingCulture.errors.some((e) => e.includes('sinic') && e.includes('metroHub')),
+      `Expected missing sinic.metroHub error, got: ${resMissingCulture.errors.join('; ')}`,
+    );
+
+    const missingResSlot = cloneFullLocales();
+    delete missingResSlot['zh-CN'].resourcePacks.oil.chokePoint;
+    const resMissingRes = await validateI18n({ langs: ['zh-CN', 'en'], locales: missingResSlot });
+    assert.equal(resMissingRes.ok, false);
+    assert.ok(
+      resMissingRes.errors.some((e) => e.includes('oil') && e.includes('chokePoint')),
+      `Expected missing oil.chokePoint error, got: ${resMissingRes.errors.join('; ')}`,
+    );
+
+    // (b) Unresolved {typoSlot} inside EVENT_SKELETONS (even when present in both zh-CN and en!)
+    const typoTargetOnly = cloneFullLocales();
+    typoTargetOnly.en.eventSkeletons.dis_flood_levee.title += ' {typoSlot}';
+    const resTypoOne = await validateI18n({ langs: ['zh-CN', 'en'], locales: typoTargetOnly });
+    assert.equal(resTypoOne.ok, false);
+    assert.ok(
+      resTypoOne.errors.some((e) => e.includes('dis_flood_levee') && e.includes('{typoSlot}')),
+      `Expected {typoSlot} error, got: ${resTypoOne.errors.slice(0, 5).join('; ')}`,
+    );
+
+    const typoBoth = cloneFullLocales();
+    typoBoth['zh-CN'].eventSkeletons.dis_flood_levee.title += ' {typoSlot}';
+    typoBoth.en.eventSkeletons.dis_flood_levee.title += ' {typoSlot}';
+    const resTypoBoth = await validateI18n({ langs: ['zh-CN', 'en'], locales: typoBoth });
+    assert.equal(resTypoBoth.ok, false);
+    assert.ok(
+      resTypoBoth.errors.some((e) => e.includes('dis_flood_levee') && e.includes('{typoSlot}')),
+      `Expected shared {typoSlot} error, got: ${resTypoBoth.errors.slice(0, 5).join('; ')}`,
+    );
+
+    // (c) Real single-country city name leaks in CULTURE_PACKS (Latin, CJK, and multi-script)
+    for (const [langKey, cityText, expectedToken] of [
+      ['en', 'Grand Paris exchange', 'Paris'],
+      ['en', 'Downtown Tokyo terminal', 'Tokyo'],
+      ['en', 'Rio port plaza', 'Rio'],
+      ['zh-CN', '巴黎地铁环线', '巴黎'],
+      ['zh-CN', '东京湾码头', '东京'],
+      ['en', 'パリ中央駅', 'パリ'],
+      ['en', '서울 지하철', '서울'],
+      ['en', 'Париж центр', 'Париж'],
+      ['en', 'ساحة باريس', 'باريس'],
+    ]) {
+      const cityLeak = cloneFullLocales();
+      cityLeak[langKey].culturePacks.anglo.metroHub = cityText;
+      const resCity = await validateI18n({ langs: ['zh-CN', 'en'], locales: cityLeak });
+      assert.equal(resCity.ok, false, `Expected city leak failure for ${expectedToken}`);
+      assert.ok(
+        resCity.errors.some((e) => e.includes('anglo.metroHub') && e.includes(expectedToken)),
+        `Expected anglo.metroHub error mentioning ${expectedToken}, got: ${resCity.errors.slice(0, 5).join('; ')}`,
+      );
+    }
+
+    // Common lowercase words in pt/id/fr ("rio"=river, "lima"=five, "baku"=raw/standard) must NOT false-positive
+    const safeWords = cloneFullLocales();
+    safeWords.en.culturePacks['brazil-luso'].metroHub = 'porto do rio central hub';
+    safeWords.en.culturePacks['sea-maritime'].civicLandmark = 'balai lima bahan baku hall';
+    const resSafe = await validateI18n({ langs: ['zh-CN', 'en'], locales: safeWords });
+    assert.equal(resSafe.ok, true, `Unexpected false positive on lowercase rio/lima/baku: ${resSafe.errors.join('; ')}`);
+
+    // Secondary M3 locale (e.g. es) catches cross-culture 40-char collision and city leak via en baseline
+    const secLocales = cloneFullLocales();
+    secLocales.es = structuredClone(secLocales.en);
+    secLocales.es.culturePacks.anglo.metroHub = 'Estación Londres central';
+    secLocales.es.eventSkeletons.dis_flood_levee.text =
+      'Una frase inicial completamente idéntica antes de que aparezca {metroHub} en {country} con {climateStress}.';
+    const resSec = await validateI18n({ langs: ['es'], locales: secLocales });
+    assert.equal(resSec.ok, false);
+    assert.ok(resSec.errors.some((e) => e.includes('es.culturePacks.anglo.metroHub') && e.includes('Londres')));
+    assert.ok(resSec.errors.some((e) => /40-char/i.test(e) && e.includes('dis_flood_levee') && e.includes('es')));
+    assert.ok(resSec.warnings.length > 0, 'Expected untranslated warnings for cloned English es locale');
+
+    // (d) Duplicate 40-char rendered text prefix: per-skeleton cross-culture AND cross-skeleton full-pool
+    const dupSameSkel = cloneFullLocales();
+    dupSameSkel.en.eventSkeletons.dis_flood_levee.text =
+      'A very long identical opening sentence before any slot ever appears near {metroHub} in {country} with {climateStress}.';
+    const resDupSame = await validateI18n({ langs: ['zh-CN', 'en'], locales: dupSameSkel });
+    assert.equal(resDupSame.ok, false);
+    assert.ok(
+      resDupSame.errors.some((e) => /40-char/i.test(e) && e.includes('dis_flood_levee')),
+      `Expected per-skeleton 40-char prefix collision error, got: ${resDupSame.errors.slice(0, 5).join('; ')}`,
+    );
+
+    const dupCrossSkel = cloneFullLocales();
+    dupCrossSkel.en.eventSkeletons.dis_fire_brush.text =
+      'By the {metroHub}, levees seeped as {climateStress} hit {country} and sparked brush.';
+    const resDupCross = await validateI18n({ langs: ['zh-CN', 'en'], locales: dupCrossSkel });
+    assert.equal(resDupCross.ok, false);
+    assert.ok(
+      resDupCross.errors.some((e) => /40-char/i.test(e) && e.includes('dis_fire_brush')),
+      `Expected cross-skeleton 40-char prefix collision error, got: ${resDupCross.errors.slice(0, 5).join('; ')}`,
+    );
+
+    // (e) Missing fallbackOutcome and missing inertia originTitle
+    const missingFb = cloneFullLocales();
+    delete missingFb.en.eventSkeletons.pol_parliament_filibuster.options.opt_a.fallbackOutcome;
+    const resFb = await validateI18n({ langs: ['zh-CN', 'en'], locales: missingFb });
+    assert.equal(resFb.ok, false);
+    assert.ok(resFb.errors.some((e) => e.includes('pol_parliament_filibuster') && e.includes('fallbackOutcome')));
+
+    const missingOrigin = cloneFullLocales();
+    delete missingOrigin.en.eventSkeletons.dis_flood_levee.options.opt_a.originTitle;
+    const resOrigin = await validateI18n({ langs: ['zh-CN', 'en'], locales: missingOrigin });
+    assert.equal(resOrigin.ok, false);
+    assert.ok(resOrigin.errors.some((e) => e.includes('dis_flood_levee') && e.includes('originTitle')));
+
+    // (f) Untranslated warning detection on culturePacks / resourcePacks / eventSkeletons
+    const untranslated = cloneFullLocales();
+    untranslated['zh-CN'].culturePacks.anglo.metroHub = untranslated.en.culturePacks.anglo.metroHub;
+    untranslated['zh-CN'].resourcePacks.oil.asset = untranslated.en.resourcePacks.oil.asset;
+    const resUntrans = await validateI18n({ langs: ['zh-CN', 'en'], locales: untranslated });
+    assert.ok(resUntrans.warnings.some((w) => w.includes('culturePacks.anglo.metroHub')));
+    assert.ok(resUntrans.warnings.some((w) => w.includes('resourcePacks.oil.asset')));
+
+    // (g) Missing culture_packs.js in temp dir is reported explicitly
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w2100-i18n-pack-'));
+    try {
+      for (const base of ['zh-CN', 'en']) {
+        fs.cpSync(path.join(ROOT_DIR, 'js/i18n/locales', base), path.join(tmpDir, base), { recursive: true });
+      }
+      fs.unlinkSync(path.join(tmpDir, 'en', 'culture_packs.js'));
+      const resMissingFile = await validateI18n({ langs: ['zh-CN', 'en'], localesDir: tmpDir });
+      assert.equal(resMissingFile.ok, false);
+      assert.ok(resMissingFile.errors.some((e) => e.includes('culture_packs.js')));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    // (h) Repo --stage m3 remains strict until Task 5 translates the other 11 locales
+    const repoM3 = await validateI18n({ stage: 'm3' });
+    assert.equal(repoM3.ok, false, 'Expected --stage m3 to stay strict before Task 5');
+    assert.ok(repoM3.errors.some((e) => e.includes('culture_packs.js') || e.includes('event_skeletons.js')));
   });
 });

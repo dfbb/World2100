@@ -529,6 +529,57 @@ describe('validate_events.mjs', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('enforces >=5060 total events, >=25 events per subtype, >=1 choice skeleton per subtype, and scans expansion logic files', async () => {
+    const targetKey = 'economy_crash';
+    const prunedSubtype = ALL_EVENTS.filter((e) => `${e.category}_${e.subtype}` !== targetKey);
+    const keep10 = ALL_EVENTS.filter((e) => `${e.category}_${e.subtype}` === targetKey).slice(0, 10);
+    const resLowSubtype = validateEvents({
+      stage: 'p2',
+      events: [...prunedSubtype, ...keep10],
+      checkExpansionCoverage: true,
+    });
+    assert.equal(resLowSubtype.ok, false);
+    assert.ok(
+      resLowSubtype.errors.some((e) => e.includes(targetKey) && e.includes('25')),
+      `Expected <25 subtype error for ${targetKey}, got: ${resLowSubtype.errors.join('; ')}`,
+    );
+
+    const resLowTotal = validateEvents({
+      stage: 'm1',
+      events: ALL_EVENTS.slice(0, 600),
+      checkExpansionCoverage: true,
+    });
+    assert.equal(resLowTotal.ok, false);
+    assert.ok(
+      resLowTotal.errors.some((e) => e.includes('5060')),
+      `Expected >=5060 total events error, got: ${resLowTotal.errors.slice(0, 5).join('; ')}`,
+    );
+
+    const resNoChoiceSkel = validateEvents({
+      stage: 'p2',
+      skeletons: [],
+      checkExpansionCoverage: true,
+    });
+    assert.equal(resNoChoiceSkel.ok, false);
+    assert.ok(
+      resNoChoiceSkel.errors.some((e) => /choice skeleton/i.test(e)),
+      `Expected missing choice skeleton error, got: ${resNoChoiceSkel.errors.slice(0, 5).join('; ')}`,
+    );
+
+    const mod = await import('../scripts/validate_events.mjs');
+    assert.equal(typeof mod.getDefaultLogicFiles, 'function');
+    const scanned = mod.getDefaultLogicFiles().map((p) => path.basename(p));
+    for (const requiredFile of [
+      'cul_choice_engine.js',
+      'skeleton_defs_a.js',
+      'skeleton_defs_b.js',
+      'skeleton_defs_logs.js',
+      'skeleton_defs_res.js',
+    ]) {
+      assert.ok(scanned.includes(requiredFile), `Expected getDefaultLogicFiles to include ${requiredFile}`);
+    }
+  });
 });
 
 describe('validate_i18n.mjs', () => {
@@ -592,6 +643,13 @@ describe('validate_i18n.mjs', () => {
     const resMood = await validateI18n({ stage: 'm1', locales: localesMood });
     assert.equal(resMood.ok, false);
     assert.ok(resMood.errors.some((e) => e.includes('mood.public.happy')));
+
+    const localesSubtype = makeLocalesClone();
+    delete localesSubtype['zh-CN'].ui['subtype.economy_chips'];
+    delete localesSubtype.en.ui['subtype.economy_chips'];
+    const resSubtype = await validateI18n({ stage: 'm1', locales: localesSubtype });
+    assert.equal(resSubtype.ok, false);
+    assert.ok(resSubtype.errors.some((e) => e.includes('subtype.economy_chips')));
   });
 
   it('passes P1 zh-CN/en validation on repo locales and reports missing M3 bundles in isolated temp dir', async () => {

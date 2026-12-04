@@ -42,7 +42,7 @@ export const EVENT_SKELETONS_LOGS = {
   clog_dis_coral_glass: {
     title: '亲水环保防晒霜在驿站卖断货',
     text: '{festival}出游季刚开场，无害配方的生态亲水防晒霜便在{country}旅游小亭卖到补货。',
-    media: { state: '绿色文旅倡议推动环保洗护用品成为出游新风尚', market: '生态认证日化与户外用品零售稳步升温', tabloid: '小店老板笑称今年游客涂完防晒脸白得像刚出炉的{foodRitual}' },
+    media: { state: '绿色文旅倡议推动环保洗护用品成为出游新风尚', market: '生态认证日化与户外用品零售稳步升温', tabloid: '小店老板笑称今年游客涂完防晒脸白得像刚上釉的瓷盘' },
   },
   clog_econ_energy_meter: {
     title: '社区智能电表排行榜激起胜负欲',

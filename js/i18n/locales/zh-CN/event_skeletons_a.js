@@ -126,7 +126,7 @@ export const EVENT_SKELETONS_A = {
     text: '{foodRitual}的食材账单三个月涨了一截，{country}街头热议物价，财政部提议给主食设限价，央行则紧盯着加息按钮。',
     media: { state: '统计局发布季度居民消费价格指数变动说明', market: '食品零售与债券收益率对政策风声高度敏感', tabloid: '连{satireTitle}都在午休时改吃自家带的冷三明治' },
     options: {
-      opt_a: { label: '补贴并对主食实施临时限价', outcome: '餐桌立刻松了口气，只是货架空得比补货单写得还勤。', originTitle: '{foodRitual}主食限价令' },
+      opt_a: { label: '补贴并对主食实施临时限价', outcome: '餐桌立刻松了口气，只是货架空得比补货单写得还勤。', originTitle: '主食临时限价令' },
       opt_b: { label: '果断上调基准利率压住通胀', outcome: '物价曲线被按住抬头，房贷族看着月供短信陷入长久沉默。', originTitle: '央行铁腕加息控通胀' },
     },
   },

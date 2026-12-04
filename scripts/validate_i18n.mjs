@@ -7,9 +7,163 @@ import { ENDINGS } from '../js/data/endings.js';
 import { POLICY_SLOTS, FACTION_PAIRS, FACTIONS_BY_ID } from '../js/data/factions.js';
 import { TECH_TRACKS, SINGULARITY_WONDERS } from '../js/data/techs.js';
 import { SYNERGY_RULES } from '../js/data/causal_graph.js';
-import { ALL_EVENTS } from '../js/data/events/index.js';
+import {
+  AUTHORED_EVENTS,
+  GENERATED_EVENTS,
+  ALL_SKELETONS,
+  CULTURE_IDS,
+  RESOURCE_TAGS,
+  EVENT_ILLUSTRATION_KEYS,
+} from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
 import { SUPPORTED_LANGS, countryName } from '../js/i18n/index.js';
+
+export const CULTURE_PACK_SLOTS = Object.freeze([
+  'metroHub', 'civicLandmark', 'flagshipIndustry', 'exportGood', 'foodRitual',
+  'festival', 'civicDrink', 'bureaucracyProp', 'mediaTrope', 'youthTrend',
+  'infraBottleneck', 'energySource', 'climateStress', 'heritageGuild', 'marketHub',
+  'transitMode', 'sportObsession', 'satireTitle', 'sciFiTwist', 'transitCorridor',
+]);
+
+export const RESOURCE_PACK_SLOTS = Object.freeze([
+  'geoFeature', 'asset', 'chokePoint', 'localLobby', 'exportPartner',
+  'crisisTrigger', 'megaproject', 'folkSaying', 'globalNiche', 'era3Dream',
+]);
+
+const ALLOWED_CULTURE_TOKENS = new Set(['country', 'year', ...CULTURE_PACK_SLOTS]);
+const ALLOWED_RESOURCE_TOKENS = new Set(['country', 'year', ...RESOURCE_PACK_SLOTS]);
+const EXPANSION_SAMPLE_VARS = Object.freeze({ country: 'Testland', year: 2040 });
+
+const BANNED_CITY_WORD_BOUNDED_CI = [
+  // English & international Latin single-nation capitals/cities/landmarks
+  'Paris', 'London', 'Londres', 'Tokyo', 'Tokio', 'Beijing', 'Peking', 'Pequim', 'Pek[ií]n',
+  'Shanghai', 'Seoul', 'Se[uú]l', 'Moscow', 'Moscou', 'Mosc[uú]', 'Moskau',
+  'New York', 'Nueva York', 'Nova York', 'Washington', 'New Delhi', 'Nueva Delhi', 'Nova D[eé]lhi',
+  'Delhi', 'Mumbai', 'Cairo', 'El Cairo', 'Kairo', 'Riyadh', 'Nairobi', 'Lagos',
+  'Sydney', 'Melbourne', 'Rio de Janeiro', 'S[aã]o Paulo', 'Berlin', 'Berl[ií]n',
+  'Munich', 'M[uü]nchen', 'Munique', 'Rome', 'Roma', 'Milan', 'Mil[aá]n', 'Mailand',
+  'Madrid', 'Barcelona', 'Istanbul', 'Estambul', 'Istambul', 'Ankara',
+  'Tehran', 'Teher[aá]n', 'Teer[aã]', 'Jakarta', 'Jacarta', 'Bangkok', 'Bangcoc',
+  'Singapore', 'Singapur', 'Singapura', 'Manila',
+  'Warsaw', 'Varsovia', 'Varsovie', 'Warschau', 'Prague', 'Praga', 'Prag',
+  'Vienna', 'Viena', 'Vienne', 'Wien', 'Zurich', 'Z[uü]rich', 'Geneva', 'Ginebra', 'Gen[eè]ve', 'Genf',
+  'Lisbon', 'Lisboa', 'Lisbonne', 'Lissabon', 'Dublin', 'Athens', 'Atenas', 'Athen', 'Ath[eè]nes',
+  'Belgrade', 'Zagreb', 'Sofia', 'Bucharest', 'Budapest', 'Kyiv', 'Kiev', 'Minsk',
+  'Stockholm', 'Oslo', 'Copenhagen', 'Helsinki', 'Amsterdam',
+  'Brussels', 'Bruselas', 'Bruxelles', 'Br[uü]ssel', 'Ottawa', 'Toronto', 'Auckland',
+  'Buenos Aires', 'Bogot[aá]', 'Santiago', 'Mexico City', 'Havana', 'Caracas',
+  'Pretoria', 'Johannesburg', 'Cape Town', 'Addis Ababa', 'Algiers', 'Casablanca',
+  'Tunis', 'Tripoli', 'Dhaka', 'Karachi', 'Islamabad', 'Kathmandu', 'Colombo',
+  'Hanoi', 'Saigon', 'Yangon', 'Phnom Penh', 'Vientiane', 'Kuala Lumpur',
+  'Doha', 'Dubai', 'Abu Dhabi', 'Baghdad', 'Damascus', 'Amman', 'Beirut', 'Muscat', 'Sanaa', 'Kabul',
+  'Tbilisi', 'Yerevan', 'Astana', 'Almaty', 'Tashkent',
+  'Accra', 'Dakar', 'Abidjan', 'Kinshasa', 'Luanda', 'Maputo', 'Harare', 'Lusaka',
+  'Kampala', 'Kigali', 'Dar es Salaam', 'Suva', 'Kingston', 'Nassau', 'Pyongyang', 'Ulaanbaatar',
+  'Hong Kong', 'Taipei', 'Shenzhen', 'Guangzhou', 'Osaka', 'Kyoto', 'Busan',
+  'Jerusalem', 'Tel Aviv', 'Los Angeles', 'Chicago', 'San Francisco',
+  'Silicon Valley', 'Hollywood', 'Wall Street', 'Broadway',
+  'Akihabara', 'Shibuya', 'Gangnam', 'Bollywood', 'Nollywood',
+  'Kremlin', 'Pentagon', 'Westminster', 'White House',
+  // Russian Cyrillic major capitals/cities
+  'Париж(?:[аеу]|ем)?', 'Лондон[аеу]?', 'Токио', 'Пекин[аеу]?', 'Шанха[йяею]', 'Сеул[аеу]?',
+  'Москв[аыуеой]', 'Нью-Йорк[аеу]?', 'Вашингтон[аеу]?', 'Нью-Дели', 'Мумбаи', 'Каир[аеу]?',
+  'Эр-Рияд[аеу]?', 'Найроби', 'Лагос[аеу]?', 'Сидне[йяею]', 'Берлин[аеу]?', 'Рим[аеу]?',
+  'Мадрид[аеу]?', 'Стамбул[аеу]?', 'Тегеран[аеу]?', 'Джакарт[аыуеой]', 'Бангкок[аеу]?',
+  'Сингапур[аеу]?', 'Манил[аыуеой]', 'Варшав[аыуеой]', 'Праг[аиуеой]', 'Цюрих[аеу]?', 'Женев[аыуеой]',
+  // Arabic major capitals/cities (allowing common single-letter proclitics)
+  '[وبلكف]?(?:باريس|لندن|طوكيو|بكين|شنغهاي|سيول|موسكو|نيويورك|واشنطن|نيودلهي|مومباي|القاهرة|الرياض|نيروبي|لاغوس|سيدني|برلين|روما|مدريد|إسطنبول|اسطنبول|طهران|جاكرتا|بانكوك|سنغافورة|مانيلا|وارسو|براغ|فيينا|زيورخ|جنيف)',
+  // Hindi Devanagari major capitals/cities
+  'पेरिस', 'लंदन', 'टोक्यो', 'बीजिंग', 'शंघाई', 'सियोल', 'मॉस्को', 'न्यूयॉर्क', 'वाशिंगटन',
+  'नई दिल्ली', 'मुंबई', 'काहिरा', 'रियाद', 'नैरोबी', 'लागोस', 'सिडनी', 'बर्लिन', 'रोम',
+  'मैड्रिड', 'इस्तांबुल', 'तेहरान', 'जकार्ता', 'बैंकॉक', 'सिंगापुर', 'मनीला', 'वारसॉ',
+  'प्राग', 'वियना', 'ज्यूरिख', 'जिनेवा',
+];
+
+const BANNED_CITY_UNBOUNDED_SCRIPTS = [
+  // Simplified & Traditional Chinese / Japanese Kanji
+  '巴黎', '伦敦', '倫敦', '东京', '東京', '北京', '上海', '首尔', '首爾', '莫斯科',
+  '纽约', '紐約', '华盛顿', '華盛頓', '新德里', '德里', '孟买', '孟買', '开罗', '開羅',
+  '利雅得', '利雅德', '内罗毕', '奈洛比', '拉各斯', '拉哥斯', '悉尼', '雪梨', '墨尔本', '墨爾本',
+  '里约', '里約', '圣保罗', '聖保羅', '柏林', '慕尼黑', '罗马', '羅馬', '米兰', '米蘭',
+  '马德里', '馬德里', '巴塞罗那', '巴塞隆納', '伊斯坦布尔', '伊斯坦堡', '安卡拉', '德黑兰', '德黑蘭',
+  '雅加达', '雅加達', '曼谷', '新加坡', '马尼拉', '馬尼拉', '华沙', '華沙', '布拉格',
+  '维也纳', '維也納', '苏黎世', '蘇黎世', '日内瓦', '日內瓦', '里斯本', '都柏林', '雅典',
+  '贝尔格莱德', '萨格勒布', '索非亚', '布加勒斯特', '布达佩斯', '基辅', '明斯克',
+  '斯德哥尔摩', '奥斯陆', '哥本哈根', '赫尔辛基', '阿姆斯特丹', '布鲁塞尔', '渥太华', '多伦多',
+  '奥克兰', '布宜诺斯艾利斯', '利马', '波哥大', '圣地亚哥', '墨西哥城', '哈瓦那', '加拉加斯',
+  '比勒陀利亚', '约翰内斯堡', '开普敦', '亚的斯亚贝巴', '阿尔及尔', '拉巴特', '卡萨布兰卡',
+  '突尼斯市', '的黎波里', '达卡', '卡拉奇', '伊斯兰堡', '加德满都', '科伦坡', '河内', '西贡',
+  '仰光', '金边', '万象', '吉隆坡', '多哈', '迪拜', '阿布扎比', '巴格达', '大马士革', '安曼',
+  '贝鲁特', '马斯喀特', '萨那', '喀布尔', '巴库', '第比利斯', '埃里温', '阿斯塔纳', '阿拉木图',
+  '塔什干', '阿克拉', '达喀尔', '阿比让', '金沙萨', '罗安达', '马普托', '哈拉雷', '卢萨卡',
+  '坎帕拉', '基加利', '达累斯萨拉姆', '苏瓦', '金斯敦', '拿骚', '平壤', '乌兰巴托',
+  '香港', '台北', '臺北', '深圳', '广州', '廣州', '大阪', '京都', '釜山', '耶路撒冷', '特拉维夫',
+  '洛杉矶', '洛杉磯', '芝加哥', '旧金山', '舊金山', '硅谷', '矽谷', '好莱坞', '好萊塢',
+  '华尔街', '華爾街', '百老汇', '百老匯', '秋叶原', '秋葉原', '涩谷', '澀谷',
+  '宝莱坞', '寶萊塢', '诺莱坞', '克里姆林', '五角大楼', '五角大廈', '威斯敏斯特', '白宫', '白宮', '故宫', '故宮',
+  // Japanese Katakana
+  'パリ', 'ロンドン', 'ソウル', 'モスクワ', 'ニューヨーク', 'ワシントン', 'ニューデリー', 'ムンバイ',
+  'カイロ', 'リヤド', 'ナイロビ', 'ラゴス', 'シドニー', 'ベルリン', 'ローマ', 'マドリード',
+  'イスタンブール', 'テヘラン', 'ジャカルタ', 'バンコク', 'シンガポール', 'マニラ',
+  'ワルシャワ', 'プラハ', 'ウィーン', 'チューリッヒ', 'ジュネーブ', 'リオデジャネイロ',
+  // Korean Hangul
+  '파리', '런던', '도쿄', '베이징', '상하이', '서울', '모스크바', '뉴욕', '워싱턴',
+  '뉴델리', '뭄바이', '카이로', '리야드', '나이로비', '라고스', '시드니', '베를린', '로마',
+  '마드리드', '이스탄불', '테헤란', '자카르타', '방콕', '싱가포르', '마닐라',
+  '바르샤바', '프라하', '취리히', '제네바', '리우데자네이루',
+];
+
+export const BANNED_CITY_RE = new RegExp(
+  `(?<![\\p{L}\\p{M}\\p{N}_])(?:${BANNED_CITY_WORD_BOUNDED_CI.join('|')})(?![\\p{L}\\p{M}\\p{N}_])|(?:${BANNED_CITY_UNBOUNDED_SCRIPTS.join('|')})`,
+  'iu',
+);
+
+// Capitalized-only tokens to avoid false positives on common lowercase words
+// (pt/es "rio"=river, id "lima"=five, id "baku"=raw/standard, fr "rabat"=flap, "riad"=courtyard house)
+const BANNED_CITY_CASE_SENSITIVE_RE = /(?<![\p{L}\p{M}\p{N}_])(?:Rio|Lima|Baku|Rabat|Riad)(?![\p{L}\p{M}\p{N}_])/u;
+
+export function findBannedCity(str) {
+  const raw = String(str ?? '');
+  const m1 = raw.match(BANNED_CITY_RE);
+  if (m1) return m1[0];
+  const m2 = raw.match(BANNED_CITY_CASE_SENSITIVE_RE);
+  return m2 ? m2[0] : null;
+}
+
+export function normalizePrefix40(str) {
+  return String(str ?? '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 40);
+}
+
+function interpolateTemplate(template, vars) {
+  if (typeof template !== 'string') return '';
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => {
+    if (!Object.hasOwn(vars, name) || vars[name] === undefined || vars[name] === null) {
+      return match;
+    }
+    return String(vars[name]);
+  });
+}
+
+function collectStrings(node, prefix = '', out = []) {
+  if (typeof node === 'string') {
+    out.push([prefix, node]);
+  } else if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      collectStrings(v, prefix ? `${prefix}.${k}` : k, out);
+    }
+  }
+  return out;
+}
+
+function hasExpansionData(bundle) {
+  return Boolean(
+    bundle && (
+      bundle.culturePacks !== undefined
+      || bundle.resourcePacks !== undefined
+      || bundle.eventSkeletons !== undefined
+    ),
+  );
+}
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_LOCALES_DIR = path.join(ROOT_DIR, 'js', 'i18n', 'locales');
@@ -78,6 +232,7 @@ function buildRequiredUiKeys(moodKeys) {
   for (const track of Object.values(TECH_TRACKS)) requiredKeys.add(track.labelKey);
   for (const wonder of Object.values(SINGULARITY_WONDERS)) requiredKeys.add(wonder.labelKey);
   for (const syn of SYNERGY_RULES) requiredKeys.add(`synergy.${syn.id}`);
+  for (const key of EVENT_ILLUSTRATION_KEYS) requiredKeys.add(`subtype.${key}`);
   return requiredKeys;
 }
 
@@ -105,7 +260,7 @@ function maybeWarnUntranslated(baseStr, targetStr, label, baseLang, targetLang, 
   if (!residual || residual.length < 3) return;
 
   const words = residual.split(/\s+/).filter(Boolean);
-  if (NON_LATIN_LANGS.has(targetLang) || words.length >= 2 || residual.length >= 10) {
+  if (NON_LATIN_LANGS.has(targetLang) || NON_LATIN_LANGS.has(baseLang) || words.length >= 2 || residual.length >= 10) {
     untranslatedWarnings.push(`Possible untranslated string at ${targetLang}.${label} (identical to ${baseLang})`);
   }
 }
@@ -440,6 +595,348 @@ function validateReviewSection(ctx, baseReview, targetReview) {
   return baseKeys.length;
 }
 
+function checkNoBracesInPack(ctx, val, langCode, label) {
+  const tokens = extractBraceTokens(val);
+  if (tokens.length > 0) {
+    ctx.placeholderMismatches.push({ key: label, expected: [], actual: tokens });
+    ctx.errors.push(`Pack slot ${langCode}.${label} must not contain placeholders: [${tokens.join(', ')}]`);
+  }
+}
+
+function checkPackCityLeak(ctx, val, langCode, label) {
+  const hit = findBannedCity(val);
+  if (hit) {
+    ctx.errors.push(`Banned single-nation city/landmark "${hit}" leaked at ${langCode}.${label}: ${val}`);
+  }
+}
+
+function validatePackSection(ctx, kind, basePacks, targetPacks, requiredIds, requiredSlots) {
+  if (!basePacks || typeof basePacks !== 'object') {
+    ctx.missingKeys.push(kind);
+    ctx.errors.push(`Missing ${kind} for ${ctx.baseLang}`);
+    return 0;
+  }
+  if (!targetPacks || typeof targetPacks !== 'object') {
+    ctx.missingKeys.push(kind);
+    ctx.errors.push(`Missing ${kind} for ${ctx.lang}`);
+    return 0;
+  }
+
+  const reqIdSet = new Set(requiredIds);
+  const reqSlotSet = new Set(requiredSlots);
+
+  if (!ctx.skipBasePackAudit) {
+    for (const k of Object.keys(basePacks)) {
+      if (!reqIdSet.has(k)) {
+        ctx.errors.push(`Extra ${ctx.baseLang} ${kind} key not in schema: ${k}`);
+      }
+    }
+  }
+  for (const k of Object.keys(targetPacks)) {
+    if (!reqIdSet.has(k)) {
+      ctx.errors.push(`Extra ${ctx.lang} ${kind} key not in schema: ${k}`);
+    }
+  }
+
+  for (const packId of requiredIds) {
+    const bPack = Object.hasOwn(basePacks, packId) ? basePacks[packId] : undefined;
+    const tPack = Object.hasOwn(targetPacks, packId) ? targetPacks[packId] : undefined;
+    if (!bPack || typeof bPack !== 'object') {
+      if (!ctx.skipBasePackAudit) {
+        ctx.errors.push(`Missing ${ctx.baseLang} ${kind} entry: ${packId}`);
+      }
+    }
+    if (!tPack || typeof tPack !== 'object') {
+      ctx.missingKeys.push(`${kind}.${packId}`);
+      ctx.errors.push(`Missing ${ctx.lang} ${kind} entry: ${packId}`);
+      continue;
+    }
+
+    if (bPack && !ctx.skipBasePackAudit) {
+      for (const s of Object.keys(bPack)) {
+        if (!reqSlotSet.has(s)) {
+          ctx.errors.push(`Extra ${ctx.baseLang} slot ${kind}.${packId}.${s}`);
+        }
+      }
+    }
+    for (const s of Object.keys(tPack)) {
+      if (!reqSlotSet.has(s)) {
+        ctx.errors.push(`Extra ${ctx.lang} slot ${kind}.${packId}.${s}`);
+      }
+    }
+
+    for (const slot of requiredSlots) {
+      const label = `${kind}.${packId}.${slot}`;
+      const bVal = bPack && Object.hasOwn(bPack, slot) ? bPack[slot] : undefined;
+      const tVal = Object.hasOwn(tPack, slot) ? tPack[slot] : undefined;
+
+      if (!ctx.skipBasePackAudit && bPack) {
+        if (bVal === undefined) {
+          ctx.errors.push(`Missing ${ctx.baseLang} slot: ${label}`);
+        } else if (typeof bVal !== 'string' || bVal.trim().length === 0) {
+          ctx.emptyKeys.push(`base.${label}`);
+          ctx.errors.push(`Empty or missing string at ${ctx.baseLang}.${label}`);
+        } else {
+          checkNoBracesInPack(ctx, bVal, ctx.baseLang, label);
+          checkPackCityLeak(ctx, bVal, ctx.baseLang, label);
+        }
+      }
+
+      if (tVal === undefined) {
+        ctx.missingKeys.push(label);
+        ctx.errors.push(`Missing ${ctx.lang} slot: ${label}`);
+        continue;
+      }
+      if (typeof tVal !== 'string' || tVal.trim().length === 0) {
+        ctx.emptyKeys.push(label);
+        ctx.errors.push(`Empty or missing string at ${ctx.lang}.${label}`);
+        continue;
+      }
+
+      checkNoBracesInPack(ctx, tVal, ctx.lang, label);
+      checkPackCityLeak(ctx, tVal, ctx.lang, label);
+      if (typeof bVal === 'string' && bVal.trim().length > 0) {
+        maybeWarnUntranslated(bVal, tVal, label, ctx.baseLang, ctx.lang, ctx.extraAllowlist, ctx.untranslatedWarnings);
+      }
+    }
+  }
+
+  return requiredIds.length;
+}
+
+function checkAllowedSkeletonTokens(ctx, str, label, langCode, allowedTokens) {
+  if (!allowedTokens || typeof str !== 'string') return;
+  const tokens = extractBraceTokens(str);
+  const bad = [];
+  for (const tok of tokens) {
+    if (tok === '<unbalanced_brace>') {
+      bad.push(tok);
+      continue;
+    }
+    const m = tok.match(/^\{([a-zA-Z0-9_]+)\}$/);
+    if (!m || !allowedTokens.has(m[1])) {
+      bad.push(tok);
+    }
+  }
+  if (bad.length > 0) {
+    ctx.placeholderMismatches.push({ key: label, expected: [...allowedTokens].sort(), actual: bad });
+    ctx.errors.push(`Unknown or invalid placeholder(s) [${bad.join(', ')}] at ${langCode}.${label}`);
+  }
+}
+
+function validateSkeletonsSection(ctx, baseSkeletons, targetSkeletons, skeletonDefs) {
+  if (!baseSkeletons || typeof baseSkeletons !== 'object') {
+    ctx.missingKeys.push('eventSkeletons');
+    ctx.errors.push(`Missing EVENT_SKELETONS for ${ctx.baseLang}`);
+    return 0;
+  }
+  if (!targetSkeletons || typeof targetSkeletons !== 'object') {
+    ctx.missingKeys.push('eventSkeletons');
+    ctx.errors.push(`Missing EVENT_SKELETONS for ${ctx.lang}`);
+    return 0;
+  }
+
+  const defList = Array.isArray(skeletonDefs) ? skeletonDefs : [];
+  const defByKey = new Map(defList.map((s) => [s.templateKey, s]));
+  const expectedKeys = defList.length > 0
+    ? defList.map((s) => s.templateKey)
+    : Object.keys(baseSkeletons).sort();
+  const expectedSet = new Set(expectedKeys);
+
+  if (!ctx.skipBasePackAudit) {
+    for (const k of Object.keys(baseSkeletons)) {
+      if (!expectedSet.has(k)) {
+        ctx.errors.push(`Extra ${ctx.baseLang} EVENT_SKELETONS key not in ALL_SKELETONS: ${k}`);
+      }
+    }
+  }
+  for (const k of Object.keys(targetSkeletons)) {
+    if (!expectedSet.has(k)) {
+      ctx.errors.push(`Extra ${ctx.lang} EVENT_SKELETONS key not in ALL_SKELETONS: ${k}`);
+    }
+  }
+
+  const checkSkelField = (bStr, tStr, label, allowedTokens, kind = 'generic') => {
+    if (!ctx.skipBasePackAudit) {
+      if (typeof bStr !== 'string' || bStr.trim().length === 0) {
+        ctx.emptyKeys.push(`base.${label}`);
+        ctx.errors.push(`Empty or missing string at ${ctx.baseLang}.${label}`);
+      } else {
+        checkAllowedSkeletonTokens(ctx, bStr, label, ctx.baseLang, allowedTokens);
+      }
+    }
+    checkStringEntry(ctx, bStr, tStr, label, kind);
+    if (typeof tStr === 'string' && tStr.trim().length > 0) {
+      checkAllowedSkeletonTokens(ctx, tStr, label, ctx.lang, allowedTokens);
+    }
+  };
+
+  for (const skelKey of expectedKeys) {
+    const b = Object.hasOwn(baseSkeletons, skelKey) ? baseSkeletons[skelKey] : undefined;
+    const t = Object.hasOwn(targetSkeletons, skelKey) ? targetSkeletons[skelKey] : undefined;
+    if (!b || typeof b !== 'object') {
+      if (!ctx.skipBasePackAudit) {
+        ctx.errors.push(`Missing ${ctx.baseLang} EVENT_SKELETONS entry: ${skelKey}`);
+      }
+      continue;
+    }
+    if (!t || typeof t !== 'object') {
+      ctx.missingKeys.push(`eventSkeletons.${skelKey}`);
+      ctx.errors.push(`Missing ${ctx.lang} EVENT_SKELETONS entry: ${skelKey}`);
+      continue;
+    }
+
+    const def = defByKey.get(skelKey);
+    const allowedTokens = def
+      ? (def.packType === 'resource' ? ALLOWED_RESOURCE_TOKENS : ALLOWED_CULTURE_TOKENS)
+      : null;
+
+    checkSkelField(b.title, t.title, `eventSkeletons.${skelKey}.title`, allowedTokens);
+    checkSkelField(b.text, t.text, `eventSkeletons.${skelKey}.text`, allowedTokens);
+    for (const ch of ['state', 'market', 'tabloid']) {
+      checkSkelField(b.media?.[ch], t.media?.[ch], `eventSkeletons.${skelKey}.media.${ch}`, allowedTokens, 'media');
+    }
+
+    const optDefs = def
+      ? (def.type === 'choice' ? (def.options || []) : [])
+      : Object.keys(b.options || {}).map((key) => ({ key }));
+
+    if (optDefs.length > 0) {
+      const optKeySet = new Set(optDefs.map((o) => o.key));
+      if (!ctx.skipBasePackAudit && b.options && typeof b.options === 'object') {
+        for (const extraOpt of Object.keys(b.options)) {
+          if (!optKeySet.has(extraOpt)) {
+            ctx.errors.push(`Extra ${ctx.baseLang} option eventSkeletons.${skelKey}.options.${extraOpt}`);
+          }
+        }
+      }
+      if (t.options && typeof t.options === 'object') {
+        for (const extraOpt of Object.keys(t.options)) {
+          if (!optKeySet.has(extraOpt)) {
+            ctx.errors.push(`Extra ${ctx.lang} option eventSkeletons.${skelKey}.options.${extraOpt}`);
+          }
+        }
+      }
+      for (const opt of optDefs) {
+        const bOpt = b.options?.[opt.key];
+        const tOpt = t.options?.[opt.key];
+        if (!bOpt || typeof bOpt !== 'object') {
+          if (!ctx.skipBasePackAudit) {
+            ctx.errors.push(`Missing ${ctx.baseLang} skeleton option ${skelKey}.options.${opt.key}`);
+          }
+          continue;
+        }
+        if (!tOpt || typeof tOpt !== 'object') {
+          ctx.missingKeys.push(`eventSkeletons.${skelKey}.options.${opt.key}`);
+          ctx.errors.push(`Missing ${ctx.lang} skeleton option ${skelKey}.options.${opt.key}`);
+          continue;
+        }
+        checkSkelField(bOpt.label, tOpt.label, `eventSkeletons.${skelKey}.options.${opt.key}.label`, allowedTokens, 'ui');
+        checkSkelField(bOpt.outcome, tOpt.outcome, `eventSkeletons.${skelKey}.options.${opt.key}.outcome`, allowedTokens);
+
+        if (opt.fallbackOption) {
+          const fbKey = typeof opt.fallbackOption === 'string'
+            ? opt.fallbackOption
+            : (opt.fallbackOption.outcomeKey || 'fallbackOutcome');
+          const bFb = typeof opt.fallbackOption === 'string' ? b.options?.[fbKey]?.outcome : bOpt[fbKey];
+          const tFb = typeof opt.fallbackOption === 'string' ? t.options?.[fbKey]?.outcome : tOpt[fbKey];
+          checkSkelField(
+            bFb,
+            tFb,
+            `eventSkeletons.${skelKey}.options.${opt.key}.${fbKey}`,
+            allowedTokens,
+          );
+        }
+
+        const hasInertia = Array.isArray(opt.inertia) && opt.inertia.length > 0;
+        if (hasInertia || bOpt.originTitle !== undefined || tOpt.originTitle !== undefined) {
+          checkSkelField(
+            bOpt.originTitle,
+            tOpt.originTitle,
+            `eventSkeletons.${skelKey}.options.${opt.key}.originTitle`,
+            allowedTokens,
+          );
+        }
+      }
+    }
+  }
+
+  return expectedKeys.length;
+}
+
+function validateExpandedEventsForLang(lang, bundle, authoredEvents, generatedEvents, errors) {
+  if (!bundle || typeof bundle !== 'object') return 0;
+  const fullPoolPrefixes = new Map();
+  const perSkeletonPrefixes = new Map();
+  let expandedCount = 0;
+
+  for (const ev of authoredEvents || []) {
+    const entry = bundle.events?.[ev.id];
+    if (!entry || typeof entry !== 'object') continue;
+    expandedCount += 1;
+    for (const [field, val] of collectStrings(entry)) {
+      const rendered = interpolateTemplate(val, EXPANSION_SAMPLE_VARS);
+      const leftover = extractBraceTokens(rendered);
+      if (leftover.length > 0) {
+        errors.push(`Unresolved token(s) [${leftover.join(', ')}] in ${lang} expanded event ${ev.id}.${field}`);
+      }
+    }
+    if (typeof entry.text === 'string' && entry.text.trim().length > 0) {
+      const p40 = normalizePrefix40(interpolateTemplate(entry.text, EXPANSION_SAMPLE_VARS));
+      if (p40.length > 0) {
+        if (fullPoolPrefixes.has(p40)) {
+          errors.push(`Duplicate 40-char text prefix in ${lang}: ${ev.id} collides with ${fullPoolPrefixes.get(p40)} ("${p40}")`);
+        } else {
+          fullPoolPrefixes.set(p40, ev.id);
+        }
+      }
+    }
+  }
+
+  for (const ev of generatedEvents || []) {
+    const skel = bundle.eventSkeletons?.[ev.templateKey];
+    const pack = ev.packType === 'resource'
+      ? bundle.resourcePacks?.[ev.packId]
+      : bundle.culturePacks?.[ev.packId];
+    if (!skel || typeof skel !== 'object' || !pack || typeof pack !== 'object') continue;
+    expandedCount += 1;
+    const vars = { ...pack, ...EXPANSION_SAMPLE_VARS };
+    for (const [field, val] of collectStrings(skel)) {
+      const rendered = interpolateTemplate(val, vars);
+      const leftover = extractBraceTokens(rendered);
+      if (leftover.length > 0) {
+        errors.push(`Unresolved token(s) [${leftover.join(', ')}] in ${lang} expanded event ${ev.id}.${field}`);
+      }
+    }
+    if (typeof skel.text === 'string' && skel.text.trim().length > 0) {
+      const p40 = normalizePrefix40(interpolateTemplate(skel.text, vars));
+      if (p40.length > 0) {
+        const skelPrefixKey = `${ev.templateKey}\0${p40}`;
+        let reportedPerSkel = false;
+        if (perSkeletonPrefixes.has(skelPrefixKey)) {
+          errors.push(
+            `Duplicate 40-char per-skeleton text prefix in ${lang} (${ev.templateKey}): ${ev.id} collides with ${perSkeletonPrefixes.get(skelPrefixKey)} ("${p40}")`,
+          );
+          reportedPerSkel = true;
+        } else {
+          perSkeletonPrefixes.set(skelPrefixKey, ev.id);
+        }
+        if (fullPoolPrefixes.has(p40)) {
+          if (!reportedPerSkel) {
+            errors.push(
+              `Duplicate 40-char text prefix in ${lang}: ${ev.id} collides with ${fullPoolPrefixes.get(p40)} ("${p40}")`,
+            );
+          }
+        } else {
+          fullPoolPrefixes.set(p40, ev.id);
+        }
+      }
+    }
+  }
+
+  return expandedCount;
+}
+
 /**
  * Validate a single target locale bundle against a baseline bundle synchronously.
  * @param {string} lang
@@ -490,6 +987,7 @@ export function validateLocale(lang, baseline, opts = {}) {
     uiMaxChars,
     uiBloatRatio,
     extraAllowlist,
+    skipBasePackAudit: Boolean(opts.skipBasePackAudit),
   };
 
   const enforceFullSchema = Boolean(opts.enforceFullSchema);
@@ -516,6 +1014,49 @@ export function validateLocale(lang, baseline, opts = {}) {
     ? validateReviewSection(ctx, baseBundle.review, targetBundle.review)
     : 0;
 
+  const shouldValidateExpansion = Boolean(
+    opts.requireExpansion || hasExpansionData(baseBundle) || hasExpansionData(targetBundle),
+  );
+  let skeletonCount = 0;
+  let culturePackCount = 0;
+  let resourcePackCount = 0;
+  if (shouldValidateExpansion) {
+    const cultureIds = opts.cultureIds ?? CULTURE_IDS;
+    const resourceTags = opts.resourceTags ?? RESOURCE_TAGS;
+    const skeletons = opts.skeletons ?? ALL_SKELETONS;
+    culturePackCount = validatePackSection(
+      ctx,
+      'culturePacks',
+      baseBundle.culturePacks,
+      targetBundle.culturePacks,
+      cultureIds,
+      CULTURE_PACK_SLOTS,
+    );
+    resourcePackCount = validatePackSection(
+      ctx,
+      'resourcePacks',
+      baseBundle.resourcePacks,
+      targetBundle.resourcePacks,
+      resourceTags,
+      RESOURCE_PACK_SLOTS,
+    );
+    skeletonCount = validateSkeletonsSection(
+      ctx,
+      baseBundle.eventSkeletons,
+      targetBundle.eventSkeletons,
+      skeletons,
+    );
+    if (!opts.skipExpansionRender) {
+      validateExpandedEventsForLang(
+        lang,
+        targetBundle,
+        opts.events ?? AUTHORED_EVENTS,
+        opts.generatedEvents ?? GENERATED_EVENTS,
+        errors,
+      );
+    }
+  }
+
   // Attach non-enumerable internals for validateI18n without polluting public result keys
   const result = {
     ok: missingKeys.length === 0 && emptyKeys.length === 0 && placeholderMismatches.length === 0 && errors.length === 0,
@@ -530,26 +1071,42 @@ export function validateLocale(lang, baseline, opts = {}) {
     _errors: { value: errors, enumerable: false },
     _uiKeyCount: { value: uiKeyCount, enumerable: false },
     _reviewKeyCount: { value: reviewKeyCount, enumerable: false },
+    _skeletonCount: { value: skeletonCount, enumerable: false },
+    _culturePackCount: { value: culturePackCount, enumerable: false },
+    _resourcePackCount: { value: resourcePackCount, enumerable: false },
   });
   return result;
 }
 
+let importSeq = 0;
+
 async function loadLocaleFromDisk(langCode, localesDir) {
   const dir = path.join(localesDir, langCode);
   const files = [
-    ['ui', 'UI_COPY'],
-    ['events', 'EVENT_COPY'],
-    ['endings', 'ENDING_COPY'],
-    ['review', 'REVIEW_COPY'],
+    ['ui', 'ui', 'UI_COPY'],
+    ['events', 'events', 'EVENT_COPY'],
+    ['endings', 'endings', 'ENDING_COPY'],
+    ['review', 'review', 'REVIEW_COPY'],
+    ['culturePacks', 'culture_packs', 'CULTURE_PACKS'],
+    ['resourcePacks', 'resource_packs', 'RESOURCE_PACKS'],
+    ['eventSkeletons', 'event_skeletons', 'EVENT_SKELETONS'],
   ];
-  const bundle = {};
-  for (const [modName, exportName] of files) {
-    const filePath = path.join(dir, `${modName}.js`);
+  const missingFiles = [];
+  for (const [, fileName] of files) {
+    const filePath = path.join(dir, `${fileName}.js`);
     if (!fs.existsSync(filePath)) {
-      return { missingFile: filePath };
+      missingFiles.push(filePath);
     }
-    const mod = await import(`${pathToFileURL(filePath).href}?v=${Date.now()}`);
-    bundle[modName] = mod[exportName] || mod.default || null;
+  }
+  if (missingFiles.length > 0) {
+    return { missingFile: missingFiles[0], missingFiles };
+  }
+  const bundle = {};
+  const cacheBust = `${Date.now()}-${++importSeq}`;
+  for (const [bundleKey, fileName, exportName] of files) {
+    const filePath = path.join(dir, `${fileName}.js`);
+    const mod = await import(`${pathToFileURL(filePath).href}?v=${cacheBust}`);
+    bundle[bundleKey] = mod[exportName] || mod.default || null;
   }
   return bundle;
 }
@@ -584,7 +1141,11 @@ export async function validateI18n(opts = {}) {
   const localesDir = opts.localesDir ?? DEFAULT_LOCALES_DIR;
   const moodSrcPath = opts.moodSrcPath ?? DEFAULT_MOOD_PATH;
   const reviewSrcPath = opts.reviewSrcPath ?? DEFAULT_REVIEW_ENGINE_PATH;
-  const events = opts.events ?? ALL_EVENTS;
+  const events = opts.events ?? AUTHORED_EVENTS;
+  const generatedEvents = opts.generatedEvents ?? GENERATED_EVENTS;
+  const skeletons = opts.skeletons ?? ALL_SKELETONS;
+  const cultureIds = opts.cultureIds ?? CULTURE_IDS;
+  const resourceTags = opts.resourceTags ?? RESOURCE_TAGS;
   const endings = opts.endings ?? ENDINGS;
   const countries = opts.countries ?? COUNTRIES_193;
   const explicitLangs = parseLangsInput(opts.langs);
@@ -619,7 +1180,10 @@ export async function validateI18n(opts = {}) {
       const loaded = await loadLocaleFromDisk(code, localesDir);
       if (loaded.missingFile) {
         if (targetLangs.includes(code) || code === 'zh-CN' || code === 'en') {
-          errors.push(`Missing locale file for ${code}: ${loaded.missingFile}`);
+          const list = loaded.missingFiles || [loaded.missingFile];
+          for (const mf of list) {
+            errors.push(`Missing locale file for ${code}: ${mf}`);
+          }
         }
       } else {
         loadedLocales[code] = loaded;
@@ -632,20 +1196,40 @@ export async function validateI18n(opts = {}) {
   const en = loadedLocales.en;
 
   const requireReview = Boolean(opts.requireReview ?? (!opts.locales || zh?.review !== undefined || en?.review !== undefined));
+  const requireExpansion = Boolean(
+    opts.requireExpansion ?? (
+      !opts.locales
+      || hasExpansionData(zh)
+      || hasExpansionData(en)
+      || targetLangs.some((c) => hasExpansionData(loadedLocales[c]))
+    ),
+  );
   let uiKeyCount = 0;
   let reviewKeyCount = 0;
+  let skeletonCount = 0;
+  let culturePackCount = 0;
+  let resourcePackCount = 0;
   if (zh && en) {
     const baseRes = validateLocale('en', zh, {
       target: en,
       baseLang: 'zh-CN',
       events,
+      generatedEvents,
+      skeletons,
+      cultureIds,
+      resourceTags,
       endings,
       moodKeys,
       enforceFullSchema: true,
       requireReview,
+      requireExpansion,
+      skipExpansionRender: true,
     });
     uiKeyCount = baseRes._uiKeyCount;
     reviewKeyCount = baseRes._reviewKeyCount;
+    skeletonCount = baseRes._skeletonCount;
+    culturePackCount = baseRes._culturePackCount;
+    resourcePackCount = baseRes._resourcePackCount;
     errors.push(...baseRes._errors);
     warnings.push(...baseRes.lengthWarnings, ...baseRes.untranslatedWarnings);
   } else {
@@ -662,13 +1246,28 @@ export async function validateI18n(opts = {}) {
         target: loc,
         baseLang: 'en',
         events,
+        generatedEvents,
+        skeletons,
+        cultureIds,
+        resourceTags,
         endings,
         moodKeys,
         enforceFullSchema: true,
         requireReview,
+        requireExpansion,
+        skipBasePackAudit: true,
+        skipExpansionRender: true,
       });
       errors.push(...res._errors);
       warnings.push(...res.lengthWarnings, ...res.untranslatedWarnings);
+    }
+  }
+
+  if (requireExpansion) {
+    for (const code of targetLangs) {
+      const loc = loadedLocales[code];
+      if (!loc) continue;
+      validateExpandedEventsForLang(code, loc, events, generatedEvents, errors);
     }
   }
 
@@ -696,6 +1295,12 @@ export async function validateI18n(opts = {}) {
       uiKeyCount,
       reviewKeyCount,
       eventCount: Array.isArray(events) ? events.length : 0,
+      generatedEventCount: requireExpansion && Array.isArray(generatedEvents) ? generatedEvents.length : 0,
+      expandedEventCount: (Array.isArray(events) ? events.length : 0)
+        + (requireExpansion && Array.isArray(generatedEvents) ? generatedEvents.length : 0),
+      skeletonCount,
+      culturePackCount,
+      resourcePackCount,
       endingCount: Array.isArray(endings) ? endings.length : 0,
       countryCount: Array.isArray(countries) ? countries.length : 0,
       warningCount: warnings.length,
@@ -736,7 +1341,7 @@ export async function main(argv = process.argv.slice(2)) {
   const res = await validateI18n({ stage: parsed.stage, langs: parsed.langs });
   if (res.ok) {
     console.log(
-      `[validate_i18n:${res.stage}] PASS — langs=[${res.stats.langsChecked.join(', ')}], ${res.stats.uiKeyCount} UI keys, ${res.stats.reviewKeyCount} review keys, ${res.stats.eventCount} events, ${res.stats.endingCount} endings, ${res.stats.countryLangsChecked}x${res.stats.countryCount} country names, ${res.warnings.length} warning(s).`,
+      `[validate_i18n:${res.stage}] PASS — langs=[${res.stats.langsChecked.join(', ')}], ${res.stats.uiKeyCount} UI keys, ${res.stats.reviewKeyCount} review keys, ${res.stats.eventCount} authored + ${res.stats.generatedEventCount} generated = ${res.stats.expandedEventCount} expanded events (${res.stats.skeletonCount} skeletons, ${res.stats.culturePackCount} culture / ${res.stats.resourcePackCount} resource packs), ${res.stats.endingCount} endings, ${res.stats.countryLangsChecked}x${res.stats.countryCount} country names, ${res.warnings.length} warning(s).`,
     );
     return 0;
   }

@@ -151,7 +151,7 @@ export const EVENT_SKELETONS_B = {
   dip_culture_expo_pavilion: {
     title: '世界博览会邀建标志性国家馆',
     text: '{heritageGuild}与先锋建筑师同时递来草图，下届世博会{country}展馆怎么盖：砸重金造动态机械穹顶，还是搭一座展后可拆装的木构馆。',
-    media: { state: '世博会国家馆设计方案进入最终评审阶段', market: '绿建木结构与智能幕墙承包商激烈竞标', tabloid: '模型刚公示，网友就已开始争论它像莲蓬、飞碟还是{foodRitual}蒸笼' },
+    media: { state: '世博会国家馆设计方案进入最终评审阶段', market: '绿建木结构与智能幕墙承包商激烈竞标', tabloid: '模型刚公示，网友就已开始争论它像莲蓬、飞碟还是巨型蒸笼' },
     options: {
       opt_a: { label: '重金打造炫目动态机械艺术穹顶', outcome: '排队打卡长达三小时、全球霸屏，撤展拆除费让会计差点晕倒。' },
       opt_b: { label: '建造可整体拆装复用的生态木构馆', outcome: '闭幕后直接运回本国当社区图书馆，省钱环保又赚足好感。' },
