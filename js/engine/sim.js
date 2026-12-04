@@ -105,6 +105,96 @@ function computeInitRankMaps() {
 }
 
 const INIT_RANK_MAPS = computeInitRankMaps();
+const HIGHLIGHT_LIMIT = 12;
+const HIGHLIGHT_PRIORITY = {
+  singularity: 100,
+  bankruptcy: 90,
+  regime_change: 80,
+  coup_reset: 80,
+  rank_jump: 70,
+  war: 65,
+  nuke: 65,
+  ultimatum: 55,
+  crisis: 55,
+  secret_project_complete: 50,
+  wonder: 50,
+  choice: 20,
+};
+
+function buildInitMetrics(init, fallbackState = null) {
+  const metrics = {};
+  for (const key of METRIC_KEYS) {
+    const val = Number(init?.[key] ?? fallbackState?.[key] ?? 50);
+    metrics[key] = Number.isFinite(val) ? val : 50;
+  }
+  return metrics;
+}
+
+function getHighlightPriority(entry) {
+  const base = HIGHLIGHT_PRIORITY[entry?.kind] ?? 10;
+  if (entry?.kind === 'rank_jump' && Number.isFinite(entry.rankBefore) && Number.isFinite(entry.rankAfter)) {
+    return base + Math.min(9, Math.abs(entry.rankBefore - entry.rankAfter) / 20);
+  }
+  return base;
+}
+
+/**
+ * Update peak/worst power rank and peak prosperity rank telemetry.
+ * @param {object} st
+ * @param {number} powerRank
+ * @param {number} prosperityRank
+ * @param {number} [year]
+ */
+export function updateRankTelemetry(st, powerRank, prosperityRank, year) {
+  if (!st || typeof st !== 'object') return;
+  const evalYear = Number.isFinite(Number(year)) ? Number(year) : Number(st.year ?? 2000);
+  const pRank = Number(powerRank);
+  if (Number.isFinite(pRank) && pRank >= 1) {
+    if (!Number.isFinite(st.peakPowerRank) || pRank < st.peakPowerRank) {
+      st.peakPowerRank = pRank;
+      st.peakPowerYear = evalYear;
+    }
+    if (!Number.isFinite(st.worstPowerRank) || pRank > st.worstPowerRank) {
+      st.worstPowerRank = pRank;
+      st.worstPowerYear = evalYear;
+    }
+  }
+  const prRank = Number(prosperityRank);
+  if (Number.isFinite(prRank) && prRank >= 1) {
+    if (!Number.isFinite(st.peakProsperityRank) || prRank < st.peakProsperityRank) {
+      st.peakProsperityRank = prRank;
+      st.peakProsperityYear = evalYear;
+    }
+  }
+}
+
+/**
+ * Record a century highlight entry, keeping at most 12 highest-impact entries in chronological order.
+ * @param {object} st
+ * @param {object} entry
+ */
+export function recordHighlight(st, entry) {
+  if (!st || typeof st !== 'object' || !entry || typeof entry !== 'object') return;
+  if (!Array.isArray(st.highlights)) st.highlights = [];
+  const normalized = {
+    ...entry,
+    year: Number.isFinite(Number(entry.year)) ? Number(entry.year) : Number(st.year ?? 2000),
+    kind: String(entry.kind || 'choice'),
+  };
+  st.highlights.push(normalized);
+  if (st.highlights.length <= HIGHLIGHT_LIMIT) return;
+
+  const ranked = st.highlights.map((item, idx) => ({
+    item,
+    idx,
+    priority: getHighlightPriority(item),
+    year: Number(item?.year ?? 2000),
+  }));
+  ranked.sort((a, b) => (b.priority - a.priority) || (b.year - a.year) || (b.idx - a.idx));
+  const kept = ranked.slice(0, HIGHLIGHT_LIMIT);
+  kept.sort((a, b) => (a.year - b.year) || (a.idx - b.idx));
+  st.highlights = kept.map((entryWrap) => entryWrap.item);
+}
 
 function computeInitialFactions(init, policies) {
   const factions = {};
@@ -293,10 +383,21 @@ export function createCountryState(iso3, rng, opts = {}) {
     resourceTag: [...(country.resourceTag || [])],
     isEstimated: Boolean(country.isEstimated),
     initPop: init.pop,
+    initGdp: init.gdp,
+    initGdpPpp: init.gdpPpp,
+    initMetrics: buildInitMetrics(init),
     initPowerRank,
     initProsperityRank,
     powerRank: initPowerRank,
     prosperityRank: initProsperityRank,
+    peakPowerRank: initPowerRank,
+    peakPowerYear: 2000,
+    worstPowerRank: initPowerRank,
+    worstPowerYear: 2000,
+    peakProsperityRank: initProsperityRank,
+    peakProsperityYear: 2000,
+    peakGdp: init.gdp,
+    peakGdpYear: 2000,
 
     year: 2000,
     rngSeed: safeRng.int(1, 0x7FFFFFFF),
@@ -376,6 +477,14 @@ export function createCountryState(iso3, rng, opts = {}) {
     scheduledChains: [],
     warsFought: 0,
     annexedCount: 0,
+    regimeChanges: [],
+    choiceCount: 0,
+    policySwitchCount: 0,
+    crisisSurvived: 0,
+    highlights: [],
+    lastMajorEventYear: 1997,
+    majorEventCount: 0,
+    lastUltimatumPopupYear: 1990,
   };
 }
 
@@ -425,8 +534,14 @@ export function switchPolicy(st, slot, value) {
     return { ok: false, reason: 'insufficient_pc' };
   }
 
+  const prevValue = st.policies?.[slot];
   st.pc -= pcCost;
   st.policies[slot] = value;
+  st.policySwitchCount = Number(st.policySwitchCount ?? 0) + 1;
+  if (slot === 'regimeTrack' && prevValue !== value) {
+    st.regimeChanges.push({ year, from: prevValue, to: value });
+    recordHighlight(st, { year, kind: 'regime_change', from: prevValue, to: value });
+  }
 
   if (slotDef.cooldownYears > 0) {
     st.diploCooldownUntil = year + slotDef.cooldownYears;
@@ -551,15 +666,81 @@ function ensureStateCollections(st) {
   if (!Array.isArray(st.historyLog)) st.historyLog = [];
   if (!Array.isArray(st.yearMarks)) st.yearMarks = [];
   if (!Array.isArray(st.eraStamps)) st.eraStamps = [];
+  const curYear = Number.isFinite(Number(st.year)) ? Number(st.year) : 2000;
   if (!Number.isFinite(st.regimePainYearsRemaining)) {
     const painUntil = Number(st.regimePainUntil);
-    const curYear = Number(st.year ?? 2000);
     st.regimePainYearsRemaining = Number.isFinite(painUntil) && painUntil > curYear
       ? Math.max(0, Math.min(3, Math.round(painUntil - curYear)))
       : 0;
   } else {
     st.regimePainYearsRemaining = Math.max(0, Math.round(st.regimePainYearsRemaining));
   }
+
+  const baseInit = COUNTRIES_BY_ISO3[st.iso3]?.init2000;
+  if (!Number.isFinite(st.initGdp)) {
+    st.initGdp = Number.isFinite(Number(baseInit?.gdp))
+      ? Number(baseInit.gdp)
+      : (Number.isFinite(Number(st.gdp)) ? Number(st.gdp) : 1);
+  }
+  if (!Number.isFinite(st.initGdpPpp)) {
+    st.initGdpPpp = Number.isFinite(Number(baseInit?.gdpPpp))
+      ? Number(baseInit.gdpPpp)
+      : (Number.isFinite(Number(st.gdpPpp))
+        ? Number(st.gdpPpp)
+        : Math.round(st.initGdp / Math.max(1, Number(st.initPop ?? st.pop ?? 100))));
+  }
+  if (!st.initMetrics || typeof st.initMetrics !== 'object' || Array.isArray(st.initMetrics)) {
+    st.initMetrics = buildInitMetrics(baseInit, st);
+  } else {
+    for (const key of METRIC_KEYS) {
+      if (!Number.isFinite(Number(st.initMetrics[key]))) {
+        st.initMetrics[key] = Number.isFinite(Number(baseInit?.[key]))
+          ? Number(baseInit[key])
+          : (Number.isFinite(Number(st[key])) ? Number(st[key]) : 50);
+      }
+    }
+  }
+  const fallbackPowerRank = Number.isFinite(Number(st.powerRank))
+    ? Number(st.powerRank)
+    : (Number.isFinite(Number(st.initPowerRank)) ? Number(st.initPowerRank) : 193);
+  const fallbackProsperityRank = Number.isFinite(Number(st.prosperityRank))
+    ? Number(st.prosperityRank)
+    : (Number.isFinite(Number(st.initProsperityRank)) ? Number(st.initProsperityRank) : 193);
+  if (!Number.isFinite(st.peakPowerRank)) {
+    st.peakPowerRank = Number.isFinite(Number(st.initPowerRank)) ? Number(st.initPowerRank) : fallbackPowerRank;
+  }
+  if (!Number.isFinite(st.peakPowerYear)) {
+    st.peakPowerYear = Number.isFinite(Number(st.initPowerRank)) && st.peakPowerRank === Number(st.initPowerRank)
+      ? 2000
+      : curYear;
+  }
+  if (!Number.isFinite(st.worstPowerRank)) {
+    st.worstPowerRank = Math.max(st.peakPowerRank, fallbackPowerRank);
+  }
+  if (!Number.isFinite(st.worstPowerYear)) st.worstPowerYear = curYear;
+  if (!Number.isFinite(st.peakProsperityRank)) {
+    st.peakProsperityRank = Number.isFinite(Number(st.initProsperityRank))
+      ? Number(st.initProsperityRank)
+      : fallbackProsperityRank;
+  }
+  if (!Number.isFinite(st.peakProsperityYear)) {
+    st.peakProsperityYear = Number.isFinite(Number(st.initProsperityRank))
+      && st.peakProsperityRank === Number(st.initProsperityRank)
+      ? 2000
+      : curYear;
+  }
+  if (!Number.isFinite(st.peakGdp)) {
+    st.peakGdp = Number.isFinite(Number(st.gdp)) ? Number(st.gdp) : st.initGdp;
+  }
+  if (!Number.isFinite(st.peakGdpYear)) st.peakGdpYear = curYear;
+  if (!Array.isArray(st.regimeChanges)) st.regimeChanges = [];
+  if (!Number.isFinite(st.choiceCount)) st.choiceCount = 0;
+  if (!Number.isFinite(st.policySwitchCount)) st.policySwitchCount = 0;
+  if (!Number.isFinite(st.crisisSurvived)) st.crisisSurvived = 0;
+  if (!Array.isArray(st.highlights)) st.highlights = [];
+  if (!Number.isFinite(st.lastMajorEventYear)) st.lastMajorEventYear = 1997;
+  if (!Number.isFinite(st.majorEventCount)) st.majorEventCount = 0;
+  if (!Number.isFinite(st.lastUltimatumPopupYear)) st.lastUltimatumPopupYear = 1990;
 }
 
 function stepMacroEconomy(st, evalYear, era, worldCtx, bureaucracyDrag, nuclearWinter) {
@@ -724,6 +905,7 @@ function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestAc
 
   const lowFactionsBeforeCoup = FACTION_IDS.filter((id) => st.factions[id] < FACTION_ULTIMATUM_THRESHOLD).length;
   let coupResetsThisYear = 0;
+  let clearedUltimatums = 0;
 
   for (const id of FACTION_IDS) {
     const suppressed = hasSetEntry(st.flags, `suppress_${id}`);
@@ -741,6 +923,7 @@ function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestAc
     } else if (st.activeUltimatums[id]) {
       if (val >= 30) {
         delete st.activeUltimatums[id];
+        clearedUltimatums += 1;
       } else if (evalYear >= st.activeUltimatums[id].deadlineYear) {
         // Recoverable coup / general strike reset
         const coupRegimeByFaction = {
@@ -753,9 +936,14 @@ function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestAc
           nationalists: 'strongman',
           globalists: 'parliament',
         };
+        const prevRegime = st.policies?.regimeTrack;
         const nextRegime = coupRegimeByFaction[id] || 'parliament';
         const painYears = POLICY_SLOTS.regimeTrack.transitionPainYears || 3;
         st.policies.regimeTrack = nextRegime;
+        if (prevRegime !== nextRegime) {
+          st.regimeChanges.push({ year: evalYear, from: prevRegime, to: nextRegime });
+          recordHighlight(st, { year: evalYear, kind: 'regime_change', from: prevRegime, to: nextRegime });
+        }
         st.regimePainYearsRemaining = painYears;
         st.regimePainUntil = evalYear + painYears;
         applyEffects(st, { stability: -16, economy: -10, prestige: -10 });
@@ -768,7 +956,7 @@ function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestAc
     }
   }
 
-  return { triggeredUltimatums, lowFactionsBeforeCoup, coupResetsThisYear };
+  return { triggeredUltimatums, lowFactionsBeforeCoup, coupResetsThisYear, clearedUltimatums };
 }
 
 /**
@@ -807,6 +995,9 @@ export function stepCountryYear(st, worldCtx = {}) {
   st.powerRank = powerRank;
   if (Number.isFinite(worldCtx?.prosperityRank)) {
     st.prosperityRank = worldCtx.prosperityRank;
+  }
+  if (Number.isFinite(worldCtx?.powerRank) || Number.isFinite(worldCtx?.prosperityRank)) {
+    updateRankTelemetry(st, powerRank, st.prosperityRank, evalYear);
   }
   const bureaucracyDrag = powerRank >= 1 && powerRank <= 10
     ? Number(((11 - powerRank) * 0.06).toFixed(4))
@@ -923,6 +1114,10 @@ export function stepCountryYear(st, worldCtx = {}) {
   // 5. Demographics & Catch-up GDP (with strict 1.6x FrontierPerCapita ceiling)
   stepDemographics(st, era, nuclearWinter);
   stepMacroEconomy(st, evalYear, era, worldCtx, bureaucracyDrag, nuclearWinter);
+  if (Number.isFinite(st.gdp) && (!Number.isFinite(st.peakGdp) || st.gdp > st.peakGdp)) {
+    st.peakGdp = st.gdp;
+    st.peakGdpYear = evalYear;
+  }
 
   // 6. Normalized fiscal balance & recoverable 3-year debt bankruptcy
   const bankrupt = stepFiscalAndBankruptcy(
@@ -962,6 +1157,7 @@ export function stepCountryYear(st, worldCtx = {}) {
     triggeredUltimatums,
     lowFactionsBeforeCoup,
     coupResetsThisYear,
+    clearedUltimatums,
   } = stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestActive, stepRng);
 
   // 10. Death & Era 1 zero-annexation guardrails
@@ -985,6 +1181,16 @@ export function stepCountryYear(st, worldCtx = {}) {
     if (lowFactions >= 2 || lowFactionsBeforeCoup >= 2 || coupResetsThisYear >= 2) {
       st.dead = true;
       st.deathReason = 'dissolved';
+    }
+  }
+
+  if (!st.dead) {
+    if (bankrupt) {
+      st.crisisSurvived = Number(st.crisisSurvived ?? 0) + 1;
+      recordHighlight(st, { year: evalYear, kind: 'bankruptcy', bankruptCount: st.bankruptCount });
+    }
+    if (clearedUltimatums > 0) {
+      st.crisisSurvived = Number(st.crisisSurvived ?? 0) + clearedUltimatums;
     }
   }
 

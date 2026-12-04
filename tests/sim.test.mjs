@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
+import { createWorldState } from '../js/engine/world_sim.js';
 import {
   createCountryState,
   switchPolicy,
@@ -17,6 +18,8 @@ import {
   computeScandalLeakProb,
   serializeCountryState,
   restoreCountryState,
+  updateRankTelemetry,
+  recordHighlight,
 } from '../js/engine/sim.js';
 
 function makeWorldCtx(overrides = {}) {
@@ -568,5 +571,121 @@ describe('sim.js 2000-2026 zero annexation, seaLevelRisk survival, ultimatums, t
     }
     assert.equal(collapseSt.dead, true);
     assert.equal(collapseSt.deathReason, 'dissolved');
+  });
+});
+
+describe('sim.js century telemetry, highlights priority, and legacy snapshot backfill', () => {
+  it('initializes and tracks century telemetry and tolerates legacy snapshots without new fields', () => {
+    const st = createCountryState('USA', makeRng(7));
+    assert.equal(st.initGdp, st.gdp);
+    assert.equal(st.initGdpPpp, st.gdpPpp);
+    assert.equal(st.initMetrics.economy, st.economy);
+    assert.equal(Object.keys(st.initMetrics).length, 8);
+    assert.equal(st.lastMajorEventYear, 1997);
+    assert.equal(st.majorEventCount, 0);
+    assert.equal(st.lastUltimatumPopupYear, 1990);
+    assert.equal(st.peakPowerRank, st.initPowerRank);
+    assert.equal(st.peakPowerYear, 2000);
+    assert.equal(st.peakProsperityRank, st.initProsperityRank);
+    assert.equal(st.peakProsperityYear, 2000);
+    assert.equal(st.peakGdp, st.gdp);
+    assert.equal(st.peakGdpYear, 2000);
+    assert.equal(st.choiceCount, 0);
+    assert.equal(st.policySwitchCount, 0);
+    assert.equal(st.crisisSurvived, 0);
+    assert.deepEqual(st.regimeChanges, []);
+    updateRankTelemetry(st, 3, 5, 2030);
+    assert.equal(st.worstPowerRank, Math.max(st.initPowerRank, 3));
+    assert.equal(st.worstPowerYear, 2030);
+    for (let i = 0; i < 16; i += 1) recordHighlight(st, { year: 2010 + i, kind: 'choice', eventId: `e${i}` });
+    assert.equal(st.highlights.length, 12);
+    const raw = serializeCountryState(st);
+    raw.initMetrics.economy = -999;
+    raw.regimeChanges.push({ year: 2099, from: 'parliament', to: 'monarchy' });
+    raw.highlights[0].kind = 'mutated';
+    assert.notEqual(st.initMetrics.economy, -999);
+    assert.equal(st.regimeChanges.length, 0);
+    assert.notEqual(st.highlights[0].kind, 'mutated');
+
+    delete raw.initGdp;
+    delete raw.initGdpPpp;
+    delete raw.initMetrics;
+    delete raw.peakPowerRank;
+    delete raw.peakPowerYear;
+    delete raw.worstPowerRank;
+    delete raw.worstPowerYear;
+    delete raw.peakProsperityRank;
+    delete raw.peakProsperityYear;
+    delete raw.peakGdp;
+    delete raw.peakGdpYear;
+    delete raw.regimeChanges;
+    delete raw.choiceCount;
+    delete raw.policySwitchCount;
+    delete raw.crisisSurvived;
+    delete raw.highlights;
+    delete raw.lastMajorEventYear;
+    delete raw.majorEventCount;
+    delete raw.lastUltimatumPopupYear;
+
+    const restored = restoreCountryState(raw);
+    assert.ok(Number.isFinite(restored.initGdp));
+    assert.ok(Number.isFinite(restored.initGdpPpp));
+    assert.equal(Object.keys(restored.initMetrics).length, 8);
+    assert.ok(Number.isFinite(restored.peakPowerRank));
+    assert.ok(Number.isFinite(restored.peakProsperityRank));
+    assert.ok(Number.isFinite(restored.peakGdp));
+    assert.ok(Array.isArray(restored.regimeChanges));
+    assert.ok(Array.isArray(restored.highlights));
+    assert.equal(restored.choiceCount, 0);
+    assert.equal(restored.policySwitchCount, 0);
+    assert.equal(restored.crisisSurvived, 0);
+    assert.equal(restored.lastMajorEventYear, 1997);
+    assert.equal(restored.majorEventCount, 0);
+    assert.equal(restored.lastUltimatumPopupYear, 1990);
+  });
+
+  it('records policySwitchCount, regimeChanges, peakGdp, crisisSurvived, and prioritizes critical highlights', () => {
+    const st = createCountryState('BRA', makeRng(19));
+    st.pc = 10;
+    const budgetRes = switchPolicy(st, 'budgetFocus', 'industry');
+    assert.equal(budgetRes.ok, true);
+    assert.equal(st.policySwitchCount, 1);
+    assert.deepEqual(st.regimeChanges, []);
+
+    const prevRegime = st.policies.regimeTrack;
+    const nextRegime = prevRegime === 'technocracy' ? 'parliament' : 'technocracy';
+    const regimeRes = switchPolicy(st, 'regimeTrack', nextRegime);
+    assert.equal(regimeRes.ok, true);
+    assert.equal(st.policySwitchCount, 2);
+    assert.deepEqual(st.regimeChanges, [{ year: 2000, from: prevRegime, to: nextRegime }]);
+
+    // Critical highlight is retained even after 16 mundane choice highlights
+    recordHighlight(st, { year: 2012, kind: 'singularity', labelKey: 'agi' });
+    for (let i = 0; i < 16; i += 1) {
+      recordHighlight(st, { year: 2020 + i, kind: 'choice', eventId: `c${i}` });
+    }
+    assert.equal(st.highlights.length, 12);
+    assert.ok(st.highlights.some((h) => h.kind === 'singularity' && h.year === 2012));
+
+    // Step year updates peakGdp & crisisSurvived on bankruptcy recovery and ultimatum clear
+    st.year = 2030;
+    st.treasury = 0;
+    st.cumulativeDebt = 250;
+    st.debtHighStreak = 2; // triggers recoverable bankruptcy on next step
+    st.activeUltimatums = { workers: { issuedYear: 2029, deadlineYear: 2032 } };
+    st.factions.workers = 85;
+    st.economy = 95;
+    st.stability = 90;
+    stepCountryYear(st, makeWorldCtx({ year: 2031, powerRank: 8, prosperityRank: 12 }));
+    assert.ok(st.peakGdp >= st.initGdp);
+    if (st.gdp === st.peakGdp) {
+      assert.equal(st.peakGdpYear, 2031);
+    }
+    assert.ok(st.crisisSurvived >= 2);
+
+    const world = createWorldState('USA', makeRng(21));
+    assert.ok(world.nations.USA.initProsperityRank >= 1 && world.nations.USA.initProsperityRank <= 193);
+    assert.equal(world.nations.USA.initGdp, world.nations.USA.gdp);
+    assert.equal(world.nations.USA.initPop, world.nations.USA.pop);
   });
 });

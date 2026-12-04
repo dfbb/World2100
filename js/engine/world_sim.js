@@ -459,6 +459,8 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
   for (let i = 0; i < nationList.length; i++) {
     nationList[i].initPowerRank = nationList[i].powerRank;
     nationList[i].initProsperityRank = nationList[i].prosperityRank;
+    nationList[i].initGdp = nationList[i].gdp;
+    nationList[i].initPop = nationList[i].pop;
   }
 
   return world;
