@@ -253,7 +253,7 @@ export const EVENT_SKELETONS_A = {
   },
   pol_scandal_invoice: {
     title: 'Gala Catering Invoice Ignites Memes',
-    text: 'Out of a {bureaucracyProp} slipped a sauce-stained gala receipt, making {country} side-dish costs a national joke: open all ledgers or settle quietly via broker.',
+    text: 'Out of the {bureaucracyProp} slipped a sauce-stained gala receipt, making {country} side-dish costs a national joke: open all ledgers or settle quietly via broker.',
     media: { state: 'Audit office confirms review of official hospitality vouchers', market: 'High-end banquet bookings cool sharply across ministry rows', tabloid: 'Pundits on {mediaTrope} crowned a golden fork for costliest {foodRitual}' },
     options: {
       opt_a: { label: 'Publish all invoices for open audit', outcome: 'Two aides resigned; brief red faces gave way to rising public trust.' },
@@ -555,7 +555,7 @@ export const EVENT_SKELETONS_A = {
       opt_a: {
         label: 'Upgrade embassies to encrypted hotlines',
         outcome: 'Lines rolled over cleanly in silence, feeding snoops pure static hiss.',
-        fallbackOutcome: 'Budget limits forced a patchwork cipher rig that plugged leaks awkwardly.',
+        fallbackOutcome: 'Technical constraints forced an interim cipher rig that plugged leaks awkwardly.',
       },
       opt_b: { label: 'Expel the implicated foreign attachés', outcome: 'Headlines cheered bold spine while bilateral trade visas cooled overnight.' },
     },

@@ -649,6 +649,15 @@ describe('tEvent lazy runtime interpolation, LRU-256 cache, and zh-CN/en expansi
           }
         }
       }
+
+      if (lang === 'en') {
+        for (const [skelKey, skelCopy] of Object.entries(EVENT_SKELETONS)) {
+          for (const [field, val] of collectStrings(skelCopy)) {
+            const m = val.match(/\b(a|an)\s+\{(?!country\}|year\})([a-zA-Z0-9_]+)\}/i);
+            assert.equal(m, null, `en EVENT_SKELETONS.${skelKey}.${field} has indefinite article before pack slot "${m?.[0]}": ${val}`);
+          }
+        }
+      }
     }
   });
 

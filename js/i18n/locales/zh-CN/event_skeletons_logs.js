@@ -25,7 +25,7 @@ export const EVENT_SKELETONS_LOGS = {
     media: { state: '农技部门推广物理防虫网减少田间药剂使用', market: '应季鲜香草价格微调，农用防虫纱走俏', tabloid: '蝉鸣声太大，摊主吆喝被迫自带混响效果' },
   },
   clog_dis_oilspill_bird: {
-    title: '洗洁精救鸟志愿课坐无虚席',
+    title: '洗洁精救鸟志愿课座无虚席',
     text: '{youthTrend}青年周末涌向水域保护站，认真练习用温水与温和洗剂帮{country}水鸟清理油污羽毛。',
     media: { state: '青年环保志愿服务夯实水域生态应急力量', market: '公益生态培训带动温和环保洗剂品牌关注', tabloid: '教学用塑料鸭子被志愿者擦得锃亮反光' },
   },

@@ -66,7 +66,7 @@ export const RESOURCE_PACKS = {
   populous: {
     geoFeature: '千万级冲积平原城市群',
     asset: '庞大内需市场与青年工匠',
-    chokePoint: '春运级跨省通勤与供水网',
+    chokePoint: '超大都市通勤与供水主网',
     localLobby: '制造业大厂与都市工会联盟',
     exportPartner: '各大洲连锁零售采购网',
     crisisTrigger: '粮食电力峰值紧平衡',

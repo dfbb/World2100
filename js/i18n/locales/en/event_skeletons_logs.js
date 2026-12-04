@@ -61,7 +61,7 @@ export const EVENT_SKELETONS_LOGS = {
   },
   clog_econ_fund_audit: {
     title: 'Reserve Report Wins Design Gold Prize',
-    text: 'Born of a {bureaucracyProp}, the crisp annual reserve booklet of {country} unexpectedly swept a national graphic design prize.',
+    text: 'Born of the {bureaucracyProp}, the crisp annual reserve booklet of {country} unexpectedly swept a national graphic design prize.',
     media: { state: 'Accessible fiscal booklets win wide civic readability praise', market: 'Clear reserve reporting comforts long-term bond desks', tabloid: 'Judges admitted skipping line charts yet adored the calming palette' },
   },
   clog_econ_mining_museum: {
@@ -101,7 +101,7 @@ export const EVENT_SKELETONS_LOGS = {
   },
   clog_wrd_cable_map: {
     title: 'Retro Fiber-Cable Poster Sells Out Shop',
-    text: 'Inside a {metroHub} science shop, a vintage poster mapping deep-sea data cables touching {country} networks sold out before lunch.',
+    text: 'Inside the {metroHub} science shop, a vintage poster mapping deep-sea data cables touching {country} networks sold out before lunch.',
     media: { state: 'Telecom exhibits spotlight invisible global digital arteries', market: 'Museum print editions post upbeat seasonal margins', tabloid: 'Buyers realized every sleepy cat photo swims halfway across the planet' },
   },
   clog_dis_quake_drill: {
@@ -166,7 +166,7 @@ export const EVENT_SKELETONS_LOGS = {
   },
   clog_econ_tariff_cheese: {
     title: 'Tariff Line Edit Trims Citrus Prices',
-    text: 'Inside a {bureaucracyProp}, one quiet code tweak lowered holiday citrus tags by two coins across {country} corner grocers.',
+    text: 'Inside the {bureaucracyProp}, one quiet code tweak lowered holiday citrus tags by two coins across {country} corner grocers.',
     media: { state: 'Routine technical tariff updates take effect without disruption', market: 'Seasonal fruit imports balance nicely beside local orchards', tabloid: 'Only payroll software coders noticed, patching decimals past midnight' },
   },
   clog_econ_pension_chess: {
@@ -181,7 +181,7 @@ export const EVENT_SKELETONS_LOGS = {
   },
   clog_pol_census_surname: {
     title: 'Census Office Releases Rising Baby Names',
-    text: 'Far livelier than a {bureaucracyProp}, the annual {country} baby-name chart became the most-read government publication all year.',
+    text: 'Livelier than the {bureaucracyProp}, the annual {country} baby-name chart became the most-read government publication all year.',
     media: { state: 'Statistics office shares annual naming-trend cultural note', market: 'Personalized keepsakes and storybooks tie in swiftly', tabloid: 'The top name grew so popular one classroom shout turns five heads' },
   },
   clog_pol_const_pocket: {
@@ -261,7 +261,7 @@ export const EVENT_SKELETONS_LOGS = {
   },
   clog_war_proxy_brief: {
     title: 'White Paper Urges Calm De-Escalation',
-    text: 'Bound like a {bureaucracyProp}, the annual {country} diplomatic brief calmly urged dialogue in prose so deft envoys quoted it all week.',
+    text: 'Bound like the {bureaucracyProp}, the annual {country} diplomatic brief calmly urged dialogue in prose so deft envoys quoted it all week.',
     media: { state: 'Foreign policy white paper reaffirms peaceful regional goals', market: 'Predictable diplomatic tone reassures cross-border trade desks', tabloid: 'Linguists graded chapter three an A-plus in polite understatement' },
   },
   clog_war_mutiny_chef: {
@@ -451,7 +451,7 @@ export const EVENT_SKELETONS_LOGS = {
   },
   clog_pol_surv_lens: {
     title: 'Privacy Office Wipes Outdated Street Tapes',
-    text: 'Signing a {bureaucracyProp}, the {country} privacy ombudsman oversaw the routine wipe of three-year-old transit tapes to warm nods.',
+    text: 'Signing the {bureaucracyProp}, the {country} privacy ombudsman oversaw the routine wipe of three-year-old transit tapes to warm nods.',
     media: { state: 'Data-retention audits uphold statutory privacy schedules', market: 'Municipal server rooms reclaim tidy archive disk capacity', tabloid: 'Citizens rejoiced their bed-head morning bagel runs are safely gone' },
   },
   clog_pol_whistle_box: {

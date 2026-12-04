@@ -195,7 +195,7 @@ export const EVENT_SKELETONS_B = {
   },
   dip_spy_swap_bridge: {
     title: 'Detained Reporter Linked to Envoy Case',
-    text: 'Tucked in a {bureaucracyProp} sat delicate proof: a {country} journalist held abroad was linked to a detained envoy. Cabinet weighed a quiet swap or open trial.',
+    text: 'Tucked in the {bureaucracyProp} sat delicate proof: a {country} journalist held abroad was linked to a detained envoy. Cabinet weighed a quiet swap or open trial.',
     media: { state: 'Foreign ministry stresses active consular support for citizen', market: 'Commercial flights and normal trade desks remain unaffected', tabloid: 'Telephoto lenses lined a misty frontier bridge before dawn anyway' },
     options: {
       opt_a: {
@@ -226,8 +226,8 @@ export const EVENT_SKELETONS_B = {
   },
   tech_space_cubesat: {
     title: 'Campus Club Builds Farm Cubesat',
-    text: 'From a {youthTrend} workshop, {country} students wired a shoebox earth-observation satellite. Ministers weighed building a launch pad or booking a rideshare.',
-    media: { state: 'Student micro-satellite passes thermal and radio trials', market: 'Commercial rideshare launches and crop imaging gain fans', tabloid: 'Students discreetly stuck a {civicDrink} decal behind one solar flap' },
+    text: 'From the {youthTrend} scene, {country} students wired a shoebox earth-observation satellite. Ministers weighed building a launch pad or booking a rideshare.',
+    media: { state: 'Student micro-satellite passes thermal and radio trials', market: 'Commercial rideshare launches and crop imaging gain fans', tabloid: 'Students discreetly stuck tiny {civicDrink} decals behind one solar flap' },
     options: {
       opt_a: { label: 'Fund a domestic small-rocket pad', outcome: 'Launch roar lifted national spirit; environmental and concrete tabs swelled.' },
       opt_b: { label: 'Book a frugal rocket rideshare slot', outcome: 'Crisp field maps beamed down in months with cash left for ten more cubes.' },
@@ -235,7 +235,7 @@ export const EVENT_SKELETONS_B = {
   },
   tech_other_opensource: {
     title: 'School Software Renewals Double in Cost',
-    text: 'Renewal fees in a {bureaucracyProp} jolted {country} schools at budget time: migrate classrooms to open-source suites or renew the vendor support contract.',
+    text: 'Renewal fees in the {bureaucracyProp} jolted {country} schools at budget time: migrate classrooms to open-source suites or renew the vendor support contract.',
     media: { state: 'Education IT teams compare open-source and licensed suites', market: 'Local open-source support co-ops eye municipal tenders', tabloid: 'Teachers feared less about code than principals misplacing the Save icon' },
     options: {
       opt_a: { label: 'Migrate schools to open-source software', outcome: 'Savings piled up and students learned real tinkering after two hectic weeks.' },
@@ -329,7 +329,7 @@ export const EVENT_SKELETONS_B = {
   },
   tech_cybersec_bounty: {
     title: 'White-Hat Student Flags Tax-Portal Flaw',
-    text: 'Via a {youthTrend} forum, a student politely reported a flaw in the {country} tax site. Security weighed launching official bug bounties or hiring a defense vendor.',
+    text: 'Via local {youthTrend} forums, a student politely reported a flaw in the {country} tax site. Security weighed launching official bug bounties or hiring a defense vendor.',
     media: { state: 'Tax IT team patches reported bug with zero data exposure', market: 'Crowdsourced security tests gain favor alongside defense firms', tabloid: 'The student’s footnote politely suggested softening one harsh button color' },
     options: {
       opt_a: { label: 'Launch a legal public bug-bounty fund', outcome: 'Skilled hobbyists guarded gates cheaply; sticklers missed stiff uniforms.' },
@@ -518,7 +518,7 @@ export const EVENT_SKELETONS_B = {
   },
   wrd_robot_strike_cafe: {
     title: 'Barista Bot Prints Comedic Strike Note',
-    text: 'A {civicDrink} robot arm glitched inside {country} and printed a slip demanding “Sunday oil-bath leave”: patch firmware and tip techs or grant a playful charter.',
+    text: 'Serving {civicDrink}, a robot arm glitched inside {country} and printed a slip demanding “Sunday oil-bath leave”: patch firmware and tip techs or grant a playful charter.',
     media: { state: 'Tech park notes printer message came from a coder easter egg', market: 'Cafe robotics servicing and novelty foot traffic surge', tabloid: 'Lines stretched down the block just to watch the arm calmly sit idle' },
     options: {
       opt_a: { label: 'Patch firmware and reward technicians', outcome: 'Silky pours resumed smoothly to owner relief; pranksters left early.' },

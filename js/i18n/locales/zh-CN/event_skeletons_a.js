@@ -73,7 +73,7 @@ export const EVENT_SKELETONS_A = {
     media: { state: '电网调度中心全力维护高峰负荷平衡', market: '分布式储能与备用发电机咨询量大增', tabloid: '邻里借着烛光重拾{foodRitual}，竟没人低头刷屏' },
     options: {
       opt_a: { label: '斥资建设社区级微电网与储能库', outcome: '停电成了历史名词，技术派把变电站吹成了未来雕塑。', originTitle: '社区微电网储能网' },
-      opt_b: { label: '要求高耗能工厂改排低谷夜班', outcome: '国库不花反省，厂长和夜班保安一起喝光了双倍{civicDrink}。' },
+      opt_b: { label: '要求高耗能工厂改排低谷夜班', outcome: '国库分文未花反倒省了钱，厂长和夜班保安一起喝光了双倍{civicDrink}。' },
     },
   },
   dis_smog_plate: {
@@ -354,7 +354,7 @@ export const EVENT_SKELETONS_A = {
     text: '{bureaucracyProp}把法院档案室塞到关不上门，{country}中小企业等判决等到头发花白，司法部建议扩建调解委员会或上线数字小额速裁。',
     media: { state: '司法机关推出多元解纷举措力争压缩案件积压', market: '合同履约效率改善预期利好中小商业信贷', tabloid: '有对争一块招牌的原被告等开庭等成了每逢{festival}互送礼的熟人' },
     options: {
-      opt_a: { label: '扩充社区与商会专业调解面板', outcome: '大半纠纷在喝完一壶{civicDrink}前握手言和，邻里和气不少。' },
+      opt_a: { label: '扩充社区与商会专业调解委员会', outcome: '大半纠纷在喝完一壶{civicDrink}前握手言和，邻里和气不少。' },
       opt_b: { label: '上线在线小额商事快速裁决通道', outcome: '积案如雪消融、商界叫好，老律师吐槽少了法庭上的戏剧感。' },
     },
   },
