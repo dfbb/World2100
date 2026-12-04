@@ -107,18 +107,18 @@ function computeInitRankMaps() {
 const INIT_RANK_MAPS = computeInitRankMaps();
 const HIGHLIGHT_LIMIT = 12;
 const HIGHLIGHT_PRIORITY = {
-  singularity: 100,
+  singularity: 110,
+  nuke: 100,
   bankruptcy: 90,
-  regime_change: 80,
-  coup_reset: 80,
-  rank_jump: 70,
-  war: 65,
-  nuke: 65,
-  ultimatum: 55,
-  crisis: 55,
-  secret_project_complete: 50,
-  wonder: 50,
-  choice: 20,
+  coup_reset: 82,
+  regime_change: 78,
+  wonder: 74,
+  secret_project_complete: 72,
+  rank_jump: 62,
+  war: 58,
+  ultimatum: 48,
+  crisis: 48,
+  choice: 30,
 };
 
 function buildInitMetrics(init, fallbackState = null) {
@@ -181,6 +181,15 @@ export function recordHighlight(st, entry) {
     year: Number.isFinite(Number(entry.year)) ? Number(entry.year) : Number(st.year ?? 2000),
     kind: String(entry.kind || 'choice'),
   };
+  const existingIdx = st.highlights.findIndex(
+    (h) => h && Number(h.year) === normalized.year && String(h.kind || 'choice') === normalized.kind,
+  );
+  if (existingIdx !== -1) {
+    if (getHighlightPriority(normalized) >= getHighlightPriority(st.highlights[existingIdx])) {
+      st.highlights[existingIdx] = normalized;
+    }
+    return;
+  }
   st.highlights.push(normalized);
   if (st.highlights.length <= HIGHLIGHT_LIMIT) return;
 
@@ -864,6 +873,11 @@ function stepSecretProject(st, evalYear, projectSpeedBonus) {
       kind: 'secret_project_complete',
       projectId,
     });
+    recordHighlight(st, {
+      year: evalYear,
+      kind: 'secret_project_complete',
+      projectId,
+    });
   }
 }
 
@@ -956,6 +970,7 @@ function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestAc
         delete st.activeUltimatums[id];
         coupResetsThisYear += 1;
         st.historyLog.push({ year: evalYear, kind: 'coup_reset', factionId: id, regime: nextRegime });
+        recordHighlight(st, { year: evalYear, kind: 'coup_reset', factionId: id, regime: nextRegime });
       }
     }
   }

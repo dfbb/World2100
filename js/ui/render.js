@@ -24,7 +24,11 @@ import {
   biDiNum,
 } from '../i18n/index.js';
 import { isReducedMotion } from './era_themes.js';
-import { renderSpriteHtml } from './atlas.js';
+import {
+  renderSpriteHtml,
+  getEventArtUrl,
+  getEventArtFallbackDataUri,
+} from './atlas.js';
 import { renderCabinetMoodStrip } from './mood_view.js';
 import { renderSceneBannerSVG } from './scene_banner.js';
 import { renderNationWheelSVG } from './nation_wheel.js';
@@ -596,6 +600,7 @@ function renderQuickPolicyStrip(st, world, drawerTab = 'tech') {
 function renderMetricsBlock(st) {
   const hints = getPendingInertiaHints(st);
   const year = Number(st.year ?? 2000);
+  const country = countryName(st.iso2 || st.iso3, getLang());
   const rows = METRIC_KEYS.map((key) => {
     const val = Number(st[key] ?? 0);
     const cap = key === 'tech' && year >= 2026 ? 200 : 100;
@@ -605,7 +610,9 @@ function renderMetricsBlock(st) {
     if (hint && hint.netDelta !== 0) {
       const up = hint.netDelta > 0;
       const tipLines = hint.items.map((it) => {
-        const originLabel = it.originTitle && it.originTitle.includes('.') ? t(it.originTitle) : (it.originTitle || t('inertia.unknown'));
+        const originLabel = it.originTitle && it.originTitle.includes('.')
+          ? t(it.originTitle, { country, year: it.originYear ?? st.year })
+          : (it.originTitle || t('inertia.unknown'));
         const deltaStr = `${it.delta > 0 ? '+' : ''}${it.delta}`;
         return t(up ? 'metric.inertia_up' : 'metric.inertia_down', {
           delta: deltaStr,
@@ -757,6 +764,68 @@ function renderCenturyGridHtml(st) {
   );
 }
 
+function resolveLatestSceneEvent(vm, st) {
+  const pendingId = vm?.pendingMedia?.eventId;
+  if (pendingId && EVENTS_BY_ID[pendingId]?.category) {
+    const ev = EVENTS_BY_ID[pendingId];
+    return {
+      eventId: pendingId,
+      category: ev.category,
+      subtype: ev.subtype || 'other',
+      year: Number(st?.year ?? 2000),
+    };
+  }
+  const log = Array.isArray(st?.historyLog) ? st.historyLog : [];
+  for (let i = log.length - 1; i >= 0; i -= 1) {
+    const entry = log[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const evMeta = entry.eventId ? EVENTS_BY_ID[entry.eventId] : null;
+    const category = entry.category || evMeta?.category || null;
+    if (!category) continue;
+    return {
+      eventId: entry.eventId || null,
+      category,
+      subtype: entry.subtype || evMeta?.subtype || 'other',
+      year: Number(entry.year ?? st?.year ?? 2000),
+    };
+  }
+  return null;
+}
+
+function renderSceneBannerStageHtml(vm, st, worldCtx, country) {
+  const latest = resolveLatestSceneEvent(vm, st);
+  if (!latest) {
+    return renderSceneBannerSVG(st, worldCtx);
+  }
+  const cat = String(latest.category).trim().toLowerCase();
+  const sub = String(latest.subtype || 'other').trim();
+  const artUrl = getEventArtUrl(cat, sub);
+  const fallbackUrl = getEventArtFallbackDataUri(cat, sub);
+  const fallbackAttr = artUrl !== fallbackUrl ? ` data-fallback-src="${escapeHtml(fallbackUrl)}"` : '';
+  let altText = '';
+  if (latest.eventId) {
+    const evCopy = tEvent(latest.eventId, { country, year: latest.year });
+    if (evCopy?.title && evCopy.title !== `${latest.eventId}.title`) {
+      altText = evCopy.title;
+    }
+  }
+  if (!altText) {
+    const subKey = `subtype.${cat}_${sub}`;
+    const subLabel = t(subKey);
+    const catLabel = KNOWN_EVENT_CATEGORIES.has(cat) ? t(`game.cat.${cat}`) : cat;
+    altText = subLabel && subLabel !== subKey ? `${catLabel} · ${subLabel}` : `${catLabel} · ${sub.replace(/_/g, ' ')}`;
+  }
+  const catPill = renderCategorySubtypePill(cat, sub);
+  const yearBadge = `<span class="scene-banner-art__year">${biDiNum(t('game.year_entry', { year: latest.year }))}</span>`;
+  const evAttr = latest.eventId ? ` data-event-id="${escapeHtml(latest.eventId)}"` : '';
+  return (
+    `<figure class="scene-banner-art"${evAttr} data-category="${escapeHtml(cat)}" data-subtype="${escapeHtml(sub)}">`
+    + `<img src="${escapeHtml(artUrl)}"${fallbackAttr} width="1024" height="576" loading="eager" decoding="async" alt="${escapeHtml(altText)}" />`
+    + `<figcaption class="scene-banner-art__caption">${catPill}${yearBadge}</figcaption>`
+    + '</figure>'
+  );
+}
+
 function renderCategorySubtypePill(rawCategory, rawSubtype) {
   const cat = rawCategory ? String(rawCategory).trim().toLowerCase() : '';
   const sub = rawSubtype ? String(rawSubtype).trim() : '';
@@ -809,7 +878,7 @@ function formatChronicleItem(item, country, lang) {
   const yearBadge = `<span class="chronicle-year">${biDiNum(t('game.year_entry', { year: item.year }))}</span>`;
   if (item.kind === 'inertia') {
     const originTitle = item.originTitle && item.originTitle.includes('.')
-      ? t(item.originTitle)
+      ? t(item.originTitle, { country, year: item.originYear ?? item.year })
       : (item.originTitle || t('inertia.unknown'));
     const boomerangText = t('inertia.boomerang_prefix', {
       year: item.originYear ?? item.year,
@@ -985,7 +1054,7 @@ function renderGameScreen(vm) {
     + `<section class="game-col game-col--center chronicle-stack" aria-label="${escapeHtml(t('game.col_center_title'))}">`
     + `<div class="game-col-kicker">${escapeHtml(t('game.col_center_title'))}</div>`
     + '<div class="panel-card scene-panel">'
-    + `<div class="scene-banner-stage">${renderSceneBannerSVG(st, worldCtx)}</div>`
+    + `<div class="scene-banner-stage">${renderSceneBannerStageHtml(vm, st, worldCtx, country)}</div>`
     + '<div class="pill-row macro-pills">'
     + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'economy', 14)} ${escapeHtml(t('metric.gdp'))}: ${biDiNum(`$${formatCompactNumber(st.gdp)}`)}</span>`
     + `<span class="pill-badge">${escapeHtml(t('metric.gdpPpp'))}: ${biDiNum(`$${formatCompactNumber(st.gdpPpp)}`)}</span>`
@@ -1731,6 +1800,14 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     }
     for (const appBtn of appEl.querySelectorAll('[data-appease-faction]')) {
       appBtn.onclick = () => actions.onAppeaseFaction?.(appBtn.dataset.appeaseFaction);
+    }
+    const sceneImg = appEl.querySelector('.scene-banner-art img[data-fallback-src]');
+    if (sceneImg) {
+      sceneImg.onerror = () => {
+        const fb = sceneImg.dataset?.fallbackSrc || sceneImg.getAttribute?.('data-fallback-src');
+        sceneImg.onerror = null;
+        if (fb && sceneImg.src !== fb) sceneImg.src = fb;
+      };
     }
     return;
   }

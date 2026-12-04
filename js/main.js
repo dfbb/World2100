@@ -14,6 +14,7 @@ import {
   spendSwissFund,
   applyEffects,
   updateRankTelemetry,
+  recordHighlight,
   serializeCountryState,
   restoreCountryState,
 } from './engine/sim.js';
@@ -664,6 +665,7 @@ export class GameController {
     }
 
     const prevSingularity = this.st.singularityTrack || null;
+    const prevPowerRank = Number(this.st.powerRank);
     const prevLogLen = (this.st.historyLog || []).length;
 
     stepCountryYear(this.st, {
@@ -679,6 +681,23 @@ export class GameController {
     this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
     this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
     updateRankTelemetry(this.st, this.st.powerRank, this.st.prosperityRank, targetYear);
+    const nextPowerRank = Number(this.st.powerRank);
+    if (
+      targetYear > 2000
+      && Number.isFinite(prevPowerRank) && prevPowerRank >= 1
+      && Number.isFinite(nextPowerRank) && nextPowerRank >= 1
+      && Math.abs(prevPowerRank - nextPowerRank) >= 10
+    ) {
+      recordHighlight(this.st, {
+        year: targetYear,
+        kind: 'rank_jump',
+        rankBefore: Math.round(prevPowerRank),
+        rankAfter: Math.round(nextPowerRank),
+      });
+    }
+    if (!prevSingularity && this.st.singularityTrack) {
+      recordHighlight(this.st, { year: targetYear, kind: 'singularity', track: this.st.singularityTrack });
+    }
     if (pn && pn.status !== 'active' && !this.st.dead) {
       this.st.dead = true;
       this.st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;

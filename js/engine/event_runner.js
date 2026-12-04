@@ -6,7 +6,7 @@
 
 import { makeRng } from '../rng.js';
 import { ALL_EVENTS, EVENTS_BY_ID } from '../data/events/index.js';
-import { applyEffects, addInertia, spendSwissFund } from './sim.js';
+import { applyEffects, addInertia, spendSwissFund, recordHighlight } from './sim.js';
 import { claimSingularityBonus } from './world_sim.js';
 
 const SEA_LEVEL_WARNING_YEARS = new Set([2035, 2050, 2062]);
@@ -91,6 +91,49 @@ export function isNuclearOrCollapseEvent(ev) {
   const tag = `${ev.id || ''} ${ev.kind || ''}`;
   if (ev.category === 'war' && /(nuke|nuclear|worldwar|atomic|doomsday)/i.test(tag)) return true;
   return /(collapse|civil_war|dissolve|nuclear_war|nuke_strike)/i.test(tag);
+}
+
+function isNuclearHighlightEvent(ev) {
+  if (!ev || typeof ev !== 'object') return false;
+  if (ev.subtype === 'nuke' || ev.fxKey === 'explosions/nuke') return true;
+  const idStr = String(ev.id || '');
+  if (idStr.includes('nuke')) return true;
+  return ev.category === 'war' && isNuclearOrCollapseEvent(ev) && /(nuke|nuclear|atomic)/i.test(`${idStr} ${ev.kind || ''}`);
+}
+
+function countWonders(collection) {
+  if (collection instanceof Set) return collection.size;
+  if (Array.isArray(collection)) return collection.length;
+  return 0;
+}
+
+function recordEventHighlights(st, ev, year, { optionKey = null, addedWonder = false, newSingularity = null, hasOptions = false } = {}) {
+  let recordedSpecial = false;
+  if (newSingularity) {
+    recordHighlight(st, { year, kind: 'singularity', track: newSingularity });
+    recordedSpecial = true;
+  }
+  if (addedWonder) {
+    recordHighlight(st, { year, kind: 'wonder', eventId: ev.id });
+    recordedSpecial = true;
+  }
+  if (isNuclearHighlightEvent(ev)) {
+    recordHighlight(st, { year, kind: 'nuke', eventId: ev.id });
+    recordedSpecial = true;
+  } else if (ev.category === 'war') {
+    recordHighlight(st, { year, kind: 'war', eventId: ev.id });
+    recordedSpecial = true;
+  } else if (ev.type === 'ultimatum') {
+    recordHighlight(st, { year, kind: 'crisis', eventId: ev.id });
+    recordedSpecial = true;
+  }
+  if (
+    !recordedSpecial
+    && hasOptions
+    && (ev.type === 'chain' || ev.era === 1 || Number(ev.weight ?? 1) >= 2 || Boolean(ev.once))
+  ) {
+    recordHighlight(st, { year, kind: 'choice', eventId: ev.id, optionKey });
+  }
 }
 
 /**
@@ -799,6 +842,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
 
   if (!requested) {
     recordEventFired(st, ev, year);
+    recordEventHighlights(st, ev, year, { hasOptions: false });
     return {
       ok: true,
       eventId: ev.id,
@@ -955,6 +999,8 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   }
 
   // Wonders & nuclear unlocks
+  const wondersBefore = countWonders(st.wonders);
+  const prevSingularity = st.singularityTrack || null;
   const wonders = [
     ...(resolved.addWonders || []),
     ...(dynamicPatch?.addWonders || []),
@@ -966,6 +1012,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
       world.nations[st.iso3]._survivalSecured = true;
     }
   }
+  const addedWonder = countWonders(st.wonders) > wondersBefore;
 
   if (resolved.setHasNukes || dynamicPatch?.setHasNukes) {
     st.hasNukes = true;
@@ -1046,6 +1093,12 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   }
 
   recordEventFired(st, ev, year);
+  recordEventHighlights(st, ev, year, {
+    optionKey: resolved.key,
+    addedWonder,
+    newSingularity: !prevSingularity && st.singularityTrack ? st.singularityTrack : null,
+    hasOptions: options.length > 0,
+  });
   st.historyLog.push({
     year,
     kind: 'event',

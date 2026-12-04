@@ -590,4 +590,124 @@ describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar localized, an
     assert.equal(badPlaceholder.ok, false);
     assert.equal(badPlaceholder.placeholderMismatches.length, 1);
   });
+
+  it('records diverse milestone kinds into st.highlights and surfaces them cleanly in turning_points', async () => {
+    const { stepCountryYear } = await import('../js/engine/sim.js');
+    const { resolveEventOption } = await import('../js/engine/event_runner.js');
+    const { GameController } = await import('../js/main.js');
+
+    // 1. Direct unit check across milestone producers + same year:kind dedup
+    const world = createWorldState('CHN', makeRng(701));
+    const st = createCountryState('CHN', makeRng(702));
+    st.year = 2030;
+    world.year = 2030;
+
+    // secret_project_complete via stepCountryYear
+    st.policies.secretProject = 'space_elevator';
+    st.secretProgress = 99.5;
+    st.tech = 90;
+    st.treasury = 500;
+    stepCountryYear(st, { ...world.getWorldCtx('CHN'), year: 2031, rng: makeRng(703) });
+    assert.ok(st.highlights.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'space_elevator'));
+
+    // coup_reset via stepCountryYear ultimatum deadline
+    st.factions.hawks = 10;
+    st.factionLowYears.hawks = 4;
+    st.activeUltimatums.hawks = { issuedYear: 2030, deadlineYear: 2032 };
+    stepCountryYear(st, { ...world.getWorldCtx('CHN'), year: 2032, rng: makeRng(704) });
+    assert.ok(st.highlights.some((h) => h.kind === 'coup_reset' && h.factionId === 'hawks'));
+
+    // Event-driven wonder, nuke, war, crisis, choice, and singularity via resolveEventOption
+    st.year = 2035;
+    resolveEventOption(st, world, {
+      id: 'test_ev_choice',
+      category: 'economy',
+      era: 1,
+      weight: 2,
+      options: [{ key: 'a', effects: { economy: 1 } }],
+    }, 'a');
+    st.year = 2036;
+    resolveEventOption(st, world, {
+      id: 'test_ev_crisis',
+      category: 'politics',
+      type: 'ultimatum',
+      options: [{ key: 'a', effects: { stability: 1 } }],
+    }, 'a');
+    st.year = 2037;
+    resolveEventOption(st, world, {
+      id: 'test_ev_war',
+      category: 'war',
+      subtype: 'border',
+      options: [{ key: 'a', effects: { military: 1 } }],
+    }, 'a');
+    st.year = 2038;
+    resolveEventOption(st, world, {
+      id: 'test_ev_nuke',
+      category: 'war',
+      subtype: 'nuke',
+      options: [{ key: 'a', effects: { prestige: -2 } }],
+    }, 'a');
+    st.year = 2039;
+    resolveEventOption(st, world, {
+      id: 'test_ev_wonder',
+      category: 'tech',
+      options: [{ key: 'a', addWonders: ['fusion_grid'] }],
+    }, 'a');
+    st.year = 2040;
+    world.year = 2040;
+    resolveEventOption(st, world, {
+      id: 'test_ev_sing',
+      category: 'tech',
+      options: [{ key: 'a', claimSingularity: { track: 'agi', mult: 4 } }],
+    }, 'a');
+    // Same year:kind dedup guard
+    const countBefore = st.highlights.length;
+    recordHighlight(st, { year: 2040, kind: 'singularity', track: 'agi' });
+    assert.equal(st.highlights.length, countBefore, 'Duplicate year:kind highlight must deduplicate');
+
+    const directKinds = new Set(st.highlights.map((h) => h.kind));
+    for (const k of ['secret_project_complete', 'coup_reset', 'wonder', 'nuke', 'war', 'crisis', 'choice', 'singularity']) {
+      assert.ok(directKinds.has(k), `Missing direct highlight kind "${k}" (got: ${[...directKinds].join(', ')})`);
+    }
+
+    // 2. Multi-year real GameController simulation proves real gameplay populates highlights beyond regime_change/bankruptcy
+    //    and verifies rank_jump detection on >=10 year-over-year powerRank shift
+    const ctrl = new GameController({ seed: 202604, autoMode: true });
+    try {
+      ctrl.startGame('VNM');
+      ctrl.stopLoop();
+      ctrl.autoMode = true;
+      // Inject a >=10 rank gap prior to stepping 2001 to verify advanceOneYear rank_jump telemetry deterministically
+      ctrl.st.powerRank = Math.min(193, (ctrl.st.powerRank || 60) + 15);
+      for (let step = 0; step < 100 && ctrl.screen === 'game'; step += 1) {
+        ctrl.advanceOneYear();
+      }
+    } finally {
+      ctrl.stopLoop();
+    }
+    const simKinds = new Set((ctrl.st.highlights || []).map((h) => h.kind));
+    assert.ok(simKinds.has('rank_jump'), `Expected rank_jump in simulation highlights, got: ${[...simKinds].join(', ')}`);
+    const nonLegacyKinds = [...simKinds].filter((k) => k !== 'regime_change' && k !== 'bankruptcy');
+    assert.ok(
+      nonLegacyKinds.length >= 2 && ctrl.st.highlights.length >= 2,
+      `Expected >=2 distinct non-legacy highlight kinds from real simulation, got ${JSON.stringify(ctrl.st.highlights)}`,
+    );
+
+    // Verify turningPoints surface recorded highlights and resolve cleanly with zero raw keys or unreplaced placeholders
+    const directReview = buildCenturyReview(st, world, []);
+    const directTpKinds = new Set(directReview.turningPoints.map((item) => item.kind));
+    assert.ok(directTpKinds.has('singularity') && directTpKinds.has('nuke') && directTpKinds.has('wonder'));
+    assert.ok(directTpKinds.has('secret_project_complete') && directTpKinds.has('coup_reset'));
+
+    const simReview = buildCenturyReview(ctrl.st, ctrl.world, []);
+    const simTpSection = simReview.sections.find((sec) => sec.id === 'turning_points');
+    assert.ok(simTpSection && simReview.turningPoints.length >= 2, 'Expected turning_points section with >=2 items');
+    assert.ok(
+      simReview.turningPoints.some((item) => item.kind === 'rank_jump' || item.kind === 'war' || item.kind === 'crisis' || item.kind === 'choice' || item.kind === 'wonder' || item.kind === 'secret_project_complete' || item.kind === 'singularity' || item.kind === 'nuke' || item.kind === 'coup_reset'),
+      `Expected turningPoints to include recorded highlight kinds, got: ${simReview.turningPoints.map((x) => x.kind).join(', ')}`,
+    );
+
+    await assertReviewResolvesCleanly(directReview, ['zh-CN', 'en']);
+    await assertReviewResolvesCleanly(simReview, ['zh-CN', 'en']);
+  });
 });

@@ -904,4 +904,82 @@ describe('v6-P1 three-column game screen & detailed end screen rendering', () =>
 
     await i18n.setLang('zh-CN');
   });
+
+  it('renders .scene-banner-art with 1024x576 image for recent events and falls back to SVG when historyLog is empty', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const atlas = await import('../js/ui/atlas.js');
+    const { renderScreenHtml, renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('JPN', makeRng(51));
+    const st = createCountryState('JPN', makeRng(52));
+    st.historyLog = [];
+
+    const emptyHtml = renderScreenHtml('game', {
+      screen: 'game',
+      st,
+      world,
+      peers: [],
+      selfStack: [],
+      pendingMedia: null,
+    });
+    assert.ok(emptyHtml.includes('scene-banner-svg'), 'Year 2000 empty log must render SVG scene banner');
+    assert.equal(emptyHtml.includes('class="scene-banner-art"'), false, 'Empty log must not render .scene-banner-art');
+
+    const sampleEv = ALL_EVENTS.find((e) => e.category === 'tech' && e.subtype) || ALL_EVENTS[0];
+    st.year = 2006;
+    st.historyLog = [
+      { year: 2006, kind: 'event', eventId: sampleEv.id, category: sampleEv.category, subtype: sampleEv.subtype },
+    ];
+
+    const m1Html = renderScreenHtml('game', {
+      screen: 'game',
+      st,
+      world,
+      peers: [],
+      selfStack: [],
+      pendingMedia: null,
+    });
+    assert.ok(m1Html.includes('class="scene-banner-art"'), 'Recent event must render .scene-banner-art');
+    assert.match(m1Html, /<img[^>]*width="1024"[^>]*height="576"[^>]*>/, 'Scene banner art must declare 1024x576 dimensions');
+    assert.ok(m1Html.includes('scene-banner-art__caption'), 'Scene banner art should include compact bottom caption');
+    assert.equal(m1Html.includes('onerror='), false, 'Must not emit inline JS onerror attributes');
+
+    try {
+      await atlas.initAtlasManifests({
+        manifests: { icons_metrics: { frames: {} } },
+        sliceUiAtlas: false,
+      });
+      const m2Html = renderScreenHtml('game', {
+        screen: 'game',
+        st,
+        world,
+        peers: [],
+        selfStack: [],
+        pendingMedia: null,
+      });
+      assert.match(m2Html, /src="assets\/events\/[a-z0-9_]+\.png"/, 'M2 scene banner art must load assets/events PNG');
+      assert.ok(m2Html.includes('data-fallback-src="data:image/svg+xml'), 'M2 scene banner art must expose SVG fallback URI');
+
+      const fakeImg = {
+        src: 'assets/events/missing.png',
+        dataset: { fallbackSrc: atlas.getEventArtFallbackDataUri(sampleEv.category, sampleEv.subtype) },
+        onerror: null,
+      };
+      const fakeApp = {
+        innerHTML: '',
+        querySelector: (sel) => (sel === '.scene-banner-art img[data-fallback-src]' ? fakeImg : null),
+        querySelectorAll: () => [],
+      };
+      renderApp(fakeApp, null, null, { screen: 'game', st, world, peers: [], selfStack: [], pendingMedia: null });
+      assert.equal(typeof fakeImg.onerror, 'function', 'renderApp must bind safe onerror fallback listener');
+      fakeImg.onerror();
+      assert.ok(fakeImg.src.startsWith('data:image/svg+xml'), 'onerror handler must swap broken PNG to SVG data URI');
+      assert.equal(fakeImg.onerror, null, 'onerror handler must clear itself after swapping');
+    } finally {
+      await atlas.initAtlasManifests({ reset: true });
+      await i18n.setLang('zh-CN');
+    }
+  });
 });

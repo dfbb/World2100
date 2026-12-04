@@ -10,7 +10,7 @@ import { makeRng } from '../rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { histVal } from '../data/world_history.js';
 import { BOTTOM_50_POP_ISO3 } from '../data/endings.js';
-import { serializeCountryState } from './sim.js';
+import { serializeCountryState, recordHighlight } from './sim.js';
 
 function clamp(val, min, max) {
   const num = Number(val);
@@ -577,6 +577,8 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
     return;
   }
 
+  const prevSingularity = st.singularityTrack || null;
+
   // Reconcile externally claimed global SingularityBonus back into CountryState and keep wonders intact
   if (evalYear >= 2026 && world.singularityHolders) {
     for (const [track, wonderId] of [['agi', 'agi_dominance'], ['superhuman', 'superhuman_legion']]) {
@@ -626,6 +628,10 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
         }
       }
     }
+  }
+
+  if (!prevSingularity && st.singularityTrack) {
+    recordHighlight(st, { year: evalYear, kind: 'singularity', track: st.singularityTrack });
   }
 }
 

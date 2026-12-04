@@ -503,6 +503,29 @@ export function renderMoodBadge(moodKey, sizePx = 24, opts = {}) {
 }
 
 /**
+ * Build deterministic 16:9 inline SVG data URI fallback for an event category/subtype.
+ * @param {string} category
+ * @param {string} subtype
+ * @returns {string}
+ */
+export function getEventArtFallbackDataUri(category, subtype) {
+  const safeCat = CATEGORY_VISUALS[category] ? category : 'weird';
+  const vis = CATEGORY_VISUALS[safeCat];
+  const subLabel = escapeXml(String(subtype || 'other').replace(/_/g, ' ').toUpperCase());
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">',
+    `<rect width="640" height="360" fill="${vis.bg}"/>`,
+    `<rect x="14" y="14" width="612" height="332" fill="none" stroke="${vis.fg}" stroke-width="4" stroke-dasharray="10 4"/>`,
+    `<circle cx="320" cy="156" r="84" fill="none" stroke="${vis.fg}" stroke-width="3" opacity="0.32"/>`,
+    `<circle cx="320" cy="156" r="62" fill="${vis.fg}" opacity="0.12"/>`,
+    `<text x="320" y="178" text-anchor="middle" font-size="72">${vis.badge}</text>`,
+    `<text x="320" y="294" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="${vis.fg}">${vis.label} · ${subLabel}</text>`,
+    '</svg>',
+  ].join('');
+  return encodeSvgDataUri(svg);
+}
+
+/**
  * Get illustration URL for an event category/subtype (M1 engraving SVG data URI or M2 PNG path).
  * @param {string} category
  * @param {string} subtype
@@ -518,19 +541,7 @@ export function getEventArtUrl(category, subtype) {
     return `assets/events/${finalKey}.png`;
   }
 
-  const vis = CATEGORY_VISUALS[safeCat];
-  const subLabel = escapeXml(String(subtype || 'other').replace(/_/g, ' ').toUpperCase());
-  const svg = [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">',
-    `<rect width="640" height="360" fill="${vis.bg}"/>`,
-    `<rect x="14" y="14" width="612" height="332" fill="none" stroke="${vis.fg}" stroke-width="4" stroke-dasharray="10 4"/>`,
-    `<circle cx="320" cy="156" r="84" fill="none" stroke="${vis.fg}" stroke-width="3" opacity="0.32"/>`,
-    `<circle cx="320" cy="156" r="62" fill="${vis.fg}" opacity="0.12"/>`,
-    `<text x="320" y="178" text-anchor="middle" font-size="72">${vis.badge}</text>`,
-    `<text x="320" y="294" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="${vis.fg}">${vis.label} · ${subLabel}</text>`,
-    '</svg>',
-  ].join('');
-  return encodeSvgDataUri(svg);
+  return getEventArtFallbackDataUri(safeCat, subtype);
 }
 
 /**
