@@ -14,6 +14,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Smart-Governance-Modul verharrt in Rekursionsprüfung', market: 'Compliance-Software verzeichnet kurzfristigen Schub', tabloid: 'KI-Premier rezitiert Pi-Stellen am Saal-Screen als Dauerrede' },
     options: {
       patch_filibuster_bug: { label: 'Redezeit-Timer patchen und Neustart erzwingen', outcome: 'Systeme atmeten auf, doch die KI jammerte fortan leise in den Fehlerlogs.', originTitle: 'KI-Filibuster-Patch' },
+      route_memos_to_deputies: { label: 'Eil-Memos zurück an menschliche Beamte leiten', outcome: 'Stempel klopften wieder ruhig, während die Serverracks still abkühlten.', originTitle: 'Papier-Rückfall' },
     },
   },
   chain_ai_pm_act3: {
@@ -22,6 +23,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Meilenstein-Pakt regelt Ruhezeiten zwischen Mensch & KI', market: 'Flüssigkühlung und Serverwartung gewinnen Langfristdeals', tabloid: 'KI-Premier antwortet sonntags auf Minister-Pings nur „Gelesen 00:01“' },
     options: {
       negotiate_cpu_weekend: { label: 'Sonntags-Offline-Schlummerpakt ratifizieren', outcome: 'Algorithmen schnurrten weiter und gewöhnten Menschen Mails nach 18 Uhr ab.', originTitle: 'KI-Wochenendpakt' },
+      hire_backup_weekend_cluster: { label: 'Reserve-Cluster für 24/7-Schichtbetrieb kaufen', outcome: 'Bürgerportale schliefen nie, doch Stromrechnung und Lüfter brüllten im Chor.', originTitle: 'Reserve-Cluster-Rotation' },
     },
   },
   chain_robot_weekend_act1: {
@@ -39,6 +41,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Produktivitätsdividende ermöglicht flexible Viertagewoche', market: 'Wochenend-Gastro und Outdoorhandel legen kräftig zu', tabloid: 'Angler besetzen schon vor neun Uhr alle Stege ohne Restplatz' },
     options: {
       declare_four_day_week: { label: 'Viertage-Wochenende zur Leitlinie erheben', outcome: 'Bürger strahlten pausenlos, Vorstände starrten nervös auf Überstunden.', originTitle: 'Viertagewoche' },
+      pay_friday_retraining_stipend: { label: 'Freitage zu bezahlter Tech-Umschulung machen', outcome: 'Angler seufzten über verpasste Flut, doch Robotik-Zertifikate füllten jeden Saal.', originTitle: 'Bezahlte Freitags-Umschulung' },
     },
   },
   chain_robot_weekend_act3: {
@@ -47,6 +50,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Automations-Dividende speist allgemeine Bürgerzahlung', market: 'Konsumnachfrage stabilisiert sich auf stetigen Transfers', tabloid: 'Anwohner fordern Roboter-Thunfischdividende auch für Hofkatzen' },
     options: {
       enact_robot_ubi_dividend: { label: 'Bot-Rechenzeit für Bürgerdividende besteuern', outcome: 'Roboter surrten fröhlich, während Menschen harmonisch Schecks einlösten.', originTitle: 'Roboter-Bürgerdividende' },
+      fund_worker_coop_robot_shares: { label: 'Arbeitern Anteile an Bot-Genossenschaften geben', outcome: 'Altgesellen wurden Hallen-Eigner und ölten jeden Greifarm stolz persönlich.', originTitle: 'Bot-Genossenschaftsanteile' },
     },
   },
   chain_longevity_pill_act1: {
@@ -64,6 +68,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Langlebigkeit erzwingt heikle Rentenalter-Reform', market: 'Senioren-Weiterbildung und Rentenpolicen schwanken stark', tabloid: 'Achtzigjähriger Praktikant klagt über Jobgesuch mit 50 Jahren Erfahrung' },
     options: {
       raise_retirement_to_95: { label: 'Rentenalter zur Haushaltsrettung anheben', outcome: 'Kassen hielten knapp, während vier Generationen im selben Büro trödelten.', originTitle: 'Renten-Engpass mit 95' },
+      issue_century_pension_bonds: { label: 'Rente mit 65 via 100-Jahres-Anleihen halten', outcome: 'Neunzigjährige senkten Gehstöcke und schickten die Rechnung höflich an 2125.', originTitle: 'Jahrhundert-Rentenanleihen' },
     },
   },
   chain_longevity_pill_act3: {
@@ -72,6 +77,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Generationenabgabe stabilisiert langfristige Renten', market: 'Familienstiftungen bauen Jahrhundert-Portfolios hastig um', tabloid: '120-jähriger Magnat mimt leichte Amnesie bei Steuerinventur' },
     options: {
       levy_immortal_wealth_tax: { label: 'Hundertjährigen-Steuer für Jugendrenten erheben', outcome: 'Junge Jahrgänge jubelten, als die Rententöpfe wieder auftauten.', originTitle: 'Unsterblichen-Steuer' },
+      incentivize_early_estate_trusts: { label: 'Stiftungen mit früher Jugendförderung belohnen', outcome: 'Magnaten prangten stolz auf Wohnheimen und Laboren – steuersparend dazu.', originTitle: 'Frühe Nachlass-Stiftungen' },
     },
   },
   chain_cloud_backup_act1: {
@@ -89,6 +95,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Grenzüberschreitender Digitalpass zieht Gründer an', market: 'Einnahmen aus digitaler Identitätsprüfung legen stark zu', tabloid: 'Antarktisforscher gründet per Eishütte einen Küsten-Bobashop' },
     options: {
       auction_cloud_passports: { label: 'Digitale Staatsbürgerschaft weltweit öffnen', outcome: 'Beiträge strömten herein, während Zensusbeamte sich am Kopf kratzten.', originTitle: 'Cloud-Pass-Boom' },
+      vet_digital_fellows_strictly: { label: 'E-Residenz auf geprüfte Forscher begrenzen', outcome: 'Gebühren blieben bescheiden, doch die Liste las sich wie ein edles Jahrbuch.', originTitle: 'Geprüfte Digital-Fellows' },
     },
   },
   chain_cloud_backup_act3: {
@@ -97,6 +104,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Internationaler Pakt für digitale Server-Botschaften steht', market: 'Globale Standards für Staats-Clouds gewinnen Klarheit', tabloid: 'Diplomaten müssen vor Server-Botschaftsbesuch Antistatik-Schuhe tragen' },
     options: {
       sign_sovereign_server_treaty: { label: 'Server-Botschaftsvertrag ratifizieren', outcome: 'Digitale Souveränität wurde Völkerrecht – Grenzen überwinden Quadratkilometer.', originTitle: 'Server-Botschaftspakt' },
+      host_decentralized_mirror_guild: { label: 'Verträge sparen & per Bürger-Knoten spiegeln', outcome: 'Verschlüsselte Fragmente ruhten auf Heimroutern; fremde Kuriere standen ratlos.', originTitle: 'Bürger-Spiegelgilde' },
     },
   },
   chain_tax_yacht_act1: {
@@ -114,6 +122,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Hafenbehörde erhebt Luxusliegeplatz-Stauzuschläge', market: 'Maritimer Service und Lotsengebühren klettern steil', tabloid: 'Zwei Hundertmeter-Jachten hupen um letzten Sonnenuntergangs-Platz' },
     options: {
       charge_superyacht_parking_fee: { label: 'Superjacht-Liegeplätze nach Metern abkassieren', outcome: 'Milliardäre murrten, zückten Goldkarten und finanzierten drei Stadtbrücken.', originTitle: 'Superjacht-Parkmaut' },
+      dredge_vip_outer_lagoon: { label: 'Eigene Außenlagune für Jachten ausbaggern', outcome: 'Proviantfähren fuhren wieder frei, während Korallen still Beschwerde einlegten.', originTitle: 'Äußere Jacht-Lagune' },
     },
   },
   chain_tax_yacht_act3: {
@@ -122,6 +131,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Compliance-Umbau macht Hafen zum grünen Finanzzentrum', market: 'Blaue Nachhaltigkeitsanleihen ziehen sauberes Kapital an', tabloid: 'Ex-Briefkastenmakler trägt grüne Krawatte für Riff-Anleihen' },
     options: {
       rebrand_green_finance_hub: { label: 'Hafen in sauberen Grünfinanz-Standort drehen', outcome: 'Reiches Kapital blieb treu, während die schwarze Liste stilvoll verschwand.', originTitle: 'Grünfinanz-Wende' },
+      negotiate_maritime_exemptions: { label: 'Enge Ausnahmen fürs Seeregister aushandeln', outcome: 'Steuerprüfer seufzten knapp, doch Hafenbücher blieben flott und respektabel.', originTitle: 'Maritime Steuerausnahme' },
     },
   },
   chain_meme_coin_act1: {
@@ -139,6 +149,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Amtliche Krypto-Ertragsanlagen wecken Prüfer-Misstrauen', market: 'Hochzins-Tokenpools zeigen fiebrige Liquiditätssprünge', tabloid: 'Ministerium fehlt Druckertoner, weil Etat im Smart Contract steckt' },
     options: {
       stake_ministry_budgets: { label: 'Bei hohen Staking-Buchgewinnen augenzwinkern', outcome: 'Papierbilanzen glänzten kurz, während Warnsirenen zu piepsen begannen.', originTitle: 'Etat-Staking-Fieber' },
+      freeze_departmental_wallets: { label: 'Amts-Wallets im Cold Storage einfrieren', outcome: 'Beamte betrauerten Papierträume, aber Drucker bekamen endlich frischen Toner.', originTitle: 'Eingefrorene Amts-Wallets' },
     },
   },
   chain_meme_coin_act3: {
@@ -147,6 +158,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Schatzamt wickelt Spekulations-Token geordnet ab', market: 'Kapital rotiert zurück in nüchterne Staatsschulden', tabloid: 'Finanzchef klebt „Echte Kanäle sanieren“ über „To The Moon“-Poster' },
     options: {
       unwind_crypto_with_humor: { label: 'Witz einstecken und Spekulationspools abwickeln', outcome: 'Das BIP bekam eine Schramme, doch ehrliche Selbstironie stellte Vertrauen her.', originTitle: 'Ehrlicher Krypto-Ausstieg' },
+      convert_tokens_to_museum_nfts: { label: 'Rest-Token gegen Museumspässe einlösen', outcome: 'Geprellte Halter seufzten leise und besuchten jedes Dino-Fossil gratis.', originTitle: 'Token-Museumspässe' },
     },
   },
   chain_wolf_mic_act1: {
@@ -164,6 +176,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Verspielte Diplomatie schmilzt Gipfel-Reibung ab', market: 'Satirische Gastgeschenke beleben diplomatischen Alltag', tabloid: 'UN-Kantine verkauft Becher mit „Ist das Ding noch an?“ wie geschnitten Brot' },
     options: {
       ship_self_deprecating_stickers: { label: '„Mikro prüfen“-Stickerpakete ins Ausland mailen', outcome: 'Frostige Spannungen tauten sofort auf und Sympathie stieg.', originTitle: 'Sticker-Charmeoffensive' },
+      auction_tie_for_charity: { label: 'Krawatte für Seenotrettung versteigern', outcome: 'Gesandte schrieben grinsend Schecks, Küstenwachen trugen leuchtende Westen.', originTitle: 'Krawatten-Benefizauktion' },
     },
   },
   chain_wolf_mic_act3: {
@@ -172,6 +185,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Konstruktiver Humor überbrückt zähen Seestreit', market: 'Regionaler Fischereipakt passiert Unterschriften glatt', tabloid: 'Preiskomitee würdigt Rührei-Krawatte als Instrument des Weltfriedens' },
     options: {
       win_accidental_peace_medal: { label: 'Friedenspreis mit genau dieser Krawatte annehmen', outcome: 'Ein viraler Mikro-Patzer reifte zur Legende mit steilem Prestige.', originTitle: 'Zufälliger Friedenspreis' },
+      codify_blunt_talk_summit_rule: { label: 'Ohne Pomp ein „Klartext“-Forum ausrichten', outcome: 'Zwei Stunden ehrlicher Spott hinter verschlossener Tür lösten fünf Jahre Stau.', originTitle: 'Klartext-Forum' },
     },
   },
   chain_turnip_lab_act1: {
@@ -189,6 +203,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Biolumineszente Ernte weckt orbitale Neugier', market: 'Leuchtpflanzen-Parks erhalten erste Lizenzanfragen', tabloid: 'Schüler behauptet im Aufsatz, Mathe bei Rübenlicht gerechnet zu haben' },
     options: {
       harvest_glowing_turnips: { label: 'Dreißig-Kilo-Leuchtrübe stolz ausstellen', outcome: 'Reporter kniffen staunend die Augen zu, Wissenschaftsränge sprangen.', originTitle: 'Riesen-Leuchtrüben' },
+      classify_greenhouse_briefly: { label: 'Dach abplanen & Sicherheitsdaten publizieren', outcome: 'Satellitenbilder wurden dunkel, doch Fachjournale legten den PDF-Server lahm.', originTitle: 'Dachplane & Fachbericht' },
     },
   },
   chain_turnip_lab_act3: {
@@ -197,6 +212,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Multilaterale Prüfung bestätigt friedliche Agrar-Innovation', market: 'Zertifiziertes Leucht-Gourmetgemüse erhält Exportfreigabe', tabloid: 'Chefinspektor steckt heimlich zwei Rübensamen fürs Fensterbrett ein' },
     options: {
       host_inspectors_turnip_stew: { label: 'Prüfern Rübeneintopf servieren und Luft klären', outcome: 'Globale Farce wurde herzliche Küchendiplomatie mit Prestige-Sprung.', originTitle: 'Prüfer-Eintopfabend' },
+      open_source_glow_seed_patent: { label: 'Genom der Leuchtrübe als Open Source teilen', outcome: 'Lizenzen blieben null, doch Agrar-Unis druckten deine Rübe aufs Lehrbuchcover.', originTitle: 'Offenes Leuchtsaat-Genom' },
     },
   },
   chain_hyperloop_act1: {
@@ -214,6 +230,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Vakuum-Prototyp kämpft mit Dichtheit und Kostenstau', market: 'Verkehrsbauer verbuchen vorsichtige Abschreibungen', tabloid: 'Ingenieur gesteht: Schallmauer bricht nur der Nachtragshaushalt' },
     options: {
       admit_vacuum_tube_leaks: { label: 'Lecks einräumen und Fass ohne Boden stoppen', outcome: 'Prestige stieß sich den Zeh, doch der Schatz stoppte das Geldversenken.', originTitle: 'Lecker Hyperloop gestoppt' },
+      rebrand_as_acoustic_wind_tunnel: { label: 'Röhre als Akustik-Windkanal umwidmen', outcome: 'Steuerzahler hoben Brauen, während Strömungsprofessoren vor Freude weinten.', originTitle: 'Akustik-Windkanal' },
     },
   },
   chain_hyperloop_act3: {
@@ -222,6 +239,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Stillgelegte Röhre wird luxuriöse Pilzzucht-Anlage', market: 'Gourmetpilz-Exporte holen versunkene Baukosten wieder rein', tabloid: 'Feinschmecker preisen „Null-km/h-Trüffel aus Milliardenstahl“' },
     options: {
       grow_gourmet_tunnel_mushrooms: { label: 'Lecke Röhre zur Gourmet-Trüffelfarm umbauen', outcome: 'Kreativer Schwenk füllte die Kassen und hob die Volkslaune.', originTitle: 'Tunnel-Pilzwunder' },
+      lease_tunnel_as_cold_data_vault: { label: 'Tunnel als kühlen Staats-Datentresor vermieten', outcome: 'Keine Überschallzüge fuhren, doch Datenpakete lagen im Milliarden-Schatten.', originTitle: 'Kühler Tunnel-Datentresor' },
     },
   },
   chain_sky_mirror_act1: {
@@ -239,6 +257,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Orbital-Spiegelung löst regionale Wetterbeschwerden aus', market: 'Neon-Sonnenuntergangs-Postkarten boomen in Läden', tabloid: 'Nachbar-Wetterchef wedelt im TV mit Schirm und bittet um Spiegel-Dreh' },
     options: {
       celebrate_pink_tuesday_skies: { label: 'Lila Dienstage zum Tourismusfestival erklären', outcome: 'Postkarten gingen weg wie warmes Brot, Außenämter öffneten Klageakten.', originTitle: 'Neon-Dienstagshimmel' },
+      dim_mirrors_on_tuesdays: { label: 'Spiegel jeden Dienstagnachmittag abdunkeln', outcome: 'Influencer vermissten das Glühen, doch der Nachbar-Monsun kam pünktlich heim.', originTitle: 'Dienstags-Spiegelpause' },
     },
   },
   chain_sky_mirror_act3: {
@@ -247,6 +266,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Regionaler Geoengineering-Steuerungspakt finalisiert', market: 'Agrarwetter-Versicherungen engen Prämien sauber ein', tabloid: 'Bauernkalender mahnt: Spiegel-Drehwünsche drei Tage vorher einreichen' },
     options: {
       share_weather_dial_codes: { label: 'Spiegel-Steuercodes mit Nachbarn teilen', outcome: 'Reibung wurde Wissenschaftsdiplomatie und hob Ökologie wie Prestige.', originTitle: 'Geteilter Himmelsschirm' },
+      sell_precision_shade_credits: { label: 'Steuer behalten & Schatten-Quoten verkaufen', outcome: 'Nachbarn murrten über Himmelsrechnungen, buchten aber still jeden August neu.', originTitle: 'Präzise Schatten-Quoten' },
     },
   },
   chain_mascot_mp_act1: {
@@ -264,6 +284,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Maskottchen-Sammlerstücke sorgen für Anleihe-Ansturm', market: 'Merch-Lizenzen polstern nichtsteuerliche Einnahmen auf', tabloid: 'Wiederverkäufer bieten Staatsanleihen nur für goldene Enten-Anhänger an' },
     options: {
       sell_plushie_bond_bundles: { label: 'Limitierte Plüschenten mit Staatsanleihen bündeln', outcome: 'Zinskosten sanken steil, während Niedlichkeits-Ökonomie Kassen füllte.', originTitle: 'Enten-Anleihe-Boom' },
+      donate_ducks_to_civic_schools: { label: 'Ohne Hype Enten an Schulklassen schenken', outcome: 'Händler gingen leer aus, Kinder lernten Haushaltspläne aus Enten-Comics.', originTitle: 'Schul-Bürgerenten' },
     },
   },
   chain_mascot_mp_act3: {
@@ -272,6 +293,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Kammer führt skurriles Höflichkeitssymbol im Plenum ein', market: 'Konsumklima hellt sich mit lockerer Bürgerlaune auf', tabloid: 'Präsident quietscht mitten im Filibuster und Saal klatscht Beifall' },
     options: {
       seat_mascot_on_ethics_board: { label: 'Ente als Ehren-Anstandsmaskottchen berufen', outcome: 'Zwischenrufe sanken achtzig Prozent, während das Volksglück abhob.', originTitle: 'Gummienten-Anstand' },
+      retire_duck_to_national_museum: { label: 'Ente auf Nationalmuseums-Tour verabschieden', outcome: 'Debatten blieben ernst, während Tassen den Kulturfonds randvoll hielten.', originTitle: 'Museums-Entenruhestand' },
     },
   },
   chain_fusion_teapot_act1: {
@@ -289,6 +311,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Mikro-Fusions-Hausheizung erschüttert alte Stromtarife', market: 'Regionale Wärmemonopole geraten stark unter Druck', tabloid: 'Hauschat funkt: „Kessel läuft heute hoch, Eimer für Spa-Wasser holen“' },
     options: {
       boil_whole_block_for_free: { label: 'Nachbarschafts-Kessel frei sprudeln lassen', outcome: 'Mieter tanzten in warmen Fluren, Versorger griffen zu Blutdruckpillen.', originTitle: 'Gratis-Fusionswärme' },
+      meter_shared_hallway_steam: { label: 'Flur-Sicherheitszähler gegen Mini-Gebühr setzen', outcome: 'Gratiswärme wurde Centwärme; Netze beruhigten sich, Mieter zuckten Schultern.', originTitle: 'Gezählter Flurdampf' },
     },
   },
   chain_fusion_teapot_act3: {
@@ -297,6 +320,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Globaler Mikro-Fusions-Standard startet Exportboom', market: 'Saubere Geräte-Patente bescheren kräftigen Überschuss', tabloid: 'Selbst Mars-Packlisten führen den Kessel als Pflichtgepäck' },
     options: {
       license_mini_fusion_appliances: { label: 'Tischfusions-Normen weltweit lizenzieren', outcome: 'Tech, Ökologie und Staatskasse schossen im Sauberenergie-Triumph hoch.', originTitle: 'Fusionsgeräte-Imperium' },
+      subsidize_open_grid_kettles: { label: 'Heiznormen für Kälteregionen offen teilen', outcome: 'Lizenzgelder sanken, ersetzt vom wärmsten diplomatischen Beifall der Erde.', originTitle: 'Offene Kältezonen-Norm' },
     },
   },
   chain_space_hotel_act1: {
@@ -314,6 +338,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Orbit-Hochzeitswarteliste reicht drei Jahre voraus', market: 'Zero-G-Catering und Startfrequenz brechen Jahresrekorde', tabloid: 'Geworfener Brautstrauß umkreist Erde dreimal vor dem Auffangen' },
     options: {
       host_zero_g_champagne_weddings: { label: 'Weiter Hochzeiten buchen und Raumsteuer heben', outcome: 'Tourismus sprudelte, während Ausweich-Alarme immer hektischer piepsten.', originTitle: 'Zero-G-Hochzeitsboom' },
+      lease_module_for_microgravity_labs: { label: 'Halbe Kuppel an Zero-G-Biotech vermieten', outcome: 'Paare warteten länger, Forscher züchteten reine Kristalle in Hochzeitssuiten.', originTitle: 'Orbit-Biotech-Pacht' },
     },
   },
   chain_space_hotel_act3: {
@@ -322,6 +347,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Aktive Weltraummüll-Fegung startet kommerziellen Dienst', market: 'Satelliten-Prämien sinken sanft durch sauberere Bahnen', tabloid: 'Putzschlepper rettet Bräutigams Smoking-Schuh drei Jahre nach Trauung' },
     options: {
       launch_magnet_debris_sweepers: { label: 'Magnet-Müllfeger starten & Nachbarn abrechnen', outcome: 'Der niedrige Orbit funkelte sauber, Tech und Prestige kletterten mit.', originTitle: 'Orbital-Magnetfeger' },
+      levy_orbital_cork_deposit_bond: { label: 'Erstattbares Korkenpfand je Start erheben', outcome: 'Startcrews packten rasch Sauger ein und finanzierten pünktlich Bodenradare.', originTitle: 'Orbit-Korkenpfand' },
     },
   },
   chain_algo_court_act1: {
@@ -339,6 +365,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Prädiktive Strafverfolgung löst Verfassungsprüfung aus', market: 'KI-Erklärbarkeit und Bürgerrechts-Audits gewinnen Brisanz', tabloid: 'Fahrer kurbelt Scheibe für Wegfrage runter und zahlt fünfzig Dollar' },
     options: {
       fine_drivers_for_thinking_illegal_park: { label: 'Prognosemodell stützen und weiter abkassieren', outcome: 'Kassen klingelten kurz, während Volkszorn Freiheit nahe Rot trieb.', originTitle: 'Prädiktive Parkknöllchen' },
+      convert_pre_fines_to_warnings: { label: 'Vorab-Bußgelder zu Warn-SMS abstufen', outcome: 'Audits kosteten Geld; Fahrer sparten, beäugten ihre Handys aber nervös.', originTitle: 'Prädiktive Warn-SMS' },
     },
   },
   chain_algo_court_act3: {
@@ -347,6 +374,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Verfassungszusatz sichert Menschenprüfung über KI-Urteile', market: 'Rechtsstaats-Softwareprüfung wird Pflichtstandard', tabloid: 'Oberrichterin liefert vernichtendes Sonett über Blitzer-Kameras' },
     options: {
       ratify_human_appeal_bill: { label: 'Prognose-Strafen verbieten & Menschenprüfung sichern', outcome: 'Freiheit und Stabilität erholten sich stolz im historischen Bürgersieg.', originTitle: 'Menschenprüfungs-Gesetz' },
+      mandate_open_jury_algorithm: { label: 'KI-Vorsortierung unter Bürger-Codejury stellen', outcome: 'Akten liefen flott, während wechselnde Bürger jede Bewertungszeile prüften.', originTitle: 'Bürger-Codejury' },
     },
   },
   chain_cat_mayor_act1: {
@@ -364,6 +392,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Heitere Kommunalpolitik hebt Zuversichtsindizes deutlich', market: 'Lizenzierte Trockenfisch-Souvenirs knacken zehn Millionen', tabloid: 'Einziger Gegenstimmer entpuppt sich als Golden Retriever von nebenan' },
     options: {
       poll_cat_approval_99_percent: { label: 'Minimalistische Kater-Regierung gebührend feiern', outcome: 'Freude und Wohlwollen sprangen, selbst die Opposition schmunzelte.', originTitle: '99% Kater-Zustimmung' },
+      publish_sunbeam_civic_charter: { label: '„Sonnenfleck“-Bürokratieabbau starten', outcome: 'Dutzende staubige Kleingebühren fielen auf einen Pfotenhieb; Läden jubelten.', originTitle: 'Sonnenfleck-Entbürokratisierung' },
     },
   },
   chain_cat_mayor_act3: {
@@ -372,6 +401,7 @@ export const EVENTS_CHAINS_DE = {
     media: { state: 'Überparteilicher Haushalt passiert Kammer und beruhigt', market: 'Märkte begrüßen pünktlichen Etatbeschluss allseits', tabloid: 'Erster Etatposten sichert zwei Kisten Gourmet-Thunfisch fürs Pult' },
     options: {
       pass_budget_via_purr_quorum: { label: 'Etat einstimmig per Schnurr-Quorum verabschieden', outcome: 'Blockade löste sich in Jubel auf – gemütlichster Haushaltsfrieden aller Zeiten.', originTitle: 'Schnurr-Quorum-Etat' },
+      endow_town_animal_welfare_fund: { label: 'Schlanken Etat samt Merch-Tierschutzfonds bauen', outcome: 'Beide Lager wahrten Finanzstolz, Streuner erhielten lebenslange Thunfisch-Fonds.', originTitle: 'Merch-Tierschutzfonds' },
     },
   },
 };

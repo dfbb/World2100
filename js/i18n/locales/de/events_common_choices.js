@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_DE = {
     media: { state: 'Spesenprüfung erzwingt Rückzahlung für kuriose Villa', market: 'Beschaffungswächter fordern strikte Digitalbelege', tabloid: 'Entenhalter merken an: Amtsente wohnt edler als mancher Mieter' },
     options: {
       make_clerk_repay_duck_house: { label: 'Volle Rückzahlung & scharfe Prüfungen anordnen', outcome: 'Öffentliches Vertrauen schoss dank klarer Kante nach oben.', originTitle: 'Zurückgezahlte Entenvilla' },
-      bury_audit_with_media_lunch: { label: 'Mit diskretem Schweiz-Geld Redaktionen beruhigen', outcome: 'Blätter schwiegen heute – und füllten das Geheimbuch schwerer.', originTitle: 'Vertuschte Entenaffäre' },
+      bury_audit_with_media_lunch: { label: 'Mit diskretem Schweiz-Geld Redaktionen beruhigen', outcome: 'Blätter schwiegen heute – und füllten das Geheimbuch schwerer.', originTitle: 'Vertuschte Entenaffäre', fallbackOutcome: 'Das Schweizer Konto war zu dünn; Redaktionen lehnten höflich ab und druckten die Entenvilla auf Seite eins.' },
     },
   },
   com_pol_daylight_savings_repeal: {

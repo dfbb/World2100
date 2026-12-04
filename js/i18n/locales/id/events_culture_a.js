@@ -1,35 +1,29 @@
 export const EVENTS_CULTURE_A_ID = {
   sea_level_warning_2035: {
     title: 'Peringatan Laut #1: Pasang Purnama Menggenangi Parkir Parlemen',
-    text: 'Pada pagi pasang purnama, para menteri {country} melangkah keluar dan mendapati sedan dinas bergelembung setinggi lutut di air asin sementara kepiting penasaran menggelar rapat di tangga marmer. Petugas cuaca merilis Peringatan #1 jelang 2070—bertindaklah selagi beton masih terjangkau.',
+    text: 'Pada pagi pasang purnama, para menteri {country} mendapati sedan dinas bergelembung setinggi lutut di air asin sementara kepiting bersidang di tangga. Petugas cuaca merilis Peringatan #1 jelang 2070: bangun tanggul beton sekarang, atau tunggu jendela teknologi pesisir 2050 dan 2062.',
     media: { state: 'Perencanaan ketahanan pesisir rendah memasuki tahap awal', market: 'Kontraktor tanggul laut dan cadangan awan berdaulat kebanjiran tender', tabloid: 'Menteri menerjang banjir menuju sidang mengenakan sandal jepit dan jas' },
     options: {
-      cloud_nation: { label: 'Sewa lahan daratan & luncurkan Negara Awan', outcome: 'Arsip negara dan identitas warga bermigrasi aman ke peladen terdistribusi.', originTitle: 'Peluncuran Negara Awan' },
-      super_seawall: { label: 'Danai cincin Tanggul Laut Super beton', outcome: 'Tanggul pelindung karang bertulang berdiri kokoh, mengeringkan parkir parlemen.', originTitle: 'Bangun Tanggul Super' },
-      floating_city: { label: 'Rancang Kota Pulau-Langit Terapung futuristik', outcome: 'Megastruktur apung modular memasuki landasan rekayasa disambut sorak sorai.', originTitle: 'Cetak Biru Kota Apung', fallbackOutcome: 'Kekurangan tunai segera, Anda menerbitkan surat utang darurat demi ponton tanggul dasar.' },
-      wait_and_see: { label: 'Borong sepuluh ribu sepatu bot dan pantau pasang', outcome: 'Kas tersimpan di laci sementara garis pasang merayap setengah meter lebih dekat.', originTitle: 'Tunda Kenaikan Laut' },
+      super_seawall: { label: 'Danai cincin Tanggul Laut Super beton', outcome: 'Tanggul bertulang berdiri kokoh, mengeringkan parkir parlemen dengan biaya fiskal dan terumbu karang tinggi.', originTitle: 'Bangun Tanggul Super' },
+      wait_and_see: { label: 'Simpan dana demi jalur teknologi pesisir nanti', outcome: 'Kas bertahan di dalam negeri saat pasang kian mendekat; opsi awan dan kota apung masih menanti.', originTitle: 'Tunda Kenaikan Laut' },
     },
   },
   sea_level_warning_2050: {
     title: 'Peringatan Laut #2: Warga Mendayung Kano ke Kantor',
-    text: 'Lima belas tahun berselang, Jalan Ibu Kota merangkap jalan raya saat surut dan kanal Venesia saat siang; petugas pos kini wajib punya lisensi kayak. Sirene meraungkan Peringatan #2—tanpa tanggul beton, kedaulatan awan, atau dek apung sebelum 2070, peta akan membiru total.',
+    text: 'Lima belas tahun berselang, Jalan Ibu Kota merangkap jalan raya saat surut dan kanal Venesia saat siang; petugas pos kini berlisensi kayak. Peringatan #2 berbunyi nyaring: migrasi ke Negara Awan berdaulat sekarang, atau tunggu satu jendela terakhir kota apung pada 2062 jelang 2070.',
     media: { state: 'Jendela bertahan hidup pulau mencapai titik kritis 2050', market: 'Permintaan hunian apung modular dan residensi digital melonjak', tabloid: 'Kurir mendayung perahu listrik menembus ombak antar kari tanpa tumpah' },
     options: {
-      cloud_nation: { label: 'Tuntaskan migrasi penuh Negara Awan berdaulat', outcome: 'Kedaulatan meraih keabadian tahan gelombang di brankas peladen global.', originTitle: 'Negara Awan Tuntas' },
-      super_seawall: { label: 'Tinggikan mega-tanggul dan pompa lahan kering', outcome: 'Pemecah gelombang menjulang menahan alun, menjaga permukiman pulau tetap kering.', originTitle: 'Benteng Mega-Tanggul' },
-      floating_city: { label: 'Angkat dek Kota Apung modular di atas ombak', outcome: 'Distrik baja mengapung mulus mengikuti pasang naik, memukau para turis.', originTitle: 'Kota Apung Bangkit', fallbackOutcome: 'Bertumpu pada utang obligasi darurat, kru mengelas dek apung pas di atas ombak tinggi.' },
-      wait_and_see: { label: 'Jadikan komuter kayak harian olahraga nasional', outcome: 'Gaya mendayung mencapai kesempurnaan Olimpiade saat ombak menyentuh kusen pintu.', originTitle: 'Tunda Pasang Kedua' },
+      cloud_nation: { label: 'Migrasi ke Negara Awan berdaulat', outcome: 'Kedaulatan meraih keabadian tahan gelombang di peladen luar negeri, membuat para tetua termenung.', originTitle: 'Negara Awan Tuntas' },
+      wait_and_see: { label: 'Tunggu di darat demi kota apung 2062', outcome: 'Anggaran tetap di darat dan teknik dayung memuncak, menyisakan satu jendela pesisir terakhir.', originTitle: 'Tunda Pasang Kedua' },
     },
   },
   sea_level_warning_2062: {
     title: 'Peringatan Final #3: Tinggal Menara Radio yang Tampak',
-    text: 'Pucuk palem di gosong pasir tertinggi kini jadi tempat bertengger camar; hanya menara radio baja merah biro cuaca yang menyembul di atas buih ombak. Ini Panggilan Naik Terakhir sebelum tenggat 2070: digitalisasi, bentengi Pasifik, atau mengapung.',
+    text: 'Pucuk palem di gosong pasir tertinggi kini jadi tempat bertengger camar; hanya menara radio baja merah biro cuaca yang menyembul di atas buih ombak. Ini Panggilan Naik Terakhir sebelum tenggat 2070: angkat Kota Apung di atas ombak, atau biarkan sejarah menamai ulang terumbu.',
     media: { state: 'Pulau sangat rendah memasuki jendela keputusan bertahan terakhir', market: 'Transisi awan berdaulat dan bahtera apung memasuki sprint puncak', tabloid: 'Satu-satunya meter persegi kering di ibu kota kini di atap stasiun radio' },
     options: {
-      cloud_nation: { label: 'Aktifkan Negara Awan penuh & sewa lahan tuan rumah', outcome: 'Walau pohon palem tenggelam, {country} abadi sebagai Republik Awan pertama Bumi.', originTitle: 'Bahtera Republik Awan' },
-      super_seawall: { label: 'Tutup gerbang air Tanggul Laut Super terakhir', outcome: 'Kru menyegel perimeter menahan dinding samudra, menyelamatkan rumah kering.', originTitle: 'Kunci Tanggul Terakhir' },
-      floating_city: { label: 'Nyalakan pendorong Kota Apung di atas ombak', outcome: 'Seluruh distrik mengapung gagah di atas gelombang pasang, menulis ulang takdir.', originTitle: 'Kota Apung Terakhir', fallbackOutcome: 'Di batas beban utang, ponton baja apung terakhir mengangkat distrik inti dari ombak.' },
-      wait_and_see: { label: 'Bagikan snorkel dan nantikan pasang 2070', outcome: 'Menghadapi tenggat yang kian dekat, kesunyian terasa lebih dingin dari air laut.', originTitle: 'Lewati Penyelamatan Akhir' },
+      floating_city: { label: 'Aktifkan dek Kota Apung di atas ombak', outcome: 'Seluruh distrik mengapung bebas di atas alun, menulis ulang takdir dengan biaya fiskal dan eko besar.', originTitle: 'Kota Apung Terakhir', fallbackOutcome: 'Di batas beban utang, ponton baja apung terakhir mengangkat distrik inti dari ombak.' },
+      wait_and_see: { label: 'Hemat cadangan dan bertaruh lawan pasang 2070', outcome: 'Menghindari megautang menenangkan kas, namun sunyi jelang pasang 2070 terasa sedingin es.', originTitle: 'Lewati Penyelamatan Akhir' },
     },
   },
   sea_coral_nursery_dividend: {

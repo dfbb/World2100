@@ -182,12 +182,11 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     assert.equal(biDiIsolate('2000–2100'), '\u20662000–2100\u2069');
   });
 
-  it('passes validateI18n({ langs: ["zh-CN", "en"] }) on P1 baseline locales and detects missing M3 bundles in isolated temp dir', async () => {
-    // TODO(v6-p2-task5): restore stage:'m3' after unified 11-lang pass
-    const m3Res = await validateI18n({ langs: ['zh-CN', 'en'] });
-    assert.equal(m3Res.ok, true, `Expected zh-CN/en pass, got: ${m3Res.errors.join('; ')}`);
+  it('passes validateI18n({ stage: "m3" }) on all 13 repo locales and detects missing M3 bundles in isolated temp dir', async () => {
+    const m3Res = await validateI18n({ stage: 'm3' });
+    assert.equal(m3Res.ok, true, `Expected 13/13 M3 pass, got: ${m3Res.errors.join('; ')}`);
     assert.equal(m3Res.errors.length, 0);
-    assert.deepEqual(m3Res.stats.langsChecked, ['zh-CN', 'en']);
+    assert.equal(m3Res.stats.langsChecked.length, 13);
 
     const tmpLocales = fs.mkdtempSync(path.join(os.tmpdir(), 'w2100-i18n-m3-'));
     try {
@@ -218,8 +217,12 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     assert.equal(fullEnRes.ok, true);
     assert.equal(fullEnRes.lengthWarnings.length, 0);
 
-    // TODO(v6-p2-task5): restore stage:'m3' after unified 11-lang pass
-    // CLI --langs zh-CN,en should exit 0 with PASS
+    // CLI --stage m3 and --langs zh-CN,en should both exit 0 with PASS
+    const outM3 = execFileSync(process.execPath, ['scripts/validate_i18n.mjs', '--stage', 'm3'], {
+      cwd: ROOT_DIR,
+      encoding: 'utf8',
+    });
+    assert.ok(outM3.includes('PASS'));
     const outPair = execFileSync(process.execPath, ['scripts/validate_i18n.mjs', '--langs', 'zh-CN,en'], {
       cwd: ROOT_DIR,
       encoding: 'utf8',
@@ -543,9 +546,10 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 
-    // (h) Repo --stage m3 remains strict until Task 5 translates the other 11 locales
+    // (h) Repo --stage m3 passes cleanly across all 13 locales with 0 warnings after Task 5
     const repoM3 = await validateI18n({ stage: 'm3' });
-    assert.equal(repoM3.ok, false, 'Expected --stage m3 to stay strict before Task 5');
-    assert.ok(repoM3.errors.some((e) => e.includes('culture_packs.js') || e.includes('event_skeletons.js')));
+    assert.equal(repoM3.ok, true, `Expected --stage m3 13/13 pass, got: ${repoM3.errors.slice(0, 5).join('; ')}`);
+    assert.equal(repoM3.warnings.length, 0);
+    assert.equal(repoM3.stats.langsChecked.length, 13);
   });
 });

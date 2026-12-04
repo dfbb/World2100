@@ -556,7 +556,7 @@ describe('tEvent lazy runtime interpolation, LRU-256 cache, and zh-CN/en expansi
     }
   });
 
-  it('falls back cleanly to en when active locale lacks event_skeletons/packs', async () => {
+  it('expands localized generated events in fr with zero leftover placeholders after M3 translation', async () => {
     await initI18n('en');
     const enChoice = tEvent('gen_c_dis_flood_levee__sinic', { country: 'France', year: 2035 });
     const enRes = tEvent('gen_r_res_econ_mining_royalty__oil', { country: 'France', year: 2041 });
@@ -566,10 +566,10 @@ describe('tEvent lazy runtime interpolation, LRU-256 cache, and zh-CN/en expansi
     await setLang('fr');
     const frChoice = tEvent('gen_c_dis_flood_levee__sinic', { country: 'France', year: 2035 });
     const frRes = tEvent('gen_r_res_econ_mining_royalty__oil', { country: 'France', year: 2041 });
-    assert.deepEqual(frChoice, enChoice);
-    assert.deepEqual(frRes, enRes);
-    for (const [, val] of collectStrings(frChoice)) {
-      assert.equal(/\{[^}]+\}/.test(val), false, `fr fallback leftover token: ${val}`);
+    assert.ok(frChoice.text.length > 0 && frChoice.text !== enChoice.text);
+    assert.ok(frRes.text.length > 0 && frRes.text !== enRes.text);
+    for (const [, val] of [...collectStrings(frChoice), ...collectStrings(frRes)]) {
+      assert.equal(/\{[^}]+\}/.test(val), false, `fr expanded leftover token: ${val}`);
     }
   });
 

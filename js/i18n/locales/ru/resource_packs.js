@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (ru).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact nominative phrases with distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'внешние рифовые мысы',
+    asset: 'права глубоких причалов',
+    chokePoint: 'недельные морские линии',
+    localLobby: 'союзы судов и отелей',
+    exportPartner: 'холодные хабы материка',
+    crisisTrigger: 'штормовая отмена рейсов',
+    megaproject: 'плавучие волноломы',
+    folkSaying: 'ветер меняется быстрее сметы',
+    globalNiche: 'низкоуглеродный фрахт',
+    era3Dream: 'автономные риф-атоллы',
+  },
+  landlocked: {
+    geoFeature: 'внутренние перевалы',
+    asset: 'таможенные сухие порты',
+    chokePoint: 'смена ширины колеи',
+    localLobby: 'гильдии транзитных фур',
+    exportPartner: 'договорной узел-партнёр',
+    crisisTrigger: 'рост пошлин на границе',
+    megaproject: 'всепогодный базисный тоннель',
+    folkSaying: 'рельсы держат весь транзит',
+    globalNiche: 'релейный сухой транзит',
+    era3Dream: 'порты грузовых дирижаблей',
+  },
+  microstate: {
+    geoFeature: 'крутые тесные террасы',
+    asset: 'гибкие хартии реестров',
+    chokePoint: 'дефицит городской земли',
+    localLobby: 'владельцы бутик-сейфов',
+    exportPartner: 'ближние гости уикенда',
+    crisisTrigger: 'смена чужих налогов',
+    megaproject: 'ярусный пещерный квартал',
+    folkSaying: 'один чих слышит вся палата',
+    globalNiche: 'камерный эскроу-арбитраж',
+    era3Dream: 'вертикальный город-сад',
+  },
+  minerals: {
+    geoFeature: 'рудные нагорные впадины',
+    asset: 'линии редких металлов',
+    chokePoint: 'вывозные ветки отвалов',
+    localLobby: 'горные синдикаты и цеха',
+    exportPartner: 'мировые заводы батарей',
+    crisisTrigger: 'обвал цен на металлы',
+    megaproject: 'замкнутый плавильный парк',
+    folkSaying: 'камень в цене — краны в рост',
+    globalNiche: 'прослеживаемая плавка',
+    era3Dream: 'орбитальная биржа руды',
+  },
+  oil: {
+    geoFeature: 'нефтеносные бассейны',
+    asset: 'суверенный сырьевой фонд',
+    chokePoint: 'узлы магистральных труб',
+    localLobby: 'нефтехим-консорциумы',
+    exportPartner: 'зарубежные сети НПЗ',
+    crisisTrigger: 'резкий спад барреля',
+    megaproject: 'водородно-углеродный хаб',
+    folkSaying: 'сей завтра, пока идёт качка',
+    globalNiche: 'чистое топливное сырьё',
+    era3Dream: 'геотермальные скважины',
+  },
+  populous: {
+    geoFeature: 'густые речные равнины',
+    asset: 'огромный внутренний рынок',
+    chokePoint: 'водоводы мегаполисов',
+    localLobby: 'блоки цехов и профсоюзов',
+    exportPartner: 'глобальные торговые сети',
+    crisisTrigger: 'пиковая нагрузка сетей',
+    megaproject: 'межбассейновый акведук',
+    folkSaying: 'сбережённое ведро кормит реку',
+    globalNiche: 'полноцикловая индустрия',
+    era3Dream: 'эко-мегаполис без пробок',
+  },
+};
+
+export default RESOURCE_PACKS;

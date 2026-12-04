@@ -1,35 +1,29 @@
 export const EVENTS_CULTURE_A_DE = {
   sea_level_warning_2035: {
     title: 'Meeresspiegel-Alarm #1: Springflut flutet Parlamentsparkplatz',
-    text: 'Am Morgen der Springflut fanden Minister von {country} Dienstwagen knietief blubbernd im Salzwasser, während Krabben auf Marmorstufen tagten. Wetterämter riefen Warnung #1 vor 2070 aus – handeln, solange Beton noch bezahlbar ist.',
+    text: 'Am Morgen der Springflut fanden Minister von {country} Dienstwagen knietief blubbernd im Salzwasser, während Krabben auf Marmorstufen tagten. Wetterämter riefen Warnung #1 vor 2070 aus: jetzt Beton-Deiche bauen oder auf Küstentech-Fenster 2050 und 2062 warten.',
     media: { state: 'Küstenschutzplanung für Tiefland tritt in erste Phase', market: 'Deichbauer und souveräne Cloud-Backups erhalten Gebote', tabloid: 'Minister watet in Flip-Flops und Nadelstreifen zur Etatdebatte' },
     options: {
-      cloud_nation: { label: 'Festland pachten & Cloud-Nation starten', outcome: 'Staatsregister und Bürger-IDs zogen sicher auf verteilte Server um.', originTitle: 'Cloud-Nation-Start' },
-      super_seawall: { label: 'Ring aus Beton-Superdeichen finanzieren', outcome: 'Verstärkte Korallenschutz-Deiche legten den Parkplatz sauber trocken.', originTitle: 'Superdeich-Bau' },
-      floating_city: { label: 'Futuristische schwimmende Inselstadt planen', outcome: 'Modulare Schwimm-Megastrukturen rückten unter Jubel aufs Reißbrett.', originTitle: 'Schwimmende Stadtplanung', fallbackOutcome: 'Knapp bei Kasse gabst du Not-Schuldscheine für einfache Deich-Pontons aus.' },
-      wait_and_see: { label: 'Zehntausend Gummistiefel kaufen & Flut beobachten', outcome: 'Geld blieb in Schubladen, die Flutmarke kroch einen halben Meter höher.', originTitle: 'Meeresspiegel-Zögern' },
+      super_seawall: { label: 'Ring aus Beton-Superdeichen finanzieren', outcome: 'Verstärkte Deiche legten den Parlamentsparkplatz trocken – zu hohen Etat- und Riffkosten.', originTitle: 'Superdeich-Bau' },
+      wait_and_see: { label: 'Mittel für künftige Küstentech zurückhalten', outcome: 'Das Geld blieb im Land, während die Flut näher kroch; Cloud- und Schwimm-Optionen bleiben offen.', originTitle: 'Meeresspiegel-Zögern' },
     },
   },
   sea_level_warning_2050: {
     title: 'Meeresspiegel-Alarm #2: Bürger paddeln im Kanu zur Arbeit',
-    text: 'Fünfzehn Jahre später ist der Boulevard bei Ebbe Straße und mittags Kanal; Postboten tragen Kajak-Scheine. Sirenen heulten Alarm #2 – ohne Deiche, Cloud-Staat oder Schwimmdecks vor 2070 werden Karten tiefblau.',
+    text: 'Fünfzehn Jahre später ist der Boulevard bei Ebbe Straße und mittags Kanal; Postboten tragen Kajak-Scheine. Alarm #2 schrillt laut: jetzt in eine souveräne Cloud-Nation umziehen oder auf ein letztes Schwimmstadt-Fenster 2062 vor 2070 warten.',
     media: { state: 'Insel-Überlebensfenster erreicht kritische 2050-Marke', market: 'Schwimmende Wohnmodule und Digitalpässe boomen', tabloid: 'Kurier paddelt Elektro-Ausleger durch Wellen für kleckerfreies Curry' },
     options: {
-      cloud_nation: { label: 'Vollen Umzug zur Cloud-Nation vollenden', outcome: 'Staatlichkeit gewann wellenfeste Unsterblichkeit in Welttresoren.', originTitle: 'Cloud-Nation vollendet' },
-      super_seawall: { label: 'Megadeiche erhöhen & Neuland trockenpumpen', outcome: 'Hohe Wellenbrecher hielten Dünung ab und bewahrten trockene Viertel.', originTitle: 'Megadeich-Festung' },
-      floating_city: { label: 'Modulare Schwimmstadt-Decks über Brandung heben', outcome: 'Schwimmende Stahlviertel stiegen mühelos mit der Flut vor staunenden Gästen.', originTitle: 'Schwimmstadt steigt auf', fallbackOutcome: 'Auf Notschulden gestützt schweißten Trupps Schwimmdecks knapp über die Flut.' },
-      wait_and_see: { label: 'Tägliche Kajak-Fahrt zum Nationalsport erklären', outcome: 'Ruderform erreichte Olympia-Reife, während Wellen an Türrahmen leckten.', originTitle: 'Zweiter Flut-Aufschub' },
+      cloud_nation: { label: 'In eine souveräne Cloud-Nation umziehen', outcome: 'Staatlichkeit gewann wellenfeste Unsterblichkeit auf Auslandsservern; Ältere blieben wehmütig.', originTitle: 'Cloud-Nation vollendet' },
+      wait_and_see: { label: 'An Land auf Schwimmstadt-Tech 2062 warten', outcome: 'Etats blieben an Land und die Ruderform glänzte; ein letztes Küstenfenster bleibt noch.', originTitle: 'Zweiter Flut-Aufschub' },
     },
   },
   sea_level_warning_2062: {
     title: 'Letzter Meeresspiegel-Alarm #3: Nur noch der Funkturm ragt heraus',
-    text: 'Palmkronen auf der höchsten Sandbank dienen Möwen als Treibholz; nur noch die rote Funkspitze ragt aus schäumenden Wogen. Letzter Aufruf vor der 2070-Frist: digitalisieren, Pazifik aussperren oder abheben.',
+    text: 'Palmkronen auf der höchsten Sandbank dienen Möwen als Treibholz; nur noch die rote Funkspitze ragt aus schäumenden Wogen. Letzter Aufruf vor der 2070-Frist: eine Schwimmstadt über die Wellen heben oder die Geschichte das Riff umtaufen lassen.',
     media: { state: 'Tiefliegende Insel erreicht letztes Entscheidungsfenster', market: 'Cloud-Staat und Schwimmarchen gehen in den Endspurt', tabloid: 'Einziger trockener Quadratmeter der Hauptstadt liegt auf dem Funkdach' },
     options: {
-      cloud_nation: { label: 'Volle Cloud-Nation & Gastland-Pacht aktivieren', outcome: 'Selbst wenn Palmen sinken, lebt {country} als erste Cloud-Republik weiter.', originTitle: 'Cloud-Republik-Arche' },
-      super_seawall: { label: 'Letzte Superdeich-Fluttore jetzt schließen', outcome: 'Trupps riegelten den Ring gegen tosende Wogen ab und retteten Häuser.', originTitle: 'Letzter Deich-Schluss' },
-      floating_city: { label: 'Schwimmstadt-Schub aktivieren & Wellen abheben', outcome: 'Ganze Viertel schwammen stolz über der Brandung und schrieben Schicksal neu.', originTitle: 'Finale Schwimmstadt', fallbackOutcome: 'Unter höchster Schuldenlast hoben Stahlpontons Kernviertel über die Wogen.' },
-      wait_and_see: { label: 'Schnorchel verteilen und auf 2070-Flut warten', outcome: 'Angesichts der nahenden Frist fröstelte Stille kälter als Meerwasser.', originTitle: 'Letzte Rettung verpasst' },
+      floating_city: { label: 'Schwimmstadt-Decks über die Wellen heben', outcome: 'Ganze Viertel schwammen über der Brandung und schrieben Schicksal neu – zu hohen Etat- und Ökokosten.', originTitle: 'Finale Schwimmstadt', fallbackOutcome: 'Unter höchster Schuldenlast hoben letzte Stahlpontons Kernviertel über die Wogen.' },
+      wait_and_see: { label: 'Reserven sparen & gegen die 2070-Flut wetten', outcome: 'Ohne Megaschuld blieben Kassen ruhiger, doch die Stille vor der 2070-Flut war eisig.', originTitle: 'Letzte Rettung verpasst' },
     },
   },
   sea_coral_nursery_dividend: {

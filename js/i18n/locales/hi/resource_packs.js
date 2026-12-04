@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (hi).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'बाहरी मूँगा अंतरीप',
+    asset: 'गहरे बर्थ अधिकार',
+    chokePoint: 'साप्ताहिक आपूर्ति जलमार्ग',
+    localLobby: 'जहाज़-होटल संघ',
+    exportPartner: 'मुख्यभूमि कोल्ड-चेन केंद्र',
+    crisisTrigger: 'तूफ़ान-रुके जहाज़ फेरे',
+    megaproject: 'तैरता तरंग-रोधी ग्रिड',
+    folkSaying: 'हवा बजट से तेज़ पलटती है',
+    globalNiche: 'ब्लू-कार्बन नौवहन',
+    era3Dream: 'स्व-ऊर्जित मूँगा एटॉल',
+  },
+  landlocked: {
+    geoFeature: 'अंतर्देशीय जलसंभर दर्रे',
+    asset: 'बंधित ड्राई-पोर्ट यार्ड',
+    chokePoint: 'सीमावर्ती रेल गेज बदलाव',
+    localLobby: 'पारगमन ट्रक संघ',
+    exportPartner: 'संधि पारगमन साझेदार',
+    crisisTrigger: 'सीमा-शुल्क टोल वृद्धि',
+    megaproject: 'सदाबहार आधार सुरंग',
+    folkSaying: 'पहाड़ी रेल ही जीवनरेखा है',
+    globalNiche: 'ड्राई-पोर्ट माल रिले',
+    era3Dream: 'कार्गो एयरशिप स्काई-पोर्ट',
+  },
+  microstate: {
+    geoFeature: 'सीढ़ीदार सघन ढलान',
+    asset: 'फुर्तीले पंजीकरण चार्टर',
+    chokePoint: 'दुर्लभ नगर भूमि रकबा',
+    localLobby: 'बुटीक तिजोरी मालिक',
+    exportPartner: 'सप्ताहांत पड़ोसी सैलानी',
+    crisisTrigger: 'विदेशी कर नियम बदलाव',
+    megaproject: 'बहुमंज़िला गुफा जिला',
+    folkSaying: 'एक छींक से संसद हिलती है',
+    globalNiche: 'बुटीक एस्क्रो मंच',
+    era3Dream: 'ऊर्ध्वाधर उद्यान नगर-राज्य',
+  },
+  minerals: {
+    geoFeature: 'अयस्क-समृद्ध पठारी घाटी',
+    asset: 'दुर्लभ-धातु शोधन लाइनें',
+    chokePoint: 'टेलिंग्स तालाब ढुलाई रेल',
+    localLobby: 'खनन सिंडिकेट यूनियन',
+    exportPartner: 'वैश्विक बैटरी-सेल खरीदार',
+    crisisTrigger: 'धातु-भाव अचानक गिरावट',
+    megaproject: 'शून्य-अपवाह स्मेल्टर पार्क',
+    folkSaying: 'पत्थर चमके तो क्रेन उठे',
+    globalNiche: 'ट्रेसेबल मिश्रधातु शोधन',
+    era3Dream: 'कक्षीय अयस्क समाशोधन केंद्र',
+  },
+  oil: {
+    geoFeature: 'अवसादी कच्चे तेल बेसिन',
+    asset: 'संप्रभु हाइड्रोकार्बन कोष',
+    chokePoint: 'मुख्य पाइपलाइन मैनिफोल्ड',
+    localLobby: 'पेट्रोकेमिकल गठजोड़',
+    exportPartner: 'विदेशी रिफाइनरी बेड़े',
+    crisisTrigger: 'बैरल-दाम तीव्र गिरावट',
+    megaproject: 'हरित-हाइड्रोजन कार्बन केंद्र',
+    folkSaying: 'पंप चलते ही कल की बुवाई करो',
+    globalNiche: 'अल्प-उत्सर्जन ईंधन फ़ीडस्टॉक',
+    era3Dream: 'पुनर्नियोजित भू-तापीय कुएँ',
+  },
+  populous: {
+    geoFeature: 'सघन जलोढ़ मैदान',
+    asset: 'विशाल घरेलू उपभोक्ता आधार',
+    chokePoint: 'महानगरीय जल पाइपलाइन',
+    localLobby: 'कारखाना-श्रम गुट',
+    exportPartner: 'अंतरराष्ट्रीय खुदरा खरीदार',
+    crisisTrigger: 'अनाज-ग्रिड चरम दबाव',
+    megaproject: 'अंतर-घाटी जल-सेतु जाल',
+    folkSaying: 'बचा हर प्याला नदी भरता है',
+    globalNiche: 'पूर्ण-स्तरीय विशाल कारखाने',
+    era3Dream: 'जाम-मुक्त हरित महानगर',
+  },
+};
+
+export default RESOURCE_PACKS;

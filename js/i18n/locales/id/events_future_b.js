@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_ID = {
     media: { state: 'Paket retensi talenta riset strategis naik tajam', market: 'Tunjangan ilmuwan senior dan hunian kampus mendaki', tabloid: 'Kepala lab habiskan parsel buah rival bareng mahasiswa lalu tetap bertahan' },
     options: {
       double_lab_housing_grants: { label: 'Lipatgandakan hibah riset dan perumahan dosen', outcome: 'Tim setia brilian tetap bertahan, menjaga lampu lab terus menyala.', originTitle: 'Ledakan Retensi Riset' },
-      bribe_back_with_secret_grants: { label: 'Pertahankan pimpinan kunci lewat bonus Swiss senyap', outcome: 'Lab menjaga talenta diam-diam selagi kas rahasia menebal sedikit.', originTitle: 'Tunjangan Talenta Senyap' },
+      bribe_back_with_secret_grants: { label: 'Pertahankan pimpinan kunci lewat bonus Swiss senyap', outcome: 'Lab menjaga talenta diam-diam selagi kas rahasia menebal sedikit.', originTitle: 'Tunjangan Talenta Senyap', fallbackOutcome: 'Brankas Swiss terlalu tipis menandingi tawaran; dua ilmuwan utama berkemas rapi menuju lab tepi pantai.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_ID = {
     media: { state: 'Penyaringan biosekuriti perbatasan mengetat atas KI genetik', market: 'Pemindai sekuens hayati cepat pelabuhan terpasang luas', tabloid: 'Anjing pelacak bea cukai raih medali usai endus mug kopi dingin mencurigakan' },
     options: {
       prosecute_data_brokers_publicly: { label: 'Adili mata-mata secara terbuka demi hukum riset', outcome: 'Pengadilan bersih soraki supremasi hukum transparan di seluruh kampus.', originTitle: 'Sidang Terbuka Bio-Mata-Mata' },
-      hush_leak_with_swiss_vault: { label: 'Selesaikan diam-diam dan kubur bocoran via dana Swiss', outcome: 'Berita utama tetap tanpa noda—selagi buku kas rahasia menambah daya ungkit.', originTitle: 'Bocoran Hayati Dibungkam' },
+      hush_leak_with_swiss_vault: { label: 'Selesaikan diam-diam dan kubur bocoran via dana Swiss', outcome: 'Berita utama tetap tanpa noda—selagi buku kas rahasia menambah daya ungkit.', originTitle: 'Bocoran Hayati Dibungkam', fallbackOutcome: 'Brankas Swiss kehabisan uang tutup mulut; foto mug termos itu tampil tepat waktu di siaran berita malam.' },
     },
   },
   tech_agi_singularity_dawn: {

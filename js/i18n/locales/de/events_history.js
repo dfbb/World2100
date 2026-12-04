@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_buffered: 'Starke Realwirtschaft und Tech-Talente fingen den Ausverkauf auf – und angelten billige Ingenieure.',
         outcome_bruised: 'Dünne Tech-Parks knickten unter Verlusten ein, neue Softwarebüros zogen Leuchtschilder ab.',
       },
+      poach_dotcom_engineers: { label: 'Entlassene Coder per Schnellvisum abwerben', outcome: 'Heimindizes wackelten, Labore stellten Ex-Papiermillionäre zum halben Lohn ein.', originTitle: 'Dotcom-Talentabwerbung', fallbackOutcome: 'Enge Kanäle hielten Zuzug klein und holten nur wenige Ehemalige heim.' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_held: 'Feste Nerven und alliierter Radartausch stellten ruhige Himmel und Haltung rasch wieder her.',
         outcome_rattled: 'Plötzlicher Luftraumschock verhedderte Frachtpläne und drückte Handel wie Zuversicht.',
       },
+      keep_civil_aviation_rights: { label: 'Sonderkontrollen befristen & Reisen offen halten', outcome: 'Reisende behielten Schuhe und Würde, Sicherheitschefs tobten in Anhörungen.', originTitle: 'Sicherheits-Auslaufklausel', fallbackOutcome: 'Blank liegende Nerven stutzten das Gesetz auf verschonte Taschenbücher.' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_deterred: 'Starke Bereitschaft und schroffe Linien ließen Konvois zögern und hielten Verluste klein.',
         outcome_shocked: 'Überwältigende Luftmacht durchbrach Pässe und traf Wirtschaft, Moral und Ordnung hart.',
       },
+      seek_tribal_neutrality_pact: { label: 'Neutralitätskorridor mit Ältesten vermitteln', outcome: 'Täler blieben ruhiger, Falken schmähten den Pakt als höfliche Kapitulation.', originTitle: 'Stammes-Neutralitätspakt', fallbackOutcome: 'Drei Kannen Tee kauften einen fragilen Maultierpfad für Wintermehl.' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_upgraded: 'Hohe Techreife und Kapitaltiefe hoben Werke sauber in fette Margen empor.',
         outcome_hollowed: 'Billigimporte fegten Montageaufträge weg und verdunkelten Rostgürtel-Läden.',
       },
+      impose_safeguard_quotas: { label: 'Schutzquoten für alte Textilwerke verhängen', outcome: 'Fabrikstädte hielten Schichten, Kaufhaus-Socken wurden still etwas teurer.', originTitle: 'Werk-Schutzquoten', fallbackOutcome: 'Zöllner stempelten bescheidene Saisonpuffer auf importierte Garnballen.' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_insulated: 'Tiefe Reserven und flinke Märkte fingen Zuflüsse auf und hoben Prestige.',
         outcome_pressured: 'Die Schwerkraft des Riesenblocks drückte kleine Exporteure mit Kursreibung.',
       },
+      shadow_euro_clearing_corridor: { label: 'Offshore-Euro-Clearing für Gebühren öffnen', outcome: 'Eigene Münzen blieben, die Finanzmeile zog halbes Kontinental-Clearing an.', originTitle: 'Offshore-Euro-Clearing', fallbackOutcome: 'Enge Kanäle beschränkten den Start auf Doppelwährungs-Automaten für Gäste.' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_deterred: 'Starke Abschreckung oder Karten verhinderten Kollaps und hoben Prestige unter Druck.',
         outcome_shocked: 'Überwältigende Schlagkraft zerstörte Verkehrsadern und löste Wirtschaftssturz aus.',
       },
+      open_un_inspector_corridors: { label: 'Offene Lager-Touren für Prüfer livestreamen', outcome: 'Kameras fanden nur alten Dünger; Falken knurrten, Gesandte lenkten ein.', originTitle: 'Offene Prüfer-Touren', fallbackOutcome: 'Prüfer knipsten staubige Schlösser und flogen mit vorsichtigen Fußnoten heim.' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_contained: 'Solide Reserven und Bürgersinn brachen Ketten früh und hoben Lebenserwartung.',
         outcome_strained: 'Enge Stationen und knappe Etats verunsicherten Läden und drückten Komfort.',
       },
+      keep_ports_open_with_masks: { label: 'Häfen mit Masken & Selbstchecks offen halten', outcome: 'Kais und Malls brummten weiter, Klinik-Hotlines blinkten die ganze Nacht rot.', originTitle: 'Offene Häfen & Masken', fallbackOutcome: 'Kontrollen blieben locker, Apotheken waren schon mittags ohne Masken.' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_resilient: 'Volle Kassen bauten rasch Deiche und Bojen, stellten Lebensgrundlagen und Ruhm her.',
         outcome_scarred: 'Geldmangel ließ Hafenstädte jahrelang vernarbt, Fischereierlöse sanken.',
       },
+      relocate_towns_inland: { label: 'Tiefe Dörfer landeinwärts umsiedeln & Mangroven', outcome: 'Mangroven schützten günstig die Brandung, Fischer seufzten oben am Hügel.', originTitle: 'Dorfumsiedlung ins Inland', fallbackOutcome: 'Knappe Mittel schufen einige trockene Zeltterrassen über der Flutmarke.' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_exempted: 'Einfluss oder Blöcke sicherten großzügige Ausnahmen – Fabriken sparten, Grüne zürnten.',
         outcome_pressured: 'Diplomatiedruck erzwang teure Ofen-Nachrüstung und hob Ökologie auf echte Kosten.',
       },
+      pilot_domestic_clean_standards: { label: 'Heimische Effizienz-Piloten für Saubertech starten', outcome: 'Schlote wurden merklich klarer, Schwerindustrie klebte Stromzettel ans Haus.', originTitle: 'Saubertech-Effizienzpilot', fallbackOutcome: 'Bescheidene Labore tauschten erst mal Flur-Glühbirnen im Ministerium.' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_deterred: 'Starke Kräfte, Bündnisschirme oder Parität beruhigten Nerven und stärkten Wehr.',
         outcome_rattled: 'Dünne Abwehrdeckung bescherte Händlern kalten Schweiß und drückte Moral.',
       },
+      open_six_party_hotline: { label: 'Sechser-Hotline öffnen & Stopp-Gespräche starten', outcome: 'Märkte atmeten leise auf, Generäle murrten über verschobene Radaretats.', originTitle: 'Sechser-Hotline', fallbackOutcome: 'Gesandte tauschten steife Memos über knisternde Leitung – Händler ruhiger.' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_pivoted: 'Tiefe F&E und Kapital schwenkten Plattformen glatt in smarte Geräte.',
         outcome_disrupted: 'Hardware-Nostalgie sperrte App-Welten aus und ließ Flaggschiff-Gewinne abstürzen.',
       },
+      license_touch_os_early: { label: 'Tastenlinien streichen & Touch-OS früh lizenzieren', outcome: 'Abschreibungen schmerzten hart, Ingenieure retteten Platz in der Touch-Ära.', originTitle: 'Früher Touch-OS-Schwenk', fallbackOutcome: 'Hektische Labore lieferten ein klobiges Schiebehandy mit Tasten und Stift.' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_buffered: 'Dicke Kassenpuffer und Realwirtschaft absorbierten Giftpapiere gelassen.',
         outcome_frozen: 'Überhebelte Banken erstickten über Nacht, froren Jobs ein und trieben Schulden.',
       },
+      guarantee_retail_deposits: { label: 'Hoch verschulden & nur Kleinsparer absichern', outcome: 'Schlangen verschwanden, Staatsschuld sprang unter Auslandsklagen steil hoch.', originTitle: 'Kleinsparer-Schutzschild', fallbackOutcome: 'Gedeckelte Garantien dämpften Panik leicht, Sparer hoben Teilbeträge ab.' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_anchored: 'Tiefe Kassen und starke Exporte verankerten Währung und Regionalprestige.',
         outcome_drained: 'Deckung fremder Defizite drückte Heimkassen und brachte wütende Kommentare.',
       },
+      insist_on_treaty_haircuts: { label: 'Blankoschecks verweigern & Schuldenschnitt fordern', outcome: 'Steuerzahler jubelten daheim, Südblätter zeichneten strenge Rechentabellen.', originTitle: 'Strenge Schnitt-Linie', fallbackOutcome: 'Morgengrauen-Gespräche brachten nur eine frostige Fristverlängerung.' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_rerouted: 'Starke Bahnnetze und ruhige Lenkung lösten Staus und brachten Öko-Plus.',
         outcome_grounded: 'Dünne Schienen ließen Delegierte stranden und drückten Reiseumsätze.',
       },
+      subsidize_airlines_and_hotels: { label: 'Hotels bezuschussen & Neustartregeln lockern', outcome: 'Gestrandete lächelten am Gratisbüfett, Etat und Aschefilter glühten durch.', originTitle: 'Airline- & Hotelhilfe', fallbackOutcome: 'Dünne Kassen zahlten kaum mehr als Terminaldecken und Instantkaffee.' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_stabilized: 'Dicke Kassenpolster und ruhige Institutionen fingen Druck ohne Bruch auf.',
         outcome_fractured: 'Leere Kassen überbrückten tiefe Gräben nicht und lähmten Alleen teuer.',
       },
+      fast_track_municipal_elections: { label: 'Kommunalwahlen vorziehen & Druck ablassen', outcome: 'Hashtags wurden Wahlflyer – mehr Freiheit trotz holprigem Übergang.', originTitle: 'Vorgezogene Lokalwahl', fallbackOutcome: 'Eilige Urnen wählten einen Pilotrat voller unermüdlicher Mikroblogger.' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_hardened: 'Spitzeningenieure härteten Deiche und zündeten fortschrittliche Netztechnik.',
         outcome_crisis: 'Rasche Abschaltungen überholten Ersatzbau und trafen Industrie wie Ökologie.',
       },
+      import_emergency_lng_bridge: { label: 'Blöcke abschalten & teures Not-LNG kaufen', outcome: 'Lichter blieben an, während Tankerrechnungen und Rußkurven abhoben.', originTitle: 'Not-LNG-Brücke', fallbackOutcome: 'Knappe Schiffe zwangen staubige Kohlekessel durch den Hochwinter.' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_leveraged: 'Solide Frachtprognosen machten den Hafen zur regen Regional-Goldgrube.',
         outcome_indebted: 'Dünner Frachtfluss machte Staatstilgung zu zähen Haushaltskopfschmerzen.',
       },
+      co_finance_domestic_feeder_rail: { label: 'Ohne Langpacht eigene Zubringerbahn bauen', outcome: 'Kaisouveränität blieb makellos, doch Eigenbau rollte im Bummelzug-Tempo.', originTitle: 'Heimische Zubringerbahn', fallbackOutcome: 'Knappe Etats reichten für neue Schwellen und Fahrpläne an alten Bahnhöfen.' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_sovereign_fund: 'Reiche Staatsersparnisse glätteten Ölverluste ganz ohne Gehaltskürzung.',
         outcome_budget_crunch: 'Leere Rücklagen erzwangen harte Subventionsschnitte und Kursruckler.',
       },
+      devalue_and_push_non_oil_exports: { label: 'Währung abwerten für Nicht-Öl-Exporte', outcome: 'Importwaren wurden schmerzhaft teuer, lokale Betriebe holten frische Orders.', originTitle: 'Nicht-Öl-Exportschwenk', fallbackOutcome: 'Kurssprünge schreckten Käufer, Agrar- und Serviceexporte zogen leicht an.' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_funded: 'Einfluss und Blöcke lösten hartes Geld für Korallenschutz und Öko.',
         outcome_exposed: 'Leere Zusagen ließen steigende Fluten lauter an Strände klopfen.',
       },
+      issue_blue_sovereignty_bonds: { label: 'Jetzt eigene blaue Küstenschutz-Anleihen ausgeben', outcome: 'Ohne Warten auf Geber wuchsen Deiche früh – samt sauberer Zinslast.', originTitle: 'Blaue Staatsanleihen', fallbackOutcome: 'Vorsichtige Käufer deckten gerade den ersten Ring aus Gezeitenbojen.' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_attracted: 'Verlässliche Regeln zogen abwandernde Banken und Fracht direkt in Kassen.',
         outcome_tangled: 'Kanal-Verhedderung bremste fragile Lieferketten und drückte Wachstum.',
       },
+      offer_fast_track_ferry_waivers: { label: 'Temporäre Fähr-Zollbefreiung bezuschussen', outcome: 'Frischer Fisch und Käse kamen pünktlich, Vertragsjuristen hoben Brauen.', originTitle: 'Fähr-Zollbefreiung', fallbackOutcome: 'Häfen öffneten eine schmale Nacht-Expressspur für Kühl-Lkw.' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_rerouted: 'Flinke Exporteure & Nachfrage machten Zollmauern zum Tech-Sprungbrett.',
         outcome_squeezed: 'Zollmauern bissen direkt in knappe Margen und kürzten Schichten.',
       },
+      negotiate_bilateral_exemptions: { label: 'Große Agrarkäufe gegen Zollausnahmen tauschen', outcome: 'Exporteure atmeten auf, Falken verspotteten den höflichen Einkaufszettel.', originTitle: 'Bilaterale Zollausnahme', fallbackOutcome: 'Gesandte brachten vage Ausnahmebriefe heim – genug gegen Hafenpanik.' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_reclaimed: 'Stabile Führung lenkte Billigstrom und GPUs sauber in Unilabore.',
         outcome_stranded: 'Überdimensionierte Staudämme standen leer, als Miner über Nacht flohen.',
       },
+      convert_hangars_to_render_farms: { label: 'Alte Minen in VFX-Renderfarmen umbauen', outcome: 'Brüllende GPUs renderten Monsterfilme statt Coins – Strom hoch, BIP flotter.', originTitle: 'Mine-zu-Render-Schwenk', fallbackOutcome: 'Ein paar Hangars vermieteten Karten an Uni-Wettermodelle fürs Stromgeld.' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_buffered: 'Tiefe Puffer und volle Kassen segelten ruhig durch zwei Stau-Wochen.',
         outcome_delayed: 'Just-in-time-Linien stockten kurz und trieben Großhandelspreise hoch.',
       },
+      airlift_critical_parts_express: { label: 'Eil-Frachtjets für wichtige Teile chartern', outcome: 'Werke und Kliniken liefen durch, Frachtrechnungen und Jetruß stiegen mit.', originTitle: 'Not-Luftbrücke für Teile', fallbackOutcome: 'Knappes Geld charterte zwei Altfrachter mit Insulin und Espressobohnen.' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_held: 'Alliierte Rückendeckung und zähe Abwehr hielten Städte unter Weltachtung.',
         outcome_strained: 'Energieausfall und Isolation trafen Ausstoß und Bürgerruhe hart.',
       },
+      broker_emergency_grain_corridor: { label: 'Kornkorridore & Winter-Heizhilfe vorziehen', outcome: 'Brot und Heizung blieben stabil, Generäle sahen Wehretats schrumpfen.', originTitle: 'Kornkorridor-Hilfe', fallbackOutcome: 'Grenzzüge krochen langsam und hielten Mehl unter Panikpreisen.' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_defended: 'Volle Reserven und geringe Auslandsschuld wischten Abflüsse glatt weg.',
         outcome_devalued: 'Spekulanten durchbrachen dünne Reserven und trieben Importpreise.',
       },
+      float_currency_for_exporters: { label: 'Kurs freigeben für Reserven & Exporte', outcome: 'Exporteure und Hotels jubelten, Importkaffee verdoppelte sich über Nacht.', originTitle: 'Freier Wechselkurspuffer', fallbackOutcome: 'Nach nervösem Monat blieben Tresore heil, ganz ohne Gold zu verbrennen.' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_augmented: 'Starke Techbildung machte Basismodelle zum Produktivitäts-Jet im Export.',
         outcome_displaced: 'Einstiegs-Bürojobs bauten Schichten schnell ab und trübten Angestellten-Ruhe.',
       },
+      certify_human_crafted_services: { label: '„100 % Menschenhand“-Servicehubs prüfen', outcome: 'Bot-müde Kunden zahlten Aufpreis, doch Spitzen-KI hing einen Schritt zurück.', originTitle: 'Menschenhand-Siegel', fallbackOutcome: 'Verbände druckten „Null Halluzination“-Sticker für nervöse Stammkunden.' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_essential: 'Unersetzbare Nischentech & Offenheit machten Fremdsubventionen zu Lizenzgeld.',
         outcome_sidelined: 'Ohne eigene Engpass-Technik saugten Riesenschecks Aufträge ab.',
       },
+      sign_multilateral_chip_commons: { label: 'Statt Nadelöhr-Drohung offene Chippakte wählen', outcome: 'Gipfelsäle klatschten warm, im Subventionskrieg fehlte jedoch ein Hebel.', originTitle: 'Offener Chip-Verbund', fallbackOutcome: 'Gesandte klatschten höflich fürs Foto und förderten weiter eigene Fabs.' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_DE = {
         outcome_monetized: 'Reicher Grünstrom und flinker Netzausbau prägten Steuern & Techgewicht.',
         outcome_browned_out: 'Überbuchte Umspannwerke flackerten in Sommernächten zum Wählerärger.',
       },
+      mandate_waste_heat_district_grid: { label: 'Neue Racks deckeln & Abwärme ins Netz speisen', outcome: 'Bürger duschten mit GPU-Abwärme, Cloudriesen besichtigten Wüstenflächen.', originTitle: 'Server-Abwärmenetz', fallbackOutcome: 'Enge Etats legten Gratis-Heizwärme in zwei Blöcke neben dem Rechenpark.' },
     },
   },
   hist_2025_lunar_south_pole_race: {

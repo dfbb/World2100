@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (de).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact nominative phrases with distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'Außenriff-Landzungen',
+    asset: 'Tiefwasser-Kairechte',
+    chokePoint: 'Wochen-Versorgungsrouten',
+    localLobby: 'Reeder-Hotelligen',
+    exportPartner: 'Festland-Kühlketten',
+    crisisTrigger: 'Sturm-Schiffsausfall',
+    megaproject: 'Schwimm-Wellenbrecher',
+    folkSaying: 'Wind dreht schneller als Etats',
+    globalNiche: 'Blaukarbon-Schifffahrt',
+    era3Dream: 'Autarke Riff-Atolle',
+  },
+  landlocked: {
+    geoFeature: 'Wasserscheiden-Pässe',
+    asset: 'Zoll-Trockenhäfen',
+    chokePoint: 'Grenz-Spurwechsel',
+    localLobby: 'Transit-Spediteure',
+    exportPartner: 'Vertrags-Transitpartner',
+    crisisTrigger: 'Zolltor-Mautsprung',
+    megaproject: 'Allwetter-Basistunnel',
+    folkSaying: 'Ohne Küste trägt die Schiene alles',
+    globalNiche: 'Trockenhafen-Relais',
+    era3Dream: 'Frachtluftschiff-Hubs',
+  },
+  microstate: {
+    geoFeature: 'Steile Stadtterrassen',
+    asset: 'Flinke Register-Charta',
+    chokePoint: 'Knappe Baufläche',
+    localLobby: 'Boutique-Tresorhalter',
+    exportPartner: 'Nahe Wochenendgäste',
+    crisisTrigger: 'Fremder Steuerwechsel',
+    megaproject: 'Felskavernen-Viertel',
+    folkSaying: 'Ein Nieser bewegt das Plenum',
+    globalNiche: 'Boutique-Treuhandforen',
+    era3Dream: 'Garten-Hochhausstadt',
+  },
+  minerals: {
+    geoFeature: 'Erzreiche Hochbecken',
+    asset: 'Edelmetall-Raffinerien',
+    chokePoint: 'Abraum-Erzbahnen',
+    localLobby: 'Bergbau-Syndikate',
+    exportPartner: 'Globale Zellkäufer',
+    crisisTrigger: 'Spotmetall-Preisrutsch',
+    megaproject: 'Nullabfluss-Hüttenpark',
+    folkSaying: 'Boomt der Stein, steigen Kräne',
+    globalNiche: 'Prüfbare Legierungen',
+    era3Dream: 'Orbital-Erzbörse',
+  },
+  oil: {
+    geoFeature: 'Sediment-Ölbecken',
+    asset: 'Rohstoff-Staatsfonds',
+    chokePoint: 'Stamm-Pipelineknoten',
+    localLobby: 'Petrochemie-Konsortien',
+    exportPartner: 'Übersee-Raffinerien',
+    crisisTrigger: 'Fasspreis-Blitzsturz',
+    megaproject: 'Grünwasserstoff-Hub',
+    folkSaying: 'Säe morgen, solange Pumpen laufen',
+    globalNiche: 'Emissionsarmer Rohstoff',
+    era3Dream: 'Geothermie-Altsonden',
+  },
+  populous: {
+    geoFeature: 'Dichte Schwemmebenen',
+    asset: 'Riesen-Binnenmarkt',
+    chokePoint: 'Megastadt-Wasserrohre',
+    localLobby: 'Fabrik-Arbeitsblöcke',
+    exportPartner: 'Weltweite Handelsketten',
+    crisisTrigger: 'Korn-und-Netz-Spitze',
+    megaproject: 'Verbund-Aquäduktnetz',
+    folkSaying: 'Gesparte Becher füllen Flüsse',
+    globalNiche: 'Vollskala-Fabriken',
+    era3Dream: 'Staufreie Öko-Megastadt',
+  },
+};
+
+export default RESOURCE_PACKS;

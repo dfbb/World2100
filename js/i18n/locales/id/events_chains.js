@@ -14,6 +14,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Modul tata kelola pintar masuk jeda audit rekursif dalam', market: 'Perusahaan peranti kepatuhan catat permintaan singkat melonjak', tabloid: 'PM AI membacakan digit pi di layar sidang demi kuasai mimbar' },
     options: {
       patch_filibuster_bug: { label: 'Tambal pengatur waktu pidato dan mulai ulang paksa', outcome: 'Sistem kembali bernapas, meski AI mulai menggerutu halus di log galat.', originTitle: 'Tambalan Filibuster AI' },
+      route_memos_to_deputies: { label: 'Alihkan memo mendesak kembali ke staf manusia', outcome: 'Stempel karet kembali berdebam mulus sementara rak peladen mendingin dengan tenang.', originTitle: 'Cadangan Meja Kertas' },
     },
   },
   chain_ai_pm_act3: {
@@ -22,6 +23,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Kesepakatan tata kelola manusia-AI tetapkan aturan istirahat', market: 'Pendingin cair dan perawatan peladen raih kontrak jangka panjang', tabloid: 'PM AI membalas singkat "Dibaca 00:01" pada pesan menteri hari Minggu' },
     options: {
       negotiate_cpu_weekend: { label: 'Sahkan Pakta Tidur Luring Hari Minggu', outcome: 'Algoritma kembali berdengung daring dan mengajari manusia berhenti berkirim pesan lewat pukul enam.', originTitle: 'Pakta Akhir Pekan AI' },
+      hire_backup_weekend_cluster: { label: 'Danai klaster cadangan untuk giliran 24/7', outcome: 'Portal warga tak pernah tidur, meski tagihan listrik dan kipas pendingin menderu keras.', originTitle: 'Rotasi Peladen Cadangan' },
     },
   },
   chain_robot_weekend_act1: {
@@ -39,6 +41,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Dividen produktivitas hadirkan jadwal luwes empat hari', market: 'Perhotelan akhir pekan dan perlengkapan luar ruang menguat', tabloid: 'Pemancing padati tepi sungai sebelum pukul 9 Jumat hingga dermaga penuh' },
     options: {
       declare_four_day_week: { label: 'Jadikan akhir pekan tiga hari kebijakan resmi', outcome: 'Warga berseri tanpa henti saat ruang rapat menatap cemas grafik lembur.', originTitle: 'Pekan Kerja Empat Hari' },
+      pay_friday_retraining_stipend: { label: 'Ubah Jumat jadi pelatihan ulang tek berbayar', outcome: 'Pemancing menghela napas soal pasang surut, namun sertifikat robotika memenuhi tiap aula.', originTitle: 'Pelatihan Ulang Jumat Berbayar' },
     },
   },
   chain_robot_weekend_act3: {
@@ -47,6 +50,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Kerangka dividen otomasi danai pembayaran rumah tangga universal', market: 'Permintaan konsumen stabil berkat transfer rumah tangga rutin', tabloid: 'Warga ajukan petisi perluas dividen tuna robot untuk kucing kampung' },
     options: {
       enact_robot_ubi_dividend: { label: 'Pajaki komputasi robot untuk dividen universal', outcome: 'Robot berputar ceria selagi manusia mencairkan cek dividen dalam harmoni mulus.', originTitle: 'Dividen UBI Robot' },
+      fund_worker_coop_robot_shares: { label: 'Beri pekerja saham di koperasi robot', outcome: 'Masinis senior berubah jadi pemilik jalur otomatis, melumasi tiap lengan dengan bangga.', originTitle: 'Saham Koperasi Robot Pekerja' },
     },
   },
   chain_longevity_pill_act1: {
@@ -64,6 +68,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Usia panjang demografis picu revisi pelik usia pensiun', market: 'Pelatihan ulang karier senior dan anuitas bergejolak tajam', tabloid: 'Magang usia delapan puluh keluhkan lowongan minta pengalaman 50 tahun' },
     options: {
       raise_retirement_to_95: { label: 'Naikkan usia pensiun demi stabilkan hitung fiskal', outcome: 'Solvabilitas bertahan tipis saat empat generasi bersantai di bilik kerja sama.', originTitle: 'Krisis Pensiun Usia 95' },
+      issue_century_pension_bonds: { label: 'Jaga usia 65 lewat obligasi pensiun 100 tahun', outcome: 'Warga sembilan puluhan menurunkan tongkat dan mengirim tagihan santun ke tahun 2125.', originTitle: 'Obligasi Pensiun Seabad' },
     },
   },
   chain_longevity_pill_act3: {
@@ -72,6 +77,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pungutan kekayaan antargenerasi stabilkan pensiun jangka panjang', market: 'Perwalian keluarga bergegas tata ulang portofolio multiabad', tabloid: 'Taipan 120 tahun pura-pura pikun ringan saat petugas pajak hitung aset' },
     options: {
       levy_immortal_wealth_tax: { label: 'Pungut pajak kekayaan seabad untuk pensiun muda', outcome: 'Angkatan kerja bersorak riuh saat kas pensiun kembali menghangat.', originTitle: 'Pajak Kekayaan Abadi' },
+      incentivize_early_estate_trusts: { label: 'Beri insentif perwalian yang danai pemuda dini', outcome: 'Para taipan menempelkan namanya di asrama mahasiswa dan lab sembari menghemat pajak.', originTitle: 'Dana Abadi Warisan Dini' },
     },
   },
   chain_cloud_backup_act1: {
@@ -89,6 +95,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Residensi digital lintas batas tarik pendiri jarak jauh dunia', market: 'Pendapatan verifikasi identitas digital catat surplus gesit', tabloid: 'Periset Antarktika dirikan kedai boba pesisir dari gubuk es' },
     options: {
       auction_cloud_passports: { label: 'Buka slot kewarganegaraan digital ke seluruh dunia', outcome: 'Iuran anggota membanjiri kas selagi petugas sensus menggaruk kepala.', originTitle: 'Ledakan Paspor Awan' },
+      vet_digital_fellows_strictly: { label: 'Batasi e-residensi untuk periset terseleksi', outcome: 'Total iuran tetap sederhana, namun daftarnya terbaca bak buku tahunan bergengsi.', originTitle: 'Cendekia Digital Terseleksi' },
     },
   },
   chain_cloud_backup_act3: {
@@ -97,6 +104,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pakta kedutaan digital internasional dan kedaulatan peladen diteken', market: 'Standar awan berdaulat global raih kejelasan kelembagaan', tabloid: 'Diplomat wajib kenakan sarung sepatu antistatik sebelum tur kedutaan server' },
     options: {
       sign_sovereign_server_treaty: { label: 'Sahkan Traktat Kedutaan Peladen Berdaulat', outcome: 'Kedaulatan digital meraih hukum global—membuktikan batas melampaui kilometer persegi.', originTitle: 'Pakta Kedutaan Peladen' },
+      host_decentralized_mirror_guild: { label: 'Lewati traktat via simpul cermin warga', outcome: 'Pecahan terenkripsi bersembunyi di router rumahan, membuat kurir asing kebingungan.', originTitle: 'Serikat Cermin Warga' },
     },
   },
   chain_tax_yacht_act1: {
@@ -114,6 +122,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Otoritas pelabuhan kenakan tarif kemacetan sandar mewah', market: 'Jasa perawatan laut dan pandu pelabuhan mendaki tajam', tabloid: 'Dua yacht seratus meter adu klakson angin rebutan tempat dermaga senja' },
     options: {
       charge_superyacht_parking_fee: { label: 'Pajaki tambatan superyacht per meter panjang', outcome: 'Miliarder menggerutu lalu menggesek kartu emas, membiayai tiga jembatan kota.', originTitle: 'Tarif Parkir Superyacht' },
+      dredge_vip_outer_lagoon: { label: 'Keruk laguna luar khusus bagi kapal pesiar', outcome: 'Feri belanja kembali melaju lancar sementara terumbu karang melayangkan protes bisu.', originTitle: 'Laguna Luar Kapal Pesiar' },
     },
   },
   chain_tax_yacht_act3: {
@@ -122,6 +131,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pembaruan kepatuhan ubah marina lepas pantai jadi pusat hijau', market: 'Obligasi keberlanjutan samudra biru tarik modal patuh aturan', tabloid: 'Eks makelar perusahaan cangkang pakai dasi hijau jualan obligasi terumbu' },
     options: {
       rebrand_green_finance_hub: { label: 'Ubah haluan marina ke keuangan hijau patuh aturan', outcome: 'Pertahankan modal kaya sembari melucuti stigma daftar hitam dengan elegan.', originTitle: 'Poros Keuangan Hijau' },
+      negotiate_maritime_exemptions: { label: 'Rundingkan pengecualian daftar maritim terbatas', outcome: 'Auditor pajak menghela napas kaku, namun buku pelabuhan tetap ramai dan terhormat.', originTitle: 'Pengecualian Pajak Maritim' },
     },
   },
   chain_meme_coin_act1: {
@@ -139,6 +149,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Penempatan imbal hasil digital kementerian disorot audit', market: 'Kolam token hasil tinggi tunjukkan ayunan likuiditas demam', tabloid: 'Kementerian kehabisan tinta printer karena kas terkunci di kontrak pintar' },
     options: {
       stake_ministry_budgets: { label: 'Kedipkan mata atas laba taruhan kas berbunga tinggi', outcome: 'Saldo kertas berkilau sesaat selagi sensor stabilitas mulai berbunyi bip.', originTitle: 'Demam Staking Kas' },
+      freeze_departmental_wallets: { label: 'Bekukan dompet kementerian ke brankas dingin', outcome: 'Staf meratapi cuan kertas yang lepas, tapi printer akhirnya mendapat tinta baru.', originTitle: 'Dompet Kementerian Dibekukan' },
     },
   },
   chain_meme_coin_act3: {
@@ -147,6 +158,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Perbendaharaan bubarkan token spekulatif dan pulihkan aturan', market: 'Modal berputar balik menuju surat utang berdaulat waras', tabloid: 'Menkeu tempel poster "Perbaiki Gorong-Gorong" di atas "Menuju Bulan"' },
     options: {
       unwind_crypto_with_humor: { label: 'Akui leluconnya dan cairkan kolam spekulatif', outcome: 'PDB sedikit memar, namun kejenakaan jujur memulihkan kepercayaan nasional.', originTitle: 'Pembubaran Kripto Jujur' },
+      convert_tokens_to_museum_nfts: { label: 'Tukar sisa token jadi tiket masuk museum', outcome: 'Pemegang koin nyangkut menghela napas pelan sambil melihat semua fosil dinosaurus gratis.', originTitle: 'Tiket Museum Token' },
     },
   },
   chain_wolf_mic_act1: {
@@ -164,6 +176,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Diplomasi publik jenaka cairkan gesekan KTT bilateral', market: 'Suvenir sindiran tambah warna unik dalam diplomasi', tabloid: 'Mug terlaris kantin PBB bertuliskan "Ini Masih Menyala Tidak?"' },
     options: {
       ship_self_deprecating_stickers: { label: 'Kirim paket stiker "Cek Mikrofonmu" ke luar negeri', outcome: 'Ketegangan dingin mencair seketika saat niat baik dunia menanjak.', originTitle: 'Serangan Pesona Stiker' },
+      auction_tie_for_charity: { label: 'Lelang dasi untuk amal penyelamatan laut', outcome: 'Para utusan menulis cek sambil tersenyum saat penjaga pantai tampil berompi cerah baru.', originTitle: 'Lelang Amal Dasi' },
     },
   },
   chain_wolf_mic_act3: {
@@ -172,6 +185,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Humor konstruktif jembatani sengketa maritim alot', market: 'Kesepakatan perikanan regional rampung diteken mulus', tabloid: 'Panitia hadiah puji dasi orak-arik telur sebagai instrumen damai dunia' },
     options: {
       win_accidental_peace_medal: { label: 'Terima Hadiah Mediasi Damai sambil pakai dasi itu', outcome: 'Blunder mikrofon viral matang menjadi legenda diplomasi dan prestise tinggi.', originTitle: 'Hadiah Damai Tak Sengaja' },
+      codify_blunt_talk_summit_rule: { label: 'Lewati seremoni dan gelar forum bicara blak-blakan', outcome: 'Dua jam saling sindir tertutup menuntaskan lima tahun memo yang macet.', originTitle: 'Forum Bicara Blak-Blakan' },
     },
   },
   chain_turnip_lab_act1: {
@@ -189,6 +203,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Terobosan tanaman bioluminesen picu rasa ingin tahu orbit', market: 'Lisensi taman hiburan tanaman menyala tarik banyak tanya', tabloid: 'Anak sekolah tulis esai mengaku selesaikan PR matematika pakai sinar lobak' },
     options: {
       harvest_glowing_turnips: { label: 'Pamerkan bangga lobak menyala tiga puluh kilo', outcome: 'Wartawan memicing takjub selagi peringkat sains melonjak ke atas.', originTitle: 'Lobak Menyala Raksasa' },
+      classify_greenhouse_briefly: { label: 'Tutup atap terpal dan terbitkan data keamanan', outcome: 'Tangkapan satelit gelap lagi, namun jurnal penasaran bikin peladen PDF tumbang.', originTitle: 'Terpal Atap & Pracetak' },
     },
   },
   chain_turnip_lab_act3: {
@@ -197,6 +212,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Inspeksi multilateral pastikan inovasi pertanian damai', market: 'Hasil bumi gourmet menyala bersertifikat lolos izin ekspor', tabloid: 'Ketua inspektur diam-diam kantongi dua biji lobak untuk ambang jendela' },
     options: {
       host_inspectors_turnip_stew: { label: 'Suguhi inspektur semur lobak demi jernihkan suasana', outcome: 'Lelucon global berubah menjadi diplomasi kuliner hangat dan prestise melesat.', originTitle: 'Jamuan Semur Inspektur' },
+      open_source_glow_seed_patent: { label: 'Buka kode sumber genom benih lobak menyala', outcome: 'Royalti tetap nol sementara fakultas agronomi memajang lobak Anda di buku teks.', originTitle: 'Genom Benih Menyala Terbuka' },
     },
   },
   chain_hyperloop_act1: {
@@ -214,6 +230,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Purwarupa terowongan vakum alami tunda segel dan bengkak biaya', market: 'Kontraktor transit catat penurunan nilai proyek secara hati-hati', tabloid: 'Insinyur akui satu-satunya yang tembus batas suara adalah anggaran susulan' },
     options: {
       admit_vacuum_tube_leaks: { label: 'Akui tabung bocor dan hentikan belanja tanpa dasar', outcome: 'Prestise tersandung sedikit, namun kas berhenti melempar emas ke pipa baja.', originTitle: 'Hentikan Hyperloop Bocor' },
+      rebrand_as_acoustic_wind_tunnel: { label: 'Ubah label pipa jadi terowongan angin akustik', outcome: 'Pembayar pajak mengangkat alis sementara profesor dinamika fluida menangis haru.', originTitle: 'Terowongan Angin Akustik' },
     },
   },
   chain_hyperloop_act3: {
@@ -222,6 +239,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Terowongan transit nganggur beralih jadi kebun jamur mewah otomatis', market: 'Ekspor jamur gourmet tutupi biaya teknik sipil terpendam', tabloid: 'Kritikus kuliner puji "truffle nol kpj beraroma baja bernilai miliaran"' },
     options: {
       grow_gourmet_tunnel_mushrooms: { label: 'Sulap terowongan bocor jadi kebun truffle gourmet', outcome: 'Putar haluan kreatif mengisi penuh kas dan mengangkat semangat.', originTitle: 'Keajaiban Jamur Terowongan' },
+      lease_tunnel_as_cold_data_vault: { label: 'Sewakan terowongan jadi brankas data dingin', outcome: 'Tak ada kereta supersonik datang, namun paket data menikmati teduh gratis bernilai miliaran.', originTitle: 'Brankas Data Terowongan Dingin' },
     },
   },
   chain_sky_mirror_act1: {
@@ -239,6 +257,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pembiasan cermin orbital picu keluhan cuaca kawasan', market: 'Kartu pos senja neon laris manis di toko suvenir', tabloid: 'Kepala cuaca tetangga acung payung di TV minta Anda miringkan cermin' },
     options: {
       celebrate_pink_tuesday_skies: { label: 'Jadikan Selasa Ungu festival pariwisata', outcome: 'Penjualan kartu pos melejit selagi meja luar negeri buka map hukum tebal.', originTitle: 'Langit Selasa Neon' },
+      dim_mirrors_on_tuesdays: { label: 'Redupkan cermin setiap Selasa sore', outcome: 'Pemengaruh meratapi cahaya hilang, namun monsun tetangga kembali tepat waktu.', originTitle: 'Gencatan Cermin Selasa' },
     },
   },
   chain_sky_mirror_act3: {
@@ -247,6 +266,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pakta tata kelola georekaya regional koperatif diselesaikan', market: 'Selisih asuransi cuaca pertanian menyempit dengan mulus', tabloid: 'Almanak Tani tambah catatan kaki: ajukan putar cermin tiga hari sebelumnya' },
     options: {
       share_weather_dial_codes: { label: 'Bagikan kendali remot cermin ke negara tetangga', outcome: 'Gesekan berubah menjadi diplomasi sains, mendongkrak ekologi dan prestise.', originTitle: 'Payung Langit Bersama' },
+      sell_precision_shade_credits: { label: 'Pegang kendali dan jual kredit teduh musiman', outcome: 'Tetangga menggerutu soal tagihan langit namun diam-diam memperpanjang slot Agustus.', originTitle: 'Kredit Teduh Presisi' },
     },
   },
   chain_mascot_mp_act1: {
@@ -264,6 +284,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Koleksi maskot dorong kelebihan permintaan lelang obligasi negara', market: 'Royalti pernak-pernik tebalkan pendapatan fiskal nonpajak', tabloid: 'Calo jual ulang sertifikat obligasi negara demi ambil gantungan bebek emas' },
     options: {
       sell_plushie_bond_bundles: { label: 'Paketkan boneka bebek terbatas dengan surat utang', outcome: 'Biaya pinjaman terjun bebas sementara ekonomi imut mengisi brankas publik.', originTitle: 'Ledakan Obligasi Bebek' },
+      donate_ducks_to_civic_schools: { label: 'Lewati sensasi dan bagikan bebek ke sekolah', outcome: 'Calo pulang hampa saat anak-anak menghafal anggaran publik lewat komik bebek.', originTitle: 'Bebek Kewargaan Sekolah' },
     },
   },
   chain_mascot_mp_act3: {
@@ -272,6 +293,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Dewan adopsi simbol kesantunan unik saat debat sidang', market: 'Sentimen konsumen menguat di tengah suasana sipil lebih ringan', tabloid: 'Ketua sidang pencet bebek di tengah filibuster dan ruangan bertepuk tangan' },
     options: {
       seat_mascot_on_ethics_board: { label: 'Dudukkan bebek sebagai maskot kehormatan etika', outcome: 'Teriakan sidang anjlok delapan puluh persen selagi sukacita nasional melambung.', originTitle: 'Kesantunan Bebek Karet' },
+      retire_duck_to_national_museum: { label: 'Pensiunkan bebek ke tur museum nasional', outcome: 'Debat kembali khidmat sementara mug suvenir memenuhi dana abadi warisan.', originTitle: 'Pensiun Bebek Museum' },
     },
   },
   chain_fusion_teapot_act1: {
@@ -289,6 +311,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pemanas warga mikro-fusi guncang tarif utilitas lama', market: 'Monopoli pemanas regional hadapi disrupsi tarif mendadak', tabloid: 'Grup chat gedung heboh: "ceret dinyalakan malam ini, bawa ember spa"' },
     options: {
       boil_whole_block_for_free: { label: 'Biarkan koperasi ceret warga mendidih bebas', outcome: 'Penghuni menari di aula hangat saat bos utilitas meraih obat tekanan darah.', originTitle: 'Panas Blok Fusi Gratis' },
+      meter_shared_hallway_steam: { label: 'Pasang meteran aman lorong bertarif mungil', outcome: 'Panas gratis jadi panas receh; jaringan tenang sementara penghuni mengangkat bahu.', originTitle: 'Meteran Uap Lorong' },
     },
   },
   chain_fusion_teapot_act3: {
@@ -297,6 +320,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Standar alat mikro-fusi global buka ledakan lisensi ekspor', market: 'Royalti paten peralatan bersih cetak surplus dagang melonjak', tabloid: 'Bahkan daftar barang pos Mars cantumkan ceret Anda di bagasi wajib' },
     options: {
       license_mini_fusion_appliances: { label: 'Lisensikan standar fusi meja ke seluruh dunia', outcome: 'Teknologi, ekologi, dan kas melesat bersama dalam kemenangan energi bersih.', originTitle: 'Imperium Alat Fusi' },
+      subsidize_open_grid_kettles: { label: 'Buka spesifikasi pemanas bagi kawasan dingin', outcome: 'Pendapatan royalti susut, digantikan tepuk tangan diplomatik terhangat di Bumi.', originTitle: 'Spek Terbuka Kawasan Dingin' },
     },
   },
   chain_space_hotel_act1: {
@@ -314,6 +338,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Antrean nikah orbital memanjang hingga tiga tahun ke depan', market: 'Katering gravitasi nol dan jadwal peluncuran pecahkan rekor', tabloid: 'Buket pengantin terlempar mengorbit Bumi tiga putaran sebelum tertangkap' },
     options: {
       host_zero_g_champagne_weddings: { label: 'Terus terima pernikahan dan pungut pajak angkasa', outcome: 'Pemasukan wisata melambung selagi alarm hindar tabrakan berbunyi kian cepat.', originTitle: 'Ledakan Nikah Gravitasi Nol' },
+      lease_module_for_microgravity_labs: { label: 'Sewakan separuh kubah ke lab biotek nol-G', outcome: 'Pengantin menunggu lebih lama saat ilmuwan menumbuhkan kristal mulus di kamar bulan madu.', originTitle: 'Sewa Biotek Orbital' },
     },
   },
   chain_space_hotel_act3: {
@@ -322,6 +347,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Pembersihan puing orbit aktif wujudkan layanan komersial', market: 'Premi asuransi umur satelit turun perlahan dengan mulus', tabloid: 'Tunda penyapu selamatkan sepatu tuksedo pengantin tiga tahun usai acara' },
     options: {
       launch_magnet_debris_sweepers: { label: 'Kerahkan penyapu puing magnet & tagih pengguna', outcome: 'Orbit rendah berkilau bersih selagi prestise dan teknologi menanjak.', originTitle: 'Penyapu Magnet Orbital' },
+      levy_orbital_cork_deposit_bond: { label: 'Tagih uang jaminan gabus tiap peluncuran', outcome: 'Kru luncur sigap membawa penyedot debu, mendanai jaringan pelacak darat tepat jadwal.', originTitle: 'Deposit Gabus Orbital' },
     },
   },
   chain_algo_court_act1: {
@@ -339,6 +365,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Batas penegakan prediktif picu uji materi konstitusi', market: 'Audit penjelasan algoritmik dan hak sipil jadi mendesak', tabloid: 'Pengendara buka jendela tanya arah dan langsung ditagih denda lima puluh' },
     options: {
       fine_drivers_for_thinking_illegal_park: { label: 'Dukung model prediktif dan lanjutkan denda', outcome: 'Kas berdenting sejenak saat amarah warga mendorong kebebasan ke garis merah.', originTitle: 'Denda Parkir Prediktif' },
+      convert_pre_fines_to_warnings: { label: 'Turunkan pra-denda jadi pesan peringatan', outcome: 'Audit memakan biaya; dompet sopir selamat namun mereka melirik ponsel penuh curiga.', originTitle: 'Pesan Peringatan Prediktif' },
     },
   },
   chain_algo_court_act3: {
@@ -347,6 +374,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Amandemen konstitusi kunci peninjauan manusia atas vonis AI', market: 'Audit proses hukum peranti lunak masuki kepatuhan wajib', tabloid: 'Ketua hakim sampaikan sindiran soneta pedas menohok kamera tilang' },
     options: {
       ratify_human_appeal_bill: { label: 'Larang denda prediktif dan jamin banding manusia', outcome: 'Kebebasan dan stabilitas memantul bangga dalam kemenangan sipil bersejarah.', originTitle: 'Amandemen Tinjauan Manusia' },
+      mandate_open_jury_algorithm: { label: 'Jaga triase AI di bawah juri kode warga', outcome: 'Perkara tetap kilat sementara juri bergilir mengaudit setiap baris penilaian.', originTitle: 'Juri Kode Warga' },
     },
   },
   chain_cat_mayor_act1: {
@@ -364,6 +392,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Tata kelola lokal ceria angkat indeks optimisme warga', market: 'Suvenir ikan kering berlisensi tembus sepuluh juta penjualan', tabloid: 'Satu-satunya pemilih tak setuju ternyata anjing golden tetangga sebelah' },
     options: {
       poll_cat_approval_99_percent: { label: 'Rayakan tata kelola minimalis si kucing belang', outcome: 'Kebahagiaan dan simpati publik melompat saat kritikus oposisi ikut tersenyum.', originTitle: 'Persetujuan Kucing 99%' },
+      publish_sunbeam_civic_charter: { label: 'Luncurkan tinjauan birokrasi "Sinar Mentari"', outcome: 'Puluhan pungutan usang lenyap dalam satu sapuan cakar, menggembirakan para pedagang.', originTitle: 'Audit Birokrasi Sinar Mentari' },
     },
   },
   chain_cat_mayor_act3: {
@@ -372,6 +401,7 @@ export const EVENTS_CHAINS_ID = {
     media: { state: 'Anggaran bipartisan lolos sidang pulihkan kepastian tenang', market: 'Pasar sambut pengesahan fiskal tepat waktu lintas sektor', tabloid: 'Kemenkeu anggarkan pos belanja perdana untuk dua peti tuna gourmet' },
     options: {
       pass_budget_via_purr_quorum: { label: 'Sahkan anggaran bulat lewat kuorum dengkuran', outcome: 'Kebuntuan cair menjadi sorak—gencatan fiskal paling nyaman sepanjang sejarah.', originTitle: 'Kuorum Anggaran Mendengkur' },
+      endow_town_animal_welfare_fund: { label: 'Sahkan anggaran ramping plus dana satwa suvenir', outcome: 'Kedua partai menjaga prinsip fiskal saat hewan telantar meraih dana tuna seumur hidup.', originTitle: 'Dana Satwa Suvenir' },
     },
   },
 };

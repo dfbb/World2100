@@ -507,7 +507,7 @@ describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar fallback, and
     assert.equal(match, null, `Found hardcoded Chinese character in chronicle_review.js: ${match?.[0]}`);
   });
 
-  it('falls back cleanly to en REVIEW_COPY in ar locale without console errors or warnings', async () => {
+  it('renders localized Arabic REVIEW_COPY in ar locale without console errors or warnings', async () => {
     const logged = [];
     const origErr = console.error;
     const origWarn = console.warn;
@@ -548,11 +548,13 @@ describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar fallback, and
         overallGrade: 'S',
       });
 
-      assert.equal(arTitle, enTitle);
       assert.notEqual(arTitle, 'review.section.origin.title');
-      assert.equal(arVerdict, enVerdict);
+      assert.notEqual(arTitle, enTitle);
+      assert.match(arTitle, /[\u0600-\u06FF]/);
+      assert.notEqual(arVerdict, enVerdict);
+      assert.match(arVerdict, /[\u0600-\u06FF]/);
       assert.equal(UNREPLACED_RE.test(arVerdict), false);
-      assert.equal(logged.length, 0, `Expected 0 console errors/warnings in ar fallback, got: ${JSON.stringify(logged)}`);
+      assert.equal(logged.length, 0, `Expected 0 console errors/warnings in ar review, got: ${JSON.stringify(logged)}`);
     } finally {
       console.error = origErr;
       console.warn = origWarn;

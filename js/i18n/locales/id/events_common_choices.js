@@ -176,7 +176,7 @@ export const EVENTS_COMMON_CHOICES_ID = {
     media: { state: 'Audit belanja paksa pengembalian dana atas klaim vila aneh', market: 'Pengawas pengadaan publik tuntut kuitansi digital ketat', tabloid: 'Pemilik bebek peliharaan catat bebek kementerian punya teras lebih bagus dari penyewa' },
     options: {
       make_clerk_repay_duck_house: { label: 'Perintahkan pengembalian penuh publik & audit ketat', outcome: 'Kepercayaan publik melesat atas akuntabilitas jernih.', originTitle: 'Pengembalian Rumah Bebek' },
-      bury_audit_with_media_lunch: { label: 'Pakai dana Swiss rahasia bungkam para editor', outcome: 'Koran terdiam hari ini—meninggalkan satu entri lebih berat di kas rahasia.', originTitle: 'Skandal Bebek Dibungkam' },
+      bury_audit_with_media_lunch: { label: 'Pakai dana Swiss rahasia bungkam para editor', outcome: 'Koran terdiam hari ini—meninggalkan satu entri lebih berat di kas rahasia.', originTitle: 'Skandal Bebek Dibungkam', fallbackOutcome: 'Rekening Swiss kurang saldo; para editor menolak santun makan siang dan memasang vila bebek di halaman satu.' },
     },
   },
   com_pol_daylight_savings_repeal: {

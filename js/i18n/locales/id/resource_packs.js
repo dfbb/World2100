@@ -1,0 +1,81 @@
+/**
+ * 6 resourceTag archetype packs x 10 slots (id).
+ * Landlocked pack uses strictly inland / transit-corridor vocabulary.
+ * Compact lengths and distinct leading words across all 6 packs.
+ */
+export const RESOURCE_PACKS = {
+  island: {
+    geoFeature: 'tanjung karang terluar',
+    asset: 'hak sandar laut dalam',
+    chokePoint: 'alur pasok mingguan',
+    localLobby: 'liga pemilik kapal-hotel',
+    exportPartner: 'hub rantai dingin daratan',
+    crisisTrigger: 'badai penunda kapal',
+    megaproject: 'pemecah ombak apung',
+    folkSaying: 'angin berbalik lebih cepat dari anggaran',
+    globalNiche: 'pelayaran karbon biru',
+    era3Dream: 'atol karang swadaya energi',
+  },
+  landlocked: {
+    geoFeature: 'celah aliran pedalaman',
+    asset: 'pelabuhan darat berikat',
+    chokePoint: 'ganti lebar rel batas',
+    localLobby: 'serikat truk transit',
+    exportPartner: 'mitra transit perjanjian',
+    crisisTrigger: 'kenaikan tol gerbang pabean',
+    megaproject: 'terowongan dasar segala cuaca',
+    folkSaying: 'tanpa pantai, rel jadi nadi kami',
+    globalNiche: 'estafet kargo dry-port',
+    era3Dream: 'bandara balon kargo angkasa',
+  },
+  microstate: {
+    geoFeature: 'teras curam yang ringkas',
+    asset: 'piagam registri lincah',
+    chokePoint: 'sempitnya lahan kotapraja',
+    localLobby: 'pemilik brankas butik',
+    exportPartner: 'wisatawan akhir pekan dekat',
+    crisisTrigger: 'perubahan aturan pajak asing',
+    megaproject: 'distrik gua bertingkat',
+    folkSaying: 'satu bersin menggoyang parlemen',
+    globalNiche: 'forum eskro butik',
+    era3Dream: 'negara-kota taman vertikal',
+  },
+  minerals: {
+    geoFeature: 'cekungan tinggi kaya bijih',
+    asset: 'jalur pemurnian logam langka',
+    chokePoint: 'rel angkut kolam tailing',
+    localLobby: 'konsorsium pekerja tambang',
+    exportPartner: 'pembeli sel baterai global',
+    crisisTrigger: 'anjloknya harga logam spot',
+    megaproject: 'taman smelter nol limbah',
+    folkSaying: 'saat batu melonjak, derek berdiri',
+    globalNiche: 'pemurnian aloi terlacak',
+    era3Dream: 'bursa kliring bijih orbital',
+  },
+  oil: {
+    geoFeature: 'basin sedimen minyak mentah',
+    asset: 'dana hidrokarbon berdaulat',
+    chokePoint: 'simpul pipa induk utama',
+    localLobby: 'gabungan petrokimia',
+    exportPartner: 'armada kilang seberang',
+    crisisTrigger: 'terjun kilat harga barel',
+    megaproject: 'sentra hidrogen hijau-karbon',
+    folkSaying: 'tanam esok selagi pompa jalan',
+    globalNiche: 'bahan baku rendah emisi',
+    era3Dream: 'sumur geotermal alih fungsi',
+  },
+  populous: {
+    geoFeature: 'dataran aluvial padat',
+    asset: 'pasar konsumen domestik luas',
+    chokePoint: 'pipa air induk megakota',
+    localLobby: 'blok pabrik dan buruh',
+    exportPartner: 'jaringan ritel pembeli dunia',
+    crisisTrigger: 'puncak beban pangan-listrik',
+    megaproject: 'jejaring akuaduk lintas basin',
+    folkSaying: 'secangkir hemat mengisi sungai',
+    globalNiche: 'pabrik skala penuh terpadu',
+    era3Dream: 'megakota ekologis bebas macet',
+  },
+};
+
+export default RESOURCE_PACKS;

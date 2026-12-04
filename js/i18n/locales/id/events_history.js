@@ -19,6 +19,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_buffered: 'Keluaran riil kuat dan talenta teknologi menyerap aksi jual—bahkan memborong insinyur lab murah.',
         outcome_bruised: 'Taman teknologi lokal tipis tertekuk rugi valuasi saat kantor peranti lunak cabut lampu neon.',
       },
+      poach_dotcom_engineers: { label: 'Bajak pemrogram PHK lewat visa kilat', outcome: 'Indeks lokal goyah selagi lab merekrut mantan miliarder kertas dengan separuh gaji.', originTitle: 'Bajak Talenta Dot-Com', fallbackOutcome: 'Jalur tertutup membuat perekrutan sederhana, sekadar memulangkan beberapa alumni pemrogram.' },
     },
   },
   hist_2001_aviation_lockdown: {
@@ -40,6 +41,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_held: 'Saraf kelembagaan mantap dan berbagi radar sekutu memulihkan langit tenang dan wibawa diplomatik.',
         outcome_rattled: 'Guncangan udara mendadak mengacaukan jadwal kargo serta mengguncang pertumbuhan ritel dan keyakinan.',
       },
+      keep_civil_aviation_rights: { label: 'Beri batas waktu pantauan & jaga terbang terbuka', outcome: 'Pelancong menjaga sepatu dan martabat sementara kepala keamanan geram di sidang.', originTitle: 'Klausul Batas Keamanan', fallbackOutcome: 'Saraf tegang memangkas aturan hingga sekadar membebaskan novel saku dari pemeriksaan.' },
     },
   },
   hist_2001_mountain_intervention: {
@@ -63,6 +65,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_deterred: 'Kesiapan tangguh dan garis terjal buat konvoi ekspedisi ragu, menjaga kerugian tetap ringan.',
         outcome_shocked: 'Daya angkut udara dahsyat tembus celah gunung, memar-memarkan keluaran, moral, dan tertib.',
       },
+      seek_tribal_neutrality_pact: { label: 'Rangkul tetua suku untuk koridor netralitas', outcome: 'Lembah lebih tenang, meski garis keras mencap pakta itu menyerah secara sopan.', originTitle: 'Pakta Netralitas Suku', fallbackOutcome: 'Tiga teko teh membeli jalur bagal rapuh bagi konvoi tepung musim dingin.' },
     },
   },
   hist_2001_factory_wto_wave: {
@@ -86,6 +89,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_upgraded: 'Kesiapan teknologi tinggi dan kedalaman modal naikkan pabrik mulus ke margin tebal.',
         outcome_hollowed: 'Impor murah menyapu bersih pesanan perakitan, menyisakan etalase sabuk industri gelap.',
       },
+      impose_safeguard_quotas: { label: 'Pasang kuota pengaman lindungi pabrik lama', outcome: 'Kota pabrik menjaga sif tetap jalan saat kaus kaki toko diam-diam naik harga.', originTitle: 'Kuota Pengaman Pabrik', fallbackOutcome: 'Petugas bea cukai mencap penyangga musiman sederhana pada bal benang impor.' },
     },
   },
   hist_2002_euro_wallet_chaos: {
@@ -109,6 +113,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_insulated: 'Cadangan dalam dan pasar lincah menyerap arus tempat aman, angkat prestise finansial.',
         outcome_pressured: 'Gravitasi blok mata uang raksasa menjepit eksportir kecil dengan gesekan kurs.',
       },
+      shadow_euro_clearing_corridor: { label: 'Buka kliring euro lepas pantai demi biaya jasa', outcome: 'Koin tetap berdaulat sementara meja kota menyerok kliring obligasi se-benua.', originTitle: 'Kliring Euro Lepas Pantai', fallbackOutcome: 'Jalur sempit membatasi langkah ke ATM dwimata uang bagi turis asing.' },
     },
   },
   hist_2003_gulf_intervention: {
@@ -132,6 +137,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_deterred: 'Daya gentar kuat atau kartu strategis cegah runtuh total, angkat prestise di tengah tekanan.',
         outcome_shocked: 'Daya gempur dahsyat hancurkan urat nadi angkut, memicu luncuran ekonomi brutal.',
       },
+      open_un_inspector_corridors: { label: 'Siarkan langsung tur gudang untuk inspektur', outcome: 'Kamera hanya menemukan pupuk basi; garis keras meringis saat para utusan melunak.', originTitle: 'Tur Inspektur Terbuka', fallbackOutcome: 'Inspektur memotret gembok berdebu lalu terbang pulang menyusun catatan kaki hati-hati.' },
     },
   },
   hist_2003_respiratory_alert: {
@@ -153,6 +159,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_contained: 'Cadangan kokoh dan tertib sipil disiplin memutus rantai sebar dini, dorong harapan hidup naik.',
         outcome_strained: 'Bangsal sempit dan kas tipis mengguncang toko serta menyeret kenyamanan publik turun.',
       },
+      keep_ports_open_with_masks: { label: 'Buka pelabuhan dengan masker & cek mandiri', outcome: 'Dermaga kargo dan mal tetap berdengung saat saluran klinik berkedip merah semalaman.', originTitle: 'Pelabuhan Terbuka & Masker', fallbackOutcome: 'Pos pemeriksaan tetap longgar sementara apotek kehabisan masker sebelum siang.' },
     },
   },
   hist_2004_dorm_social_network: {
@@ -189,6 +196,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_resilient: 'Cadangan luas danai tanggul cepat dan menara pelampung, pulihkan nafkah dan hormat dunia.',
         outcome_scarred: 'Kekurangan tunai tinggalkan kota pelabuhan terluka berbulan-bulan saat hasil ikan merosot.',
       },
+      relocate_towns_inland: { label: 'Pindahkan desa rendah & pulihkan mangrove', outcome: 'Mangrove kembali menguasai ombak secara murah, meski nelayan menghela napas di perbukitan.', originTitle: 'Relokasi Desa ke Darat', fallbackOutcome: 'Dana tipis hanya meratakan beberapa teras tenda kering di lereng bukit.' },
     },
   },
   hist_2005_kyoto_carbon_ledger: {
@@ -212,6 +220,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_exempted: 'Pengaruh atau aliansi blok ukir pengecualian longgar—selamatkan pabrik berat sambil tuai geram hijau.',
         outcome_pressured: 'Tekanan diplomatik memaksa perombakan tanur mahal ke pabrik, naikkan ekologi dengan biaya nyata.',
       },
+      pilot_domestic_clean_standards: { label: 'Luncurkan uji efisiensi tek bersih domestik', outcome: 'Cerobong tampak lebih jernih sementara industri berat menempel tagihan listrik di parlemen.', originTitle: 'Uji Efisiensi Bersih', fallbackOutcome: 'Lab sederhana cukup mengganti lampu lorong kementerian menjadi neon hemat daya.' },
     },
   },
   hist_2006_peninsula_seismic_test: {
@@ -235,6 +244,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_deterred: 'Pasukan kuat, payung blok, atau paritas strategis tenangkan saraf dan perkuat kesiapan.',
         outcome_rattled: 'Cakupan pencegat tipis bikin pedagang obligasi keringat dingin dan memar-memarkan moral kawasan.',
       },
+      open_six_party_hotline: { label: 'Buka lagi hotline enam pihak & bicara beku', outcome: 'Pasar menghela napas pelan saat jenderal menggerutu atas anggaran radar tertunda.', originTitle: 'Hotline Enam Pihak', fallbackOutcome: 'Utusan bertukar memo kaku lewat saluran berderak, menenangkan pedagang gugup.' },
     },
   },
   hist_2007_glass_slab_phone: {
@@ -258,6 +268,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_pivoted: 'R&D dalam dan otot modal mengalihkan platform peranti lunak mulus ke perangkat pintar.',
         outcome_disrupted: 'Nostalgia perangkat keras mengunci keluar ekosistem aplikasi, meruntuhkan laba ponsel unggulan.',
       },
+      license_touch_os_early: { label: 'Hentikan jalur tombol & lisensi OS sentuh dini', outcome: 'Penghapusan aset terasa perih, namun insinyur tetap kebagian kursi era ponsel pintar.', originTitle: 'Poros Dini OS Sentuh', fallbackOutcome: 'Lab terburu-buru merilis ponsel geser canggung bertombol mungil sekaligus pena stylus.' },
     },
   },
   hist_2008_subprime_domino: {
@@ -281,6 +292,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_buffered: 'Bantalan kas tebal dan jangkar ekonomi riil menyerap penularan beracun dengan tenang.',
         outcome_frozen: 'Bank kelewat berutang tersedak semalam, membekukan kerja dan melambungkan utang negara.',
       },
+      guarantee_retail_deposits: { label: 'Pinjam besar demi jamin simpanan ritel saja', outcome: 'Antrean tarik tunai lenyap selagi utang negara melonjak di bawah gugatan asing.', originTitle: 'Perisai Simpanan Ritel', fallbackOutcome: 'Jaminan terbatas sedikit meredam panik saat penabung menarik sebagian tunai.' },
     },
   },
   hist_2008_olympic_fireworks: {
@@ -319,6 +331,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_anchored: 'Kas dalam dan ekspor meledak jangkarkan stabilitas mata uang dan prestise kawasan.',
         outcome_drained: 'Menutup defisit tetangga memukul dana dalam negeri dan memicu tajuk opini geram.',
       },
+      insist_on_treaty_haircuts: { label: 'Tolak cek kosong & tuntut pemotongan utang', outcome: 'Pembayar pajak lokal bersorak sementara tabloid selatan menggambar tabel kejam.', originTitle: 'Garis Potong Utang Ketat', fallbackOutcome: 'Perundingan fajar hanya melahirkan memo perpanjangan dingin tanpa ada yang merayakan.' },
     },
   },
   hist_2009_genesis_pizza_coin: {
@@ -355,6 +368,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_rerouted: 'Jaringan rel tangguh dan koordinasi tenang urai sumbatan dan cetak poin hijau.',
         outcome_grounded: 'Jalur rel tipis menelantarkan delegasi di terminal, memukul ritel mingguan dan wisata.',
       },
+      subsidize_airlines_and_hotels: { label: 'Subsidi hotel & longgarkan aturan terbang ulang', outcome: 'Penumpang terlantar tersenyum di prasmanan gratis saat bon kas dan filter abu menipis.', originTitle: 'Bantuan Maskapai & Hotel', fallbackOutcome: 'Kas tipis sekadar cukup membagi selimut ekstra bandara dan kopi instan.' },
     },
   },
   hist_2011_square_hashtag_wave: {
@@ -378,6 +392,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_stabilized: 'Bantalan kas luas dan ketenangan institusi kokoh serap tuntutan tanpa retak.',
         outcome_fractured: 'Kas kosong tak sanggup menjembatani jurang dalam, menjerumuskan jalan ke lumpuh mahal.',
       },
+      fast_track_municipal_elections: { label: 'Percepat pemilu lokal demi redakan tekanan', outcome: 'Tagar berubah jadi selebaran kampanye—mengangkat kebebasan lewat transisi bergelombang.', originTitle: 'Pemilu Lokal Jalur Cepat', fallbackOutcome: 'Pemungutan tergesa membuka dewan percontohan penuh penulis mikroblog tak kenal lelah.' },
     },
   },
   hist_2011_reactor_tsunami_stress: {
@@ -399,6 +414,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_hardened: 'Rekayasa elit perkuat tanggul laut dan percikkan teknologi aman maju ke seluruh jaringan.',
         outcome_crisis: 'Penutupan cepat mendahului pengganti jaringan, menyengat industri sekaligus ekologi.',
       },
+      import_emergency_lng_bridge: { label: 'Nonaktifkan unit & impor LNG darurat mahal', outcome: 'Lampu rumah tetap menyala sementara tagihan tanker dan grafik jelaga melonjak.', originTitle: 'Jembatan LNG Darurat', fallbackOutcome: 'Pelayaran ketat memaksa ketel batu bara tua berdebu menyala sepanjang puncak dingin.' },
     },
   },
   hist_2012_calendar_apocalypse_merch: {
@@ -437,6 +453,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_leveraged: 'Prakiraan pendapatan solid sulap pelabuhan baru jadi mesin uang niaga kawasan.',
         outcome_indebted: 'Volume kargo tipis ubah cicilan berdaulat jadi sakit kepala anggaran berkepanjangan.',
       },
+      co_finance_domestic_feeder_rail: { label: 'Tolak sewa panjang & danai sendiri rel pengumpan', outcome: 'Kedaulatan dermaga tanpa noda, meski anggaran lokal membangun sepelan kereta wisata.', originTitle: 'Rel Pengumpan Domestik', fallbackOutcome: 'Anggaran ketat fokus mengganti bantalan baru dan jadwal rapi di stasiun lama.' },
     },
   },
   hist_2014_crude_oil_cliff: {
@@ -460,6 +477,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_sovereign_fund: 'Tabungan berdaulat kaya meratakan rugi minyak tanpa memotong gaji.',
         outcome_budget_crunch: 'Dana darurat kosong paksa pemotongan subsidi menyakitkan dan goyangan kurs mendadak.',
       },
+      devalue_and_push_non_oil_exports: { label: 'Devaluasi mata uang demi pacu ekspor nonmigas', outcome: 'Barang impor terasa perih mahalnya sementara bengkel lokal panen pesanan baru.', originTitle: 'Poros Ekspor Nonmigas', fallbackOutcome: 'Gejolak kurs mengejutkan pembeli saat ekspor tani dan jasa merangkak naik.' },
     },
   },
   hist_2015_paris_ribbon_pledge: {
@@ -483,6 +501,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_funded: 'Pengaruh diplomatik dan blok sekutu buka tunai keras bagi pertahanan karang dan ekologi.',
         outcome_exposed: 'Janji kosong membiarkan pasang naik mengetuk kian keras pantai rendah.',
       },
+      issue_blue_sovereignty_bonds: { label: 'Terbitkan obligasi ketahanan laut biru kini', outcome: 'Lewati janji donor lamban demi bangun tanggul dini, sambil memikul kupon utang rapi.', originTitle: 'Obligasi Kedaulatan Biru', fallbackOutcome: 'Pembeli hati-hati hanya mendanai cincin perdana pelampung pemantau pasang.' },
     },
   },
   hist_2016_island_exit_vote: {
@@ -506,6 +525,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_attracted: 'Lembaga terprediksi menarik bank hengkang dan hub kontainer langsung ke kas lokal.',
         outcome_tangled: 'Kusut lintas selat menjerat rantai pasok rapuh dan memukul pertumbuhan.',
       },
+      offer_fast_track_ferry_waivers: { label: 'Subsidi bebas bea sementara untuk feri', outcome: 'Ikan segar dan keju tiba tepat waktu sementara ahli hukum traktat mengangkat alis.', originTitle: 'Pengecualian Pabean Feri', fallbackOutcome: 'Pelabuhan cukup membuka satu jalur ekspres malam sempit bagi truk makanan dingin.' },
     },
   },
   hist_2016_neural_board_match: {
@@ -544,6 +564,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_rerouted: 'Eksportir lincah dan permintaan sekutu ubah tembok tarif jadi papan loncat teknologi.',
         outcome_squeezed: 'Tembok tarif menggigit langsung margin pabrik sempit, pangkas sif di pesisir.',
       },
+      negotiate_bilateral_exemptions: { label: 'Tukar beli hasil tani demi bebas tarif', outcome: 'Eksportir menghela napas lega saat garis keras mengejek struk belanja terlampau sopan.', originTitle: 'Bebas Tarif Bilateral', fallbackOutcome: 'Utusan pulang menggenggam surat pengecualian samar yang menenangkan gelisah pelabuhan.' },
     },
   },
   hist_2018_gpu_crypto_winter: {
@@ -565,6 +586,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_reclaimed: 'Tata kelola mantap arahkan hidro murah dan GPU langsung ke lab universitas rapi.',
         outcome_stranded: 'Kapasitas bendungan berlebih menganggur begitu penambang kripto kabur semalam.',
       },
+      convert_hangars_to_render_farms: { label: 'Ubah tambang tutup jadi ladang render VFX', outcome: 'GPU meraung beralih dari koin ke film monster—meteran bising, PDB lebih cerah.', originTitle: 'Poros Tambang ke Render', fallbackOutcome: 'Beberapa hanggar menyewakan kartu nganggur ke model cuaca kampus demi bayar listrik.' },
     },
   },
   hist_2019_heritage_roof_sprint: {
@@ -616,6 +638,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_buffered: 'Bantalan dalam dan cadangan tunai kuat berlayar tenang lewati dua pekan pelayaran macet.',
         outcome_delayed: 'Jalur tepat-waktu terhenti sejenak, mendorong harga antar grosir merangkak naik.',
       },
+      airlift_critical_parts_express: { label: 'Sewa pesawat kargo darurat bagi komponen vital', outcome: 'Pabrik dan klinik tetap terisi sementara faktur kargo dan jelaga jet ikut menanjak.', originTitle: 'Angkutan Udara Suku Cadang', fallbackOutcome: 'Dana sederhana menyewa dua pesawat kargo lawas pengangkut insulin dan biji espreso.' },
     },
   },
   hist_2022_grain_gas_bottleneck: {
@@ -639,6 +662,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_held: 'Dukungan sekutu dan pertahanan gigih jaga kota kritis utuh, tuai kagum dunia.',
         outcome_strained: 'Gangguan energi dan isolasi menghantam keras keluaran dan ketenangan warga.',
       },
+      broker_emergency_grain_corridor: { label: 'Utamakan koridor gandum & bantu bahan bakar', outcome: 'Roti dan pemanas tetap stabil saat para jenderal menonton dana pertahanan dipangkas.', originTitle: 'Bantuan Koridor Gandum', fallbackOutcome: 'Antrean rel perbatasan merayap pelan, menahan harga tepung di bawah garis panik.' },
     },
   },
   hist_2022_rate_hike_hammer: {
@@ -662,6 +686,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_defended: 'Cadangan luas dan utang luar negeri ringan menepis arus keluar uang panas dengan bersih.',
         outcome_devalued: 'Spekulan mata uang menembus cadangan dangkal, memicu inflasi impor dan stres utang.',
       },
+      float_currency_for_exporters: { label: 'Biarkan kurs mengambang demi cadangan & ekspor', outcome: 'Eksportir dan resor bersorak lantang saat kopi impor naik dua kali lipat semalam.', originTitle: 'Penyangga Koin Mengambang', fallbackOutcome: 'Usai sebulan gugup, brankas sentral tetap utuh tanpa harus membakar emas.' },
     },
   },
   hist_2023_chatbot_homework_crisis: {
@@ -685,6 +710,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_augmented: 'Literasi teknologi kuat menyulap model fondasi jadi bahan bakar roket ekspor.',
         outcome_displaced: 'Meja layanan tingkat pemula pangkas sif cepat, mengusik ketenangan kerah putih kota.',
       },
+      certify_human_crafted_services: { label: 'Sertifikasi layanan "100% Buatan Manusia"', outcome: 'Klien yang lelah berputar di chatbot membayar ekstra, meski adopsi AI mutakhir tertinggal.', originTitle: 'Segel Buatan Manusia', fallbackOutcome: 'Serikat dagang mencetak lencana "Nol Halusinasi" demi menenangkan pembeli cemas.' },
     },
   },
   hist_2024_chip_fab_subsidy_race: {
@@ -708,6 +734,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_essential: 'Teknologi ceruk tak tergantikan dan diplomasi terbuka ubah subsidi dunia jadi royalti stabil.',
         outcome_sidelined: 'Tanpa sumbatan pabrik penentu, subsidi raksasa asing menyedot pesanan pergi.',
       },
+      sign_multilateral_chip_commons: { label: 'Lewati ancaman sumbatan demi pakta cip terbuka', outcome: 'Aula KTT bertepuk tangan hangat, meski daya tawar di perang subsidi menyusut.', originTitle: 'Kesepakatan Cip Terbuka', fallbackOutcome: 'Utusan bertepuk tangan sopan untuk foto bersama, lalu lanjut menyubsidi pabrik sendiri.' },
     },
   },
   hist_2025_sovereign_ai_grid_crunch: {
@@ -731,6 +758,7 @@ export const EVENTS_HISTORY_ID = {
         outcome_monetized: 'Listrik hijau berlimpah dan investasi jaringan lincah cetak pajak ekspor dan wibawa teknologi.',
         outcome_browned_out: 'Gardu induk kelebihan pesan berkedip di malam panas, membuat pemilih rumah tangga kesal.',
       },
+      mandate_waste_heat_district_grid: { label: 'Batasi rak baru & salurkan panas ke rumah', outcome: 'Warga mandi air hangat sisa GPU saat raksasa awan meninjau lahan gurun.', originTitle: 'Jaringan Panas Sisa Peladen', fallbackOutcome: 'Anggaran ketat menyalurkan hangat radiator gratis ke dua blok di sebelah rak.' },
     },
   },
   hist_2025_lunar_south_pole_race: {

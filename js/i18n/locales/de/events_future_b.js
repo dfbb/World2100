@@ -104,7 +104,7 @@ export const EVENTS_FUTURE_B_DE = {
     media: { state: 'Haltepakete für Spitzenforscher scharf aufgestockt', market: 'Forschergehälter und Campus-Wohnungen klettern stark', tabloid: 'Laborchef teilt Rivalen-Obstkorb mit Studis und bleibt schlicht da' },
     options: {
       double_lab_housing_grants: { label: 'Forschungsgelder & Campus-Wohnungen verdoppeln', outcome: 'Treue Teams blieben komplett an Bord und ließen Lichter brennen.', originTitle: 'Forscher-Halteboom' },
-      bribe_back_with_secret_grants: { label: 'Schlüsselleute diskret über Schweiz-Boni halten', outcome: 'Labore behielten Köpfe still, Geheimkonten wuchsen leicht.', originTitle: 'Diskrete Talentprämien' },
+      bribe_back_with_secret_grants: { label: 'Schlüsselleute diskret über Schweiz-Boni halten', outcome: 'Labore behielten Köpfe still, Geheimkonten wuchsen leicht.', originTitle: 'Diskrete Talentprämien', fallbackOutcome: 'Da der Schweizer Tresor zu dünn war, packten zwei Spitzenforscher sauber für Strandlabore.' },
     },
   },
   counter_espionage_orbital_laser_inspect: {
@@ -122,7 +122,7 @@ export const EVENTS_FUTURE_B_DE = {
     media: { state: 'Grenzkontrollen verschärfen Schutz genetischer IP', market: 'Schnelle Hafen-Biosequenzscanner gehen breit in Betrieb', tabloid: 'Zoll-Beagle erhält Orden fürs Erschnüffeln frostigen Kaffeebechers' },
     options: {
       prosecute_data_brokers_publicly: { label: 'Spion öffentlich anklagen zum Schutz des Rechts', outcome: 'Saubere Gerichte feierten Rechtsstaatlichkeit an Hochschulen.', originTitle: 'Öffentlicher Biospion-Prozess' },
-      hush_leak_with_swiss_vault: { label: 'Fall still beilegen & per Schweiz-Konto begraben', outcome: 'Schlagzeilen blieben blütenweiß – Geheimbücher wuchsen mit.', originTitle: 'Vertuschtes Bio-Leck' },
+      hush_leak_with_swiss_vault: { label: 'Fall still beilegen & per Schweiz-Konto begraben', outcome: 'Schlagzeilen blieben blütenweiß – Geheimbücher wuchsen mit.', originTitle: 'Vertuschtes Bio-Leck', fallbackOutcome: 'Dem Schweizer Tresor fehlte Schweigegeld; die Isolierbecher-Fotos liefen pünktlich in den Abendnachrichten.' },
     },
   },
   tech_agi_singularity_dawn: {
