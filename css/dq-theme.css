@@ -104,6 +104,11 @@
   box-shadow: none;
 }
 
+.dq-btn--ghost[data-speed][aria-pressed="true"] {
+  border-color: var(--era-accent, var(--era-ink));
+  background: rgba(184, 50, 54, 0.12);
+}
+
 /* Progress meter bar */
 .dq-bar {
   position: relative;

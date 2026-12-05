@@ -672,7 +672,7 @@ describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar localized, an
 
     // 2. Multi-year real GameController simulation proves real gameplay populates highlights beyond regime_change/bankruptcy
     //    and verifies rank_jump detection on >=10 year-over-year powerRank shift
-    const ctrl = new GameController({ seed: 202604, autoMode: true });
+    const ctrl = new GameController({ rngSeed: 202604 });
     try {
       ctrl.startGame('VNM');
       ctrl.stopLoop();
@@ -705,6 +705,11 @@ describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar localized, an
     assert.ok(
       simReview.turningPoints.some((item) => item.kind === 'rank_jump' || item.kind === 'war' || item.kind === 'crisis' || item.kind === 'choice' || item.kind === 'wonder' || item.kind === 'secret_project_complete' || item.kind === 'singularity' || item.kind === 'nuke' || item.kind === 'coup_reset'),
       `Expected turningPoints to include recorded highlight kinds, got: ${simReview.turningPoints.map((x) => x.kind).join(', ')}`,
+    );
+    const tpBankruptCount = simReview.turningPoints.filter((item) => item.kind === 'bankruptcy').length;
+    assert.ok(
+      tpBankruptCount <= 2,
+      `Expected bankruptcy soft cap (<=2 when diverse kinds exist), got ${tpBankruptCount}: ${simReview.turningPoints.map((x) => x.kind).join(', ')}`,
     );
 
     await assertReviewResolvesCleanly(directReview, ['zh-CN', 'en']);

@@ -165,7 +165,13 @@ export class GameController {
   constructor(options = {}) {
     this._timerApi = options.timerApi || getDefaultTimerApi();
     this._storage = options.storage !== undefined ? options.storage : getDefaultStorage();
-    this._baseSeed = Number.isFinite(Number(options.rngSeed)) ? (Number(options.rngSeed) >>> 0) : randomSeed();
+    const rawSeed = options.rngSeed;
+    const hasSeed = rawSeed !== undefined
+      && rawSeed !== null
+      && rawSeed !== ''
+      && typeof rawSeed !== 'boolean'
+      && Number.isFinite(Number(rawSeed));
+    this._baseSeed = hasSeed ? (Number(rawSeed) >>> 0) : randomSeed();
     this._onRender = options.onRender || null;
     this.onNewspaper = options.onNewspaper || null;
     this.onReflect = options.onReflect || null;
@@ -402,16 +408,24 @@ export class GameController {
 
   setSpeed(newSpeed) {
     const valid = [1, 2, 4, 8].includes(Number(newSpeed)) ? Number(newSpeed) : 1;
+    if (
+      valid === this.speed
+      && !this.paused
+      && this.timer !== null
+      && this._stepTimerId === null
+    ) {
+      return;
+    }
     this.speed = valid;
     if (
       this.screen === 'game'
-      && !this.paused
       && !this.awaitChoice
       && this.pendingEvent === null
       && this.pendingReflectYear === null
       && !this.st?.dead
       && Number(this.st?.year ?? 2000) < 2100
     ) {
+      this.paused = false;
       this.startLoop();
     }
     this._emitRender();

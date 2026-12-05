@@ -1003,8 +1003,9 @@ function renderGameScreen(vm) {
     : '';
 
   const speedButtons = [1, 2, 4, 8].map((sp) => {
-    const cls = Number(vm.speed) === sp && !vm.paused ? 'dq-btn dq-btn--primary' : 'dq-btn dq-btn--ghost';
-    return `<button type="button" class="${cls}" data-speed="${sp}">${escapeHtml(t('ui.speed_x', { speed: sp }))}</button>`;
+    const isSelected = Number(vm.speed) === sp;
+    const cls = isSelected && !vm.paused ? 'dq-btn dq-btn--primary' : 'dq-btn dq-btn--ghost';
+    return `<button type="button" class="${cls}" data-speed="${sp}" aria-pressed="${isSelected ? 'true' : 'false'}">${escapeHtml(t('ui.speed_x', { speed: sp }))}</button>`;
   }).join('');
 
   const reversedLogs = [...(st.historyLog || [])].reverse().slice(0, 120);

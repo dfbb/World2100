@@ -106,6 +106,7 @@ function computeInitRankMaps() {
 
 const INIT_RANK_MAPS = computeInitRankMaps();
 const HIGHLIGHT_LIMIT = 12;
+const HIGHLIGHT_PER_KIND_SOFT_CAP = 3;
 const HIGHLIGHT_PRIORITY = {
   singularity: 110,
   nuke: 100,
@@ -196,11 +197,27 @@ export function recordHighlight(st, entry) {
   const ranked = st.highlights.map((item, idx) => ({
     item,
     idx,
+    kind: String(item?.kind || 'choice'),
     priority: getHighlightPriority(item),
     year: Number(item?.year ?? 2000),
   }));
   ranked.sort((a, b) => (b.priority - a.priority) || (b.year - a.year) || (b.idx - a.idx));
-  const kept = ranked.slice(0, HIGHLIGHT_LIMIT);
+  const kept = [];
+  const overflow = [];
+  const kindCounts = new Map();
+  for (const wrap of ranked) {
+    const used = kindCounts.get(wrap.kind) || 0;
+    if (used < HIGHLIGHT_PER_KIND_SOFT_CAP) {
+      kindCounts.set(wrap.kind, used + 1);
+      kept.push(wrap);
+      if (kept.length >= HIGHLIGHT_LIMIT) break;
+    } else {
+      overflow.push(wrap);
+    }
+  }
+  for (let i = 0; i < overflow.length && kept.length < HIGHLIGHT_LIMIT; i += 1) {
+    kept.push(overflow[i]);
+  }
   kept.sort((a, b) => (a.year - b.year) || (a.idx - b.idx));
   st.highlights = kept.map((entryWrap) => entryWrap.item);
 }

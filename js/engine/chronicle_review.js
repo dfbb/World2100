@@ -49,6 +49,9 @@ export const VERDICT_KEYS = [
   'review.verdict.ordinary_footnote',
 ];
 
+const TURNING_POINT_LIMIT = 8;
+const TURNING_POINT_PER_KIND_SOFT_CAP = 2;
+
 const TP_PRIORITY = {
   death: 120,
   singularity: 110,
@@ -725,9 +728,26 @@ function buildTurningPoints(st, ctx) {
     });
   }
 
-  if (items.length > 8) {
+  if (items.length > TURNING_POINT_LIMIT) {
     items.sort((a, b) => ((TP_PRIORITY[b.kind] ?? 10) - (TP_PRIORITY[a.kind] ?? 10)) || (a.year - b.year));
-    items.length = 8;
+    const kept = [];
+    const overflow = [];
+    const kindCounts = new Map();
+    for (const item of items) {
+      const used = kindCounts.get(item.kind) || 0;
+      if (used < TURNING_POINT_PER_KIND_SOFT_CAP) {
+        kindCounts.set(item.kind, used + 1);
+        kept.push(item);
+        if (kept.length >= TURNING_POINT_LIMIT) break;
+      } else {
+        overflow.push(item);
+      }
+    }
+    for (let i = 0; i < overflow.length && kept.length < TURNING_POINT_LIMIT; i += 1) {
+      kept.push(overflow[i]);
+    }
+    items.length = 0;
+    items.push(...kept);
   }
   items.sort((a, b) => (a.year - b.year) || ((TP_PRIORITY[b.kind] ?? 10) - (TP_PRIORITY[a.kind] ?? 10)));
   return items;

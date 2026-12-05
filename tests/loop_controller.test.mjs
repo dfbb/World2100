@@ -176,6 +176,19 @@ describe('GameController clock anti-reentrancy, reflection checkpoints, 2100 cap
     }
     ctrl.setSpeed(1);
     assert.equal(timers.activeEntries()[0][1].ms, 2500);
+    const sameSpeedTimerId = timers.activeEntries()[0][0];
+    ctrl.setSpeed(1);
+    assert.equal(timers.activeEntries()[0][0], sameSpeedTimerId, 'Re-selecting active running speed must not reset interval countdown');
+    ctrl.pause();
+    assert.equal(ctrl.paused, true);
+    assert.equal(timers.activeCount(), 0);
+    const pausedHtml = renderScreenHtml('game', ctrl.getViewModel());
+    assert.ok(pausedHtml.includes('data-speed="1" aria-pressed="true"'), 'Paused game screen should keep aria-pressed on selected speed button');
+    ctrl.setSpeed(2);
+    assert.equal(ctrl.paused, false, 'Picking a speed while paused should resume simulation loop');
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].kind, 'interval');
+    assert.equal(timers.activeEntries()[0][1].ms, 1250);
     ctrl.setSpeed(8);
     assert.equal(timers.activeCount(), 1, 'Rapid setSpeed must leave strictly 1 active timer');
 
@@ -880,6 +893,19 @@ describe('v6-P1 animated 40ms stepToChoice, ambient deltas, worldHeadlines, and 
     closePausedMapCb?.();
     assert.equal(ctrl.paused, true);
     assert.equal(timers.activeCount(), 0);
+
+    // Selecting a speed during paused-state stepToChoice cancels fast-forward and resumes at chosen interval
+    const pausedStepForSpeed = ctrl.stepToChoice();
+    assert.equal(pausedStepForSpeed.stepping, true);
+    assert.equal(ctrl.paused, true);
+    assert.notEqual(ctrl._stepTimerId, null);
+    ctrl.setSpeed(1);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl._stepTimerId, null, 'setSpeed must cancel active paused-state stepToChoice timer');
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].kind, 'interval');
+    assert.equal(timers.activeEntries()[0][1].ms, 2500);
+    ctrl.pause();
 
     // Opening world map while stepping from unpaused state clears _stepTimerId and resumes loop on close
     ctrl.resume();
