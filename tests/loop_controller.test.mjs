@@ -13,7 +13,7 @@ import { createWorldState, stepWorldYear, refreshRankings } from '../js/engine/w
 import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
 
-import { GameController, openWorldMapWithPause } from '../js/main.js';
+import { GameController, openWorldMapWithPause, BASE_YEAR_INTERVAL_MS } from '../js/main.js';
 import {
   renderOfficialWithMood,
   renderPublicMoodGrid10x10,
@@ -157,13 +157,25 @@ describe('GameController clock anti-reentrancy, reflection checkpoints, 2100 cap
     ctrl.startGame('SGP');
     assert.equal(ctrl.screen, 'game');
     assert.equal(ctrl.st.year, 2000);
+    assert.equal(BASE_YEAR_INTERVAL_MS, 2500);
     assert.equal(timers.activeCount(), 1, 'Expected exactly 1 timer on game start');
+    assert.equal(timers.activeEntries()[0][1].kind, 'interval');
+    assert.equal(timers.activeEntries()[0][1].ms, 2500, '1x base clock should be 2500ms/year');
 
-    // Rapid speed switches never spawn >1 timer
+    // Rapid speed switches never spawn >1 timer and scale from 2500ms/year
     ctrl.setSpeed(2);
+    assert.equal(timers.activeEntries()[0][1].ms, 1250);
     ctrl.setSpeed(4);
+    assert.equal(timers.activeEntries()[0][1].ms, 625);
     ctrl.setSpeed(8);
+    assert.equal(timers.activeEntries()[0][1].ms, 313);
+    for (const invalidSpeed of [0, 16, 'bad']) {
+      ctrl.setSpeed(invalidSpeed);
+      assert.equal(ctrl.speed, 1);
+      assert.equal(timers.activeEntries()[0][1].ms, 2500);
+    }
     ctrl.setSpeed(1);
+    assert.equal(timers.activeEntries()[0][1].ms, 2500);
     ctrl.setSpeed(8);
     assert.equal(timers.activeCount(), 1, 'Rapid setSpeed must leave strictly 1 active timer');
 
@@ -205,6 +217,8 @@ describe('GameController clock anti-reentrancy, reflection checkpoints, 2100 cap
     assert.equal(ctrl.awaitChoice, false);
     assert.equal(ctrl.pendingEvent, null);
     assert.equal(timers.activeCount(), 1, 'Single timer should resume after choice resolves');
+    assert.equal(timers.activeEntries()[0][1].kind, 'interval');
+    assert.equal(timers.activeEntries()[0][1].ms, 625, 'Resumed timer should honor speed 4x selected during awaitChoice');
     ctrl.stopLoop();
     assert.equal(timers.activeCount(), 0);
   });

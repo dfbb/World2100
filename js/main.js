@@ -50,6 +50,7 @@ import {
 } from './ui/render.js';
 
 export const REFLECT_CHECKPOINT_YEARS = Object.freeze([2025, 2050, 2075]);
+export const BASE_YEAR_INTERVAL_MS = 2500;
 const STEP_TO_CHOICE_INTERVAL_MS = 40;
 const STORAGE_CLASSROOM_KEY = 'world2100_classroom_mode';
 const STORAGE_FX_KEY = 'world2100_fx_enabled';
@@ -393,7 +394,7 @@ export class GameController {
     ) {
       return false;
     }
-    const ms = Math.max(40, Math.round(1100 / Math.max(1, Number(this.speed) || 1)));
+    const ms = Math.max(40, Math.round(BASE_YEAR_INTERVAL_MS / Math.max(1, Number(this.speed) || 1)));
     this._timerKind = 'interval';
     this.timer = this._timerApi.setInterval(() => this.tickYear(), ms);
     return true;
