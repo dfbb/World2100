@@ -761,7 +761,20 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     syncGameHudFx(appEl, modalRoot, vmRestart, opts);
     assert.equal(stage.querySelectorAll('.combat-float').length, 0, 'Post-reset sync must emit 0 phantom floats');
 
-    // Modal-opening frame (awaitChoice: true) & stepping skip combat floats
+    // Modal-opening frame (awaitChoice: true) dismisses active official bubble immediately & skips combat floats
+    const btnForModal = makeElement('button');
+    btnForModal._rect = { left: 200, top: 200, width: 100, height: 32, right: 300, bottom: 232 };
+    appEl.appendChild(btnForModal);
+    const modalBubbleModel = buildPolicyBriefModel(vmRestart.st, 'budgetFocus', 'industry');
+    const cardForModal = makeElement('div');
+    cardForModal.classList.add('official-card');
+    cardForModal.setAttribute('data-role', modalBubbleModel.role);
+    cardForModal._rect = { left: 920, top: 180, width: 180, height: 120, right: 1100, bottom: 300 };
+    appEl.appendChild(cardForModal);
+    showOfficialBubble(appEl, modalRoot, modalBubbleModel, 'confirm', btnForModal, vmRestart);
+    assert.ok(stage.querySelector('.official-bubble'), 'Expected active bubble before awaitChoice frame');
+    assert.equal(cardForModal.classList.contains('is-speaking'), true);
+
     fakeNow += 500;
     syncGameHudFx(appEl, modalRoot, makeGameVm({
       runToken: 2,
@@ -769,6 +782,8 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
       lastActionMeta: { kind: 'year', seq: 10 },
       st: { year: 2001, treasury: 90, pc: 12, economy: 45 },
     }), opts);
+    assert.equal(stage.querySelector('.official-bubble'), null, 'awaitChoice frame must dismiss active official bubble immediately');
+    assert.equal(cardForModal.classList.contains('is-speaking'), false, 'awaitChoice frame must clear .is-speaking highlight');
     assert.equal(stage.querySelectorAll('.combat-float').length, 0, 'awaitChoice frame must emit 0 floats');
 
     fakeNow += 500;

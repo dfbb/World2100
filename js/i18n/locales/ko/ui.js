@@ -662,7 +662,7 @@ export const UI_COPY = {
 
   'policy.quip.budgetFocus.balanced': '각 부처에 고르게 배분해 장부상 누구도 트집 못 잡게 합니다',
   'policy.quip.budgetFocus.industry': '착공과 테이프 커팅부터, 환경 걱정은 다음 해 항목으로',
-  'policy.quip.budgetFocus.tech_gamble': '국고를 슈퍼컴 전기요금에 태웁니다. 성해냐 비싼 난로냐',
+  'policy.quip.budgetFocus.tech_gamble': '국고를 슈퍼컴 전기요금에 태웁니다. 별의 바다냐 비싼 난로냐',
   'policy.quip.budgetFocus.welfare': '지원금은 우편함으로 직행, 적자는 다음 내각 계산대로',
   'policy.quip.budgetFocus.military': '예산서가 무기 카탈로그로 변신, 군화 소리가 한숨을 덮습니다',
   'policy.quip.budgetFocus.tax_haven': '무세금 네온사인을 걸고 들어오는 숫자만 정중히 맞이합니다',

@@ -612,8 +612,9 @@ function renderPolicyPopoverSlotHtml(st, slot) {
     );
   }
 
+  const headIconKey = resolveActionIconKey(slot.id, current);
   return (
-    `<div class="quick-popover-head"><strong>${renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, current), 16)} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row quick-popover-meta" data-popover-meta="${escapeHtml(slot.id)}">${buildPolicySlotMetaHtml(st, slot)}</div></div>`
+    `<div class="quick-popover-head"><strong data-qp-icon="${escapeHtml(headIconKey)}">${renderSpriteHtml('icons_actions', headIconKey, 16)} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row quick-popover-meta" data-popover-meta="${escapeHtml(slot.id)}">${buildPolicySlotMetaHtml(st, slot)}</div></div>`
     + `<div class="quick-chip-group" data-quick-slot="${escapeHtml(slot.id)}">${chipsHtml}</div>`
     + secretBarHtml
   );
@@ -961,7 +962,7 @@ function renderSceneBannerStageHtml(vm, st, worldCtx, country) {
   const evAttr = latest.eventId ? ` data-event-id="${escapeHtml(latest.eventId)}"` : '';
   return (
     `<figure class="scene-banner-art"${evAttr} data-category="${escapeHtml(cat)}" data-subtype="${escapeHtml(sub)}">`
-    + `<img src="${escapeHtml(artUrl)}"${fallbackAttr} width="1024" height="576" loading="eager" decoding="async" alt="${escapeHtml(altText)}" />`
+    + `<img src="${escapeHtml(artUrl)}" data-art-url="${escapeHtml(artUrl)}"${fallbackAttr} width="1024" height="576" loading="eager" decoding="async" alt="${escapeHtml(altText)}" />`
     + `<figcaption class="scene-banner-art__caption">${catPill}${yearBadge}</figcaption>`
     + '</figure>'
   );
@@ -2487,6 +2488,10 @@ function bindGameScreenDelegation(appEl, uiState) {
     const target = evt?.target;
     if (!target) return;
     if (evt?.pointerType) uiState.lastPointerType = evt.pointerType;
+    const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
+    if (panelEl && typeof panelEl.contains === 'function' && panelEl.contains(target)) {
+      uiState.lastPanelClickEvt = evt;
+    }
     const vm = uiState.vmRef.current;
     const actions = uiState.actionsRef.current || {};
     const modalRoot = uiState.modalRootRef.current;
@@ -2526,11 +2531,6 @@ function bindGameScreenDelegation(appEl, uiState) {
           return;
         }
         clearTouchArm(appEl, uiState);
-      }
-
-      const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
-      if (panelEl && typeof panelEl.contains === 'function' && panelEl.contains(target)) {
-        uiState.lastPanelClickEvt = evt;
       }
 
       let res = null;
@@ -2608,12 +2608,15 @@ function bindGameScreenDelegation(appEl, uiState) {
       return;
     }
     uiState.lastPanelClickEvt = null;
-    if (target && 'isConnected' in target && !target.isConnected) {
-      return;
-    }
     const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
-    if (uiState.activePolicyMenu && panelEl && typeof panelEl.contains === 'function' && !panelEl.contains(target)) {
-      setActivePolicyMenu(appEl, uiState, null);
+    const isOutsidePanel = !panelEl || (typeof panelEl.contains === 'function' && !panelEl.contains(target));
+    if (isOutsidePanel) {
+      if (uiState.activePolicyMenu) {
+        setActivePolicyMenu(appEl, uiState, null);
+      }
+      clearTouchArm(appEl, uiState);
+      hideOfficialBubble(appEl, false);
+      return;
     }
     if (uiState.touchArm.getArmedId()) {
       const armedEl = appEl.querySelector?.('.is-touch-armed');
@@ -2750,8 +2753,9 @@ function patchSceneBanner(doc, appEl, uiState, vm, st, worldCtx, country, reduce
   const artUrl = getEventArtUrl(cat, sub);
   const existingFig = stageEl.querySelector?.('.scene-banner-art');
   const existingImg = existingFig?.querySelector?.('img');
+  const existingArtUrl = existingImg?.dataset?.artUrl || existingImg?.getAttribute?.('data-art-url') || existingImg?.getAttribute?.('src');
 
-  if (existingFig && existingImg && existingImg.getAttribute?.('src') === artUrl) {
+  if (existingFig && existingImg && existingArtUrl === artUrl) {
     if (latest.eventId) existingFig.setAttribute?.('data-event-id', latest.eventId);
     else existingFig.removeAttribute?.('data-event-id');
     existingFig.setAttribute?.('data-category', cat);
@@ -2833,6 +2837,13 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
 
   for (const slotId of ['budgetFocus', 'diploStance', 'regimeTrack', 'secretProject']) {
     const slot = POLICY_SLOTS[slotId];
+    const curVal = st.policies?.[slotId] || slot.options?.[0]?.id || '';
+    const headIconKey = resolveActionIconKey(slotId, curVal);
+    const headStrong = appEl.querySelector?.(`[data-policy-panel="${slotId}"] .quick-popover-head strong`);
+    if (headStrong && headStrong.getAttribute?.('data-qp-icon') !== headIconKey) {
+      headStrong.setAttribute?.('data-qp-icon', headIconKey);
+      headStrong.innerHTML = `${renderSpriteHtml('icons_actions', headIconKey, 16)} ${escapeHtml(t(slot.labelKey))}`;
+    }
     const metaEl = appEl.querySelector?.(`[data-popover-meta="${slotId}"]`);
     if (metaEl) metaEl.innerHTML = buildPolicySlotMetaHtml(st, slot);
 

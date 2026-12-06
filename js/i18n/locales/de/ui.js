@@ -659,7 +659,7 @@ export const UI_COPY = {
   'poster.rank_delta_label': 'vs. 2000 {delta}',
 
   'policy.quip.budgetFocus.balanced': 'Jedes Ressort kriegt gleich viel; in der Tabelle kann niemand meckern.',
-  'policy.quip.budgetFocus.industry': 'Erst Band schneiden, dann Landschaft betonen; Smog steht erst morgen im Etat.',
+  'policy.quip.budgetFocus.industry': 'Erst Band schneiden, dann Landschaft betonieren; Smog steht erst morgen im Etat.',
   'policy.quip.budgetFocus.tech_gamble': 'Staatskasse verheizt für Serverstrom: entweder Raumschiff oder Edelheizung.',
   'policy.quip.budgetFocus.welfare': 'Schecks direkt in den Briefkasten; das Defizit erbt das nächste Kabinett.',
   'policy.quip.budgetFocus.military': 'Haushalt umgeschrieben als Waffenkatalog; Stiefeltakt übertönt Sparklagen.',

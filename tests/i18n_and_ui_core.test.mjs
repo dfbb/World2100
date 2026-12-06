@@ -1792,6 +1792,19 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     }, actions);
 
     assert.equal(appEl.querySelector('.scene-banner-art img'), sceneImgBefore, 'Scene <img> must be preserved when src unchanged');
+    // Fallback onerror switches src to SVG data URI while data-art-url stays unchanged -> next year patch still preserves <img>
+    sceneImgBefore.onerror?.();
+    assert.ok(sceneImgBefore.src.startsWith('data:image/svg+xml'), 'Fallback must replace src with SVG data URI');
+    st.year = 2007;
+    renderApp(appEl, modalRoot, fxRoot, {
+      ...vm1,
+      st,
+      world,
+      yearClock: { ...vm1.yearClock, year: 2007 },
+    }, actions);
+    assert.equal(appEl.querySelector('.scene-banner-art img'), sceneImgBefore, 'Scene <img> with SVG fallback must be preserved when data-art-url unchanged');
+    const budgetHeadIcon = appEl.querySelector('[data-policy-panel="budgetFocus"] .quick-popover-head strong')?.getAttribute('data-qp-icon');
+    assert.equal(budgetHeadIcon, 'tax_haven', 'patchQuickPolicyPanel must sync popover head icon across policy changes');
     const portraitImgsAfter = appEl.querySelectorAll('.official-portrait-img');
     for (let i = 0; i < 6; i += 1) {
       assert.equal(portraitImgsAfter[i], portraitImgsBefore[i], `Official portrait #${i} must be preserved`);
@@ -1819,6 +1832,15 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: 'touch', bubbles: true });
     assert.equal(policySwitches, 1, 'Second touch on armed chip must execute action');
     assert.equal(readyChip.classList.contains('is-touch-armed'), false, 'Executing must clear .is-touch-armed');
+
+    // Touch tap on currently active policy chip shows preview bubble; outside click dismisses preview without dismissing timed confirm
+    const currentChip = appEl.querySelector('[data-quick-policy-slot="budgetFocus"][data-quick-policy-value="tax_haven"]');
+    assert.ok(currentChip);
+    currentChip.dispatchEvent({ type: 'pointerdown', target: currentChip, pointerType: 'touch', bubbles: true });
+    currentChip.dispatchEvent({ type: 'click', target: currentChip, pointerType: 'touch', bubbles: true });
+    assert.ok(doc.body.querySelector('.official-bubble.is-preview'), 'Tapping current policy chip must show preview bubble');
+    prosperityTab.dispatchEvent({ type: 'click', target: prosperityTab, bubbles: true });
+    assert.equal(doc.body.querySelector('.official-bubble.is-preview'), null, 'Outside document click must dismiss preview bubble even without touchArm');
 
     // Escape and outside-click close popover; remounting / leaving to home cleans up document listeners without leak
     const listenersDuringGame = doc.getListenerCount('click') + doc.getListenerCount('keydown');
@@ -1925,9 +1947,14 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     appeaseBtn.dispatchEvent({ type: 'click', target: appeaseBtn, bubbles: true });
 
     assert.equal(appeaseBtn.isConnected, false, 'Appease button must be detached once faction >= 30');
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true, 'Outside self-detaching appease click must close open popover');
     const swissConfirmBubble = doc.body.querySelector('.official-bubble.is-confirm');
     assert.ok(swissConfirmBubble, 'Confirm bubble must appear after appeasing faction');
     assert.equal(swissConfirmBubble.getAttribute('data-arrow'), 'bottom', 'Confirm bubble must fall back to connected .faction-detail-row instead of top-center');
+    // Outside document click must NOT dismiss timed confirm bubble
+    const worldHeading = appEl.querySelector('.world-top-heading');
+    worldHeading.dispatchEvent({ type: 'click', target: worldHeading, bubbles: true });
+    assert.ok(doc.body.querySelector('.official-bubble.is-confirm'), 'Outside click must not dismiss timed confirm bubble');
 
     resetHudFx(appEl);
     await i18n.setLang('zh-CN');

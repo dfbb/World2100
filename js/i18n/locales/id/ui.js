@@ -666,7 +666,7 @@ export const UI_COPY = {
   'poster.grade_label': 'Nilai {grade}',
   'poster.rank_delta_label': 'vs 2000 {delta}',
 
-  'policy.quip.budgetFocus.balanced': 'Setiap kementerian dapat porsi rata; tak ada yang protes di lembar Excel.',
+  'policy.quip.budgetFocus.balanced': 'Setiap kementerian dapat porsi rata; tak ada yang protes di lembar kerja.',
   'policy.quip.budgetFocus.industry': 'Gunting pita dulu, aspal pemandangan belakangan; asap jadi pos besok.',
   'policy.quip.budgetFocus.tech_gamble': 'Membakar kas negara buat tagihan server: jadi kapal bintang atau pemanas mahal.',
   'policy.quip.budgetFocus.welfare': 'Cek subsidi meluncur ke kotak surat; defisit diwariskan ke kabinet depan.',

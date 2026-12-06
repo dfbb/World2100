@@ -1269,7 +1269,7 @@ export function syncGameHudFx(appEl, modalRoot, vm, opts = {}) {
     ensureHudFxStage(doc, modalRoot);
   }
 
-  if (hasActiveModal(modalRoot, doc)) {
+  if (vm.awaitChoice || hasActiveModal(modalRoot, doc)) {
     hideOfficialBubble(appEl, true);
   }
 

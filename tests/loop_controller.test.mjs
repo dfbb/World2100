@@ -14,7 +14,7 @@ import * as worldSim from '../js/engine/world_sim.js';
 import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
 
-import { GameController, openWorldMapWithPause, BASE_YEAR_INTERVAL_MS } from '../js/main.js';
+import { GameController, openWorldMapWithPause, experiencePeerWithLoop, BASE_YEAR_INTERVAL_MS } from '../js/main.js';
 import {
   renderOfficialWithMood,
   renderPublicMoodGrid10x10,
@@ -1309,6 +1309,66 @@ describe('Task 3: world.worldLog milestones and GameController yearClock / runTo
     assert.equal(ctrl.runToken, 5);
   });
 
+  it('experiencePeerWithLoop starts timer and emits final render with yearClock.running === true (without mutating bare experiencePeer)', async () => {
+    await initI18n('en');
+    const timers = createFakeTimers();
+    let nowMs = 1000;
+    const emittedVms = [];
+    const ctrl = new GameController({
+      rngSeed: 654321,
+      timerApi: timers.api,
+      nowFn: () => nowMs,
+      storage: createMemoryStorage(),
+      onRender: (vm) => emittedVms.push(vm),
+    });
+
+    ctrl.startGame('SGP');
+    ctrl.toggleAuto();
+    ctrl.pause();
+    while (ctrl.screen === 'game' && ctrl.st.year < 2032) {
+      ctrl.advanceOneYear();
+    }
+    const peer = ctrl.peers.find((p) => p && p.snapshots?.has(2030));
+    assert.ok(peer);
+
+    // Bare experiencePeer() must not auto-start an interval
+    const bareRes = ctrl.experiencePeer(peer.iso3, 2030);
+    assert.equal(bareRes.canTakeover, true);
+    assert.equal(ctrl.timer, null, 'Bare ctrl.experiencePeer must not spawn timer');
+    assert.equal(emittedVms.at(-1).yearClock.running, false);
+    ctrl.exitExperience();
+
+    // experiencePeerWithLoop starts loop and calls renderNow so first frame has running === true
+    let uiRenderCount = 0;
+    const loopRes = experiencePeerWithLoop(ctrl, peer.iso3, 2030, {
+      renderNow: () => {
+        uiRenderCount += 1;
+        emittedVms.push(ctrl.getViewModel());
+      },
+    });
+    assert.equal(loopRes.canTakeover, true);
+    assert.equal(uiRenderCount, 1);
+    assert.notEqual(ctrl.timer, null);
+    assert.equal(emittedVms.at(-1).yearClock.running, true, 'First frame after peer takeover must report yearClock.running === true');
+    ctrl.stopLoop();
+
+    // Archive fallback invokes openArchiveModal and does not start loop
+    ctrl.exitExperience();
+    let archivedIso = null;
+    const deadOrEarlyPeer = ctrl.peers.find((p) => p && !p.snapshots?.has(2001));
+    if (deadOrEarlyPeer) {
+      const archiveRes = experiencePeerWithLoop(ctrl, deadOrEarlyPeer.iso3, 2001, {
+        renderNow: () => { uiRenderCount += 1; },
+        modalRoot: null,
+        openArchiveModal: (iso) => { archivedIso = iso; },
+      });
+      assert.equal(archiveRes.canTakeover, false);
+      assert.equal(archiveRes.mode, 'archive');
+      assert.equal(archivedIso, deadOrEarlyPeer.iso3);
+      assert.equal(ctrl.timer, null);
+    }
+  });
+
   it('populates world.worldLog in world_sim.js with 240 cap, 3/year routine war/treaty cap, hazards, singularities, and one-shot global_alert thresholds', () => {
     assert.equal(worldSim.WORLD_LOG_LIMIT, 240);
     assert.equal(typeof worldSim.pushWorldLogEntry, 'function');
@@ -1837,16 +1897,18 @@ describe('Task 5: embeddable world_map panel and in-place sync', () => {
     assert.ok(tabPower.className.includes('dq-btn--primary'));
     assert.ok(tabProsp.className.includes('dq-btn--ghost'));
 
-    // Year 2 sync switching to prosperity + skipCanvas: true
+    // Year 2 sync switching to prosperity + skipCanvas: true + fractional doomsdayClock rounds cleanly
     world.year = 2046;
-    world.doomsdayClock = 45;
+    world.doomsdayClock = 45.6;
     const m2 = syncWorldMapPanel(panelEl, world, 'SGP', 'prosperity', { skipCanvas: true });
     assert.equal(drawCalls, 1, 'skipCanvas: true must not redraw canvas');
     assert.equal(panelEl.querySelector('.world-map-canvas'), canvasEl);
     assert.equal(mapYearEl.textContent, '2046');
-    assert.equal(doomsdayClockEl.textContent, '45');
-    assert.equal(barFillEl.style.props['--bar-pct'], '45%');
+    assert.equal(doomsdayClockEl.textContent, '46');
+    assert.equal(barFillEl.style.props['--bar-pct'], '45.6%');
     assert.equal(barFillEl.style.background, '#d97706');
+    const roundedPanelHtml = buildWorldMapPanelHtml(world, 'SGP', 'prosperity');
+    assert.ok(roundedPanelHtml.includes('data-num-key="doomsdayClock">46</bdi>'), 'buildDoomsdayHtml must round fractional doomsdayClock');
     assert.ok(headingEl.textContent.includes('Prosperity'));
     assert.ok(playerRankEl.textContent.includes(`#${m2.playerEntry.rank}`));
     assert.ok(tabProsp.className.includes('dq-btn--primary'));

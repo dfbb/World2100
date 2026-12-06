@@ -1428,6 +1428,25 @@ export function openWorldMapWithPause(ctrl, modalRoot, openModal = openWorldMapM
 }
 
 /**
+ * Handle peer experience takeover from UI, starting the loop and syncing first-frame HUD state immediately.
+ */
+export function experiencePeerWithLoop(
+  ctrl,
+  iso3,
+  requestedYear,
+  { renderNow, modalRoot = null, openArchiveModal = showPeerArchiveModal } = {},
+) {
+  const res = ctrl.experiencePeer(iso3, requestedYear);
+  if (res.canTakeover && ctrl.screen === 'game') {
+    ctrl.startLoop();
+    renderNow?.();
+  } else if (!res.canTakeover && res.mode === 'archive') {
+    openArchiveModal(iso3, { container: modalRoot });
+  }
+  return res;
+}
+
+/**
  * Attach World 2100 UI to browser DOM roots (#app, #modal-root, #fx-root).
  */
 export async function bootstrapWorld2100() {
@@ -1478,14 +1497,10 @@ export async function bootstrapWorld2100() {
         if (next) stopAllFx();
         renderNow();
       },
-      onExperiencePeer: (iso3, requestedYear) => {
-        const res = ctrl.experiencePeer(iso3, requestedYear);
-        if (res.canTakeover && ctrl.screen === 'game') {
-          ctrl.startLoop();
-        } else if (!res.canTakeover && res.mode === 'archive') {
-          showPeerArchiveModal(iso3, { container: modalRoot });
-        }
-      },
+      onExperiencePeer: (iso3, requestedYear) => experiencePeerWithLoop(ctrl, iso3, requestedYear, {
+        renderNow,
+        modalRoot,
+      }),
       onPreviewPeerArchive: (iso3) => {
         showPeerArchiveModal(iso3, { container: modalRoot });
       },

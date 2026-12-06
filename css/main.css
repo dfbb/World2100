@@ -3214,7 +3214,7 @@ button {
   100% { box-shadow: none; }
 }
 
-.anim-bump-up { animation: animBumpUp 0.36s ease-out both; }
+.anim-bump-up { display: inline-block; animation: animBumpUp 0.36s ease-out both; }
 .anim-shake-x { animation: animShakeX 0.38s ease-in-out both; }
 .anim-pop { animation: animPop 0.28s ease-out both; }
 .resource-cell.flash-pos { animation: flashPos 0.52s ease-out both; }

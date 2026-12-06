@@ -674,7 +674,7 @@ export const UI_COPY = {
   'policy.quip.budgetFocus.military': '預算表改寫軍購清單，閱兵靴聲蓋過民生嘆息',
   'policy.quip.budgetFocus.tax_haven': '零稅率招牌掛門口，帳面數字只進不出最體面',
   'policy.quip.diploStance.neutral': '泡茶看戲不站隊，兩邊峰會賀電照常簽發',
-  'policy.quip.diploStance.ally_bloc': '會費先準時匯款，關鍵時刻記得替咱們舉手',
+  'policy.quip.diploStance.ally_bloc': '會費先準時匯款，關鍵時刻記得替我們舉手',
   'policy.quip.diploStance.wolf_diplomacy': '新聞稿字級再放大，先搶熱搜再講外交禮儀',
   'policy.quip.diploStance.expansion': '邊境沙盤推演滿格，鄰國抗議函剛好墊桌腳',
   'policy.quip.diploStance.isolation': '大使館改種多肉，關起門來宣布自給自足滿分',

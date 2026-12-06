@@ -669,7 +669,7 @@ export const UI_COPY = {
   'poster.grade_label': 'Nota {grade}',
   'poster.rank_delta_label': 'vs. 2000 {delta}',
 
-  'policy.quip.budgetFocus.balanced': 'Cada ministerio recibe su parte justa; nadie puede quejarse del Excel.',
+  'policy.quip.budgetFocus.balanced': 'Cada ministerio recibe su parte justa; nadie puede quejarse de la hoja de cálculo.',
   'policy.quip.budgetFocus.industry': 'Primero cortar cintas, luego asfaltar el paisaje; el esmog va en otra línea.',
   'policy.quip.budgetFocus.tech_gamble': 'Quemamos el tesoro en servidores: o naves estelares o una estufa carísima.',
   'policy.quip.budgetFocus.welfare': 'Cheques directo al buzón; el déficit queda para el próximo gabinete.',

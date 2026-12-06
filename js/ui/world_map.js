@@ -372,6 +372,7 @@ function formatPlayerRankBannerText(model) {
 
 function buildDoomsdayHtml(model, compact = false) {
   const clock = Math.max(5, Math.min(100, Number(model?.doomsdayClock ?? 15)));
+  const clockDisplay = Math.max(5, Math.min(100, Math.round(clock)));
   const activeCount = Number(model?.activeCount ?? 193);
   const clockColor = resolveClockColor(clock);
   const { prefix, suffix } = splitDoomsdayMetaParts(model);
@@ -380,7 +381,7 @@ function buildDoomsdayHtml(model, compact = false) {
     `<div class="${cls}">`
     + `<div class="panel-title"><span>${renderSpriteHtml('icons_metrics', 'doomsday', 18)} ${escapeHtml(t('world.doomsday_clock'))}</span><span><bdi dir="ltr" data-num-key="activeNations" data-num-fmt="active_nations">${escapeHtml(t('world.active_nations', { active: activeCount }))}</bdi></span></div>`
     + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${clock}%;background:${clockColor};"></div></div>`
-    + `<div class="world-doomsday-meta"><span class="world-doomsday-prefix">${escapeHtml(prefix)}</span><bdi dir="ltr" data-num-key="doomsdayClock">${escapeHtml(clock)}</bdi><span class="world-doomsday-suffix">${escapeHtml(suffix)}</span></div>`
+    + `<div class="world-doomsday-meta"><span class="world-doomsday-prefix">${escapeHtml(prefix)}</span><bdi dir="ltr" data-num-key="doomsdayClock">${escapeHtml(clockDisplay)}</bdi><span class="world-doomsday-suffix">${escapeHtml(suffix)}</span></div>`
     + '</div>'
   );
 }
@@ -564,12 +565,13 @@ export function syncWorldMapPanel(panelEl, world, playerIso3 = null, rankMode = 
   const metaEl = panelEl.querySelector('.world-doomsday-meta');
   if (prefixEl) prefixEl.textContent = prefix;
   if (suffixEl) suffixEl.textContent = suffix;
+  const clockDisplay = Math.max(5, Math.min(100, Math.round(Number(model.doomsdayClock ?? 15) || 0)));
   if (clockEl) {
-    clockEl.textContent = String(model.doomsdayClock);
+    clockEl.textContent = String(clockDisplay);
   } else if (metaEl && !prefixEl && !suffixEl) {
     metaEl.textContent = t('world.minutes_to_midnight', {
       mins: model.minutesToMidnight,
-      clock: model.doomsdayClock,
+      clock: clockDisplay,
     });
   }
 
