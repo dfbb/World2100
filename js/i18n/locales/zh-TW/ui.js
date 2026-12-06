@@ -214,7 +214,7 @@ export const UI_COPY = {
   'media.ambient.market': '主權債券今日平盤窄幅震盪',
   'media.ambient.tabloid': '國會茶水間今日熱議新咖啡豆',
 
-  'newspaper.extra_badge': '號外 · EXTRA!',
+  'newspaper.extra_badge': '特大號外',
   'newspaper.masthead': '{country}日報',
   'newspaper.issue': '西元 {year} 年 · 第 {issue} 號外',
   'newspaper.official_brief': '{role}簡報',
@@ -335,7 +335,7 @@ export const UI_COPY = {
   'dossier.archetype_template': '立足於{region}的{culture}政體：{regime}模式，步入21世紀歷史舞台。',
   'dossier.custom_profile_1': '城鎮化率 {urban}% · 文化底色：{culture}。',
   'dossier.custom_profile_2': '2000 年預期壽命 {le} 歲 · 核心特徵：{tags}。',
-  'dossier.hook_template': 'Era I 歷史事件節點（{kind}）',
+  'dossier.hook_template': '第一時代歷史事件節點（{kind}）',
   'dossier.hook_kind.politics': '政治變革',
   'dossier.hook_kind.diplomacy': '外交博弈',
   'dossier.hook_kind.economy': '經濟轉型',
@@ -394,8 +394,8 @@ export const UI_COPY = {
   'wheel.span': '{start} – {end}',
   'wheel.start_label': '2000 起點',
 
-  'world.tab_power': '綜合國力榜 (Power)',
-  'world.tab_prosperity': '國富民強榜 (Prosperity)',
+  'world.tab_power': '綜合國力榜',
+  'world.tab_prosperity': '國富民強榜',
   'world.top15_prosperity': '全球國富民強 Top 15',
   'world.player_rank_delta': '本國排位：#{rank}（較 2000 年 {delta}）',
   'world.no_borders_note': '抽象無國界氣泡態勢圖 · 嚴格遵循零爭議邊界線原則',
@@ -748,6 +748,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} 國運中止（{reason}）',
   'worldlog.alert_doomsday': '全球末日鐘越過警戒線（危機度 {clock}/100）',
   'worldlog.alert_nuclear_winter': '全球核冬天警報升級（強度 {level}/100）',
+  'game.year_auto_paused': '決策暫停 · {pct}%',
+  'game.quick_cd_badge': '冷{years}年',
+  'dossier.nuke_status.none': '無',
+  'dossier.nuke_status.declared': '已公開',
+  'dossier.nuke_status.undeclared': '未公開',
+  'dossier.registrar.0': '林墨',
+  'dossier.registrar.1': '艾琳娜·凡斯',
+  'dossier.registrar.2': '塔里克·曼蘇爾',
+  'dossier.registrar.3': '佐藤健二',
+  'dossier.registrar.4': '蘇菲亞·莫拉萊斯',
+  'poster.kicker': 'World 2100 · 百年國史檔案館',
 };
 
 export default UI_COPY;

@@ -747,6 +747,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} keluar dari sejarah ({reason})',
   'worldlog.alert_doomsday': 'Jam Kiamat melewati ambang siaga (Risiko {clock}/100)',
   'worldlog.alert_nuclear_winter': 'Peringatan Musim Dingin Nuklir naik (Level {level}/100)',
+  'game.year_auto_paused': 'Jeda otomatis · {pct}%',
+  'game.quick_cd_badge': 'Jeda {years}t',
+  'dossier.nuke_status.none': 'Tidak ada',
+  'dossier.nuke_status.declared': 'Dideklarasikan',
+  'dossier.nuke_status.undeclared': 'Tak dideklarasikan',
+  'dossier.registrar.0': 'Mo Lin',
+  'dossier.registrar.1': 'Helena Vance',
+  'dossier.registrar.2': 'Thariq Al-Mansur',
+  'dossier.registrar.3': 'Kenji Satou',
+  'dossier.registrar.4': 'Shofia Morales',
+  'poster.kicker': 'WORLD 2100 · ARSIP ABAD INI',
 };
 
 export default UI_COPY;

@@ -748,6 +748,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} сошла с арены ({reason})',
   'worldlog.alert_doomsday': 'Часы Судного дня пересекли тревожную черту (Риск {clock}/100)',
   'worldlog.alert_nuclear_winter': 'Угроза глобальной ядерной зимы выросла (Уровень {level}/100)',
+  'game.year_auto_paused': 'Автопауза · {pct}%',
+  'game.quick_cd_badge': 'Пауза {years}г',
+  'dossier.nuke_status.none': 'Нет',
+  'dossier.nuke_status.declared': 'официально',
+  'dossier.nuke_status.undeclared': 'неофициально',
+  'dossier.registrar.0': 'Линь Мо',
+  'dossier.registrar.1': 'Елена Вэнс',
+  'dossier.registrar.2': 'Тарик аль-Мансур',
+  'dossier.registrar.3': 'Кэндзи Сато',
+  'dossier.registrar.4': 'София Моралес',
+  'poster.kicker': 'WORLD 2100 · АРХИВ ВЕКА',
 };
 
 export default UI_COPY;

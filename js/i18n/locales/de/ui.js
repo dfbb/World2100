@@ -739,6 +739,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} verließ die Geschichte ({reason})',
   'worldlog.alert_doomsday': 'Weltuntergangsuhr überschritt Warnlinie (Risiko {clock}/100)',
   'worldlog.alert_nuclear_winter': 'Globale Nuklearwinter-Warnung erhöht (Stufe {level}/100)',
+  'game.year_auto_paused': 'Auto-Pause · {pct}%',
+  'game.quick_cd_badge': 'Frist {years}J',
+  'dossier.nuke_status.none': 'Keine',
+  'dossier.nuke_status.declared': 'Deklariert',
+  'dossier.nuke_status.undeclared': 'Undeklariert',
+  'dossier.registrar.0': 'Mo Lin',
+  'dossier.registrar.1': 'Helene Vance',
+  'dossier.registrar.2': 'Tarik al-Mansur',
+  'dossier.registrar.3': 'Kenji Satō',
+  'dossier.registrar.4': 'Sophia Morales',
+  'poster.kicker': 'WORLD 2100 · JAHRHUNDERTARCHIV',
 };
 
 export default UI_COPY;

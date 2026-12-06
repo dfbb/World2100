@@ -214,7 +214,7 @@ export const UI_COPY = {
   'media.ambient.market': '国債利回りは本日も無風で横ばい',
   'media.ambient.tabloid': '議会給湯室、新珈琲豆を巡り紛糾',
 
-  'newspaper.extra_badge': '号外 · EXTRA!',
+  'newspaper.extra_badge': '緊急号外',
   'newspaper.masthead': '{country}官報',
   'newspaper.issue': '西暦 {year} 年 · 号外 第{issue}号',
   'newspaper.official_brief': '{role} 報告',
@@ -748,6 +748,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} が歴史から退場（{reason}）',
   'worldlog.alert_doomsday': '世界終末時計が警戒ラインを突破（危機度 {clock}/100）',
   'worldlog.alert_nuclear_winter': '地球規模の核の冬警報が引き上げ（強度 {level}/100）',
+  'game.year_auto_paused': '自動停止 · {pct}%',
+  'game.quick_cd_badge': '待{years}年',
+  'dossier.nuke_status.none': 'なし',
+  'dossier.nuke_status.declared': '公表',
+  'dossier.nuke_status.undeclared': '非公表',
+  'dossier.registrar.0': '林 墨',
+  'dossier.registrar.1': 'エレナ・ヴァンス',
+  'dossier.registrar.2': 'タリク・アル＝マンスール',
+  'dossier.registrar.3': '佐藤 健二',
+  'dossier.registrar.4': 'ソフィア・モラレス',
+  'poster.kicker': 'World 2100 · 百年国史アーカイブ',
 };
 
 export default UI_COPY;

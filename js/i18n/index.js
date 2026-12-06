@@ -241,6 +241,14 @@ function applyDocumentLocale(meta) {
   if (document.body?.setAttribute) {
     document.body.setAttribute('dir', meta.dir);
   }
+  try {
+    const title = t('ui.app_title');
+    if (title && title !== 'ui.app_title') {
+      document.title = title;
+    }
+  } catch {
+    // Ignore read-only document.title in restricted/mock environments
+  }
 }
 
 function flattenEndingsIntoDict(endingCopy, target) {
@@ -281,9 +289,11 @@ function resolveEventKeyFromDict(eventsDict, key) {
   return typeof cur === 'string' ? cur : null;
 }
 
+export const LOCALE_BUNDLE_VERSION = '20261206a';
+
 async function importOptionalLocale(pathSuffix, exportName, langCode) {
   try {
-    const mod = await import(`./locales/${langCode}/${pathSuffix}.js`);
+    const mod = await import(`./locales/${langCode}/${pathSuffix}.js?v=${LOCALE_BUNDLE_VERSION}`);
     return mod[exportName] || mod.default || {};
   } catch {
     if (!WARNED_LOCALES.has(langCode) && langCode !== 'en' && langCode !== 'zh-CN') {

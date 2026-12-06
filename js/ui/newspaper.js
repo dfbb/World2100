@@ -269,7 +269,7 @@ export function renderNewspaperMarkup(m) {
     + '<article class="newspaper-sheet">'
     + buildHeaderAndBodyHtml(m)
     + `<div class="newspaper-actions">${optionsHtml}</div>`
-    + '<section class="newspaper-media-strip" aria-label="media">'
+    + `<section class="newspaper-media-strip" aria-label="${escapeHtml(t('game.media_strip_title'))}">`
     + buildMediaCardsHtml(m)
     + '</section>'
     + '</article>'

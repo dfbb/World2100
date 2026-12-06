@@ -214,7 +214,7 @@ export const UI_COPY = {
   'media.ambient.market': '국채 수익률 오늘도 평온한 보합세',
   'media.ambient.tabloid': '국회 탕비실 원두 교체 놓고 설전',
 
-  'newspaper.extra_badge': 'EXTRA · 긴급 호외',
+  'newspaper.extra_badge': '긴급 호외',
   'newspaper.masthead': '{country} 일보',
   'newspaper.issue': '{year}년 · 제{issue}호 호외',
   'newspaper.official_brief': '{role} 보고',
@@ -741,6 +741,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country}, 역사에서 퇴장 ({reason})',
   'worldlog.alert_doomsday': '지구 종말 시계 경계선 돌파 (위험도 {clock}/100)',
   'worldlog.alert_nuclear_winter': '전 세계 핵겨울 경보 격상 (강도 {level}/100)',
+  'game.year_auto_paused': '자동 일시정지 · {pct}%',
+  'game.quick_cd_badge': '대기 {years}년',
+  'dossier.nuke_status.none': '없음',
+  'dossier.nuke_status.declared': '공식 선언',
+  'dossier.nuke_status.undeclared': '비공식',
+  'dossier.registrar.0': '린 모',
+  'dossier.registrar.1': '엘레나 밴스',
+  'dossier.registrar.2': '타리크 알만수르',
+  'dossier.registrar.3': '사토 겐지',
+  'dossier.registrar.4': '소피아 모랄레스',
+  'poster.kicker': 'World 2100 · 백년 국사 아카이브',
 };
 
 export default UI_COPY;

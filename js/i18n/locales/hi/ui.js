@@ -348,7 +348,7 @@ export const UI_COPY = {
   'game.chronicle_empty': 'वर्ष 2000 बही मुहरबंद। सदी शुरू करने को चलाएँ या गति चुनें।',
   'game.chronicle_count': '{count} प्रविष्टियाँ',
   'game.swiss_action': 'गुप्त कोष चलाएँ (8 S$)',
-  'game.swiss_action_desc': 'बही से बाहर रूठे गुटों को चुपचाप मनाएँ; secretLedger में दर्ज होगा और लीक जोखिम बढ़ेगा।',
+  'game.swiss_action_desc': 'बही से बाहर रूठे गुटों को चुपचाप मनाएँ; गुप्त बही में दर्ज होगा और लीक जोखिम बढ़ेगा।',
   'game.tech_tracks': 'छह अग्रणी तकनीक पथ (2026+ में अनलॉक)',
   'game.tech_upgrade': 'शोध निधि ({cost} $ · टेक {reqTech})',
   'game.tech_locked': '{year}+ में टेक {reqTech} पर खुलेगा',
@@ -740,6 +740,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} इतिहास से बाहर हुआ ({reason})',
   'worldlog.alert_doomsday': 'प्रलय घड़ी चेतावनी रेखा पार (जोखिम {clock}/100)',
   'worldlog.alert_nuclear_winter': 'वैश्विक परमाणु शीत चेतावनी बढ़ी (स्तर {level}/100)',
+  'game.year_auto_paused': 'स्वतः विराम · {pct}%',
+  'game.quick_cd_badge': 'विराम {years}व',
+  'dossier.nuke_status.none': 'कोई नहीं',
+  'dossier.nuke_status.declared': 'घोषित',
+  'dossier.nuke_status.undeclared': 'अघोषित',
+  'dossier.registrar.0': 'लिन मो',
+  'dossier.registrar.1': 'एलेना वैंस',
+  'dossier.registrar.2': 'तारिक़ अल-मंसूर',
+  'dossier.registrar.3': 'केंजी सातो',
+  'dossier.registrar.4': 'सोफ़िया मोरालेस',
+  'poster.kicker': 'World 2100 · शताब्दी अभिलेखागार',
 };
 
 export default UI_COPY;

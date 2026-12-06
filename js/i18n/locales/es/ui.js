@@ -348,7 +348,7 @@ export const UI_COPY = {
   'game.chronicle_empty': 'Libro del año 2000 sellado. Pulsa Seguir o elige velocidad para iniciar el siglo.',
   'game.chronicle_count': '{count} entradas',
   'game.swiss_action': 'Usar Caja B Offshore (8 S$)',
-  'game.swiss_action_desc': 'Calma facciones inquietas bajo cuerda; anota en secretLedger y sube riesgo de fuga.',
+  'game.swiss_action_desc': 'Calma facciones inquietas bajo cuerda; anota en el libro secreto y sube riesgo de fuga.',
   'game.tech_tracks': 'Seis Ramas Tech Frontera (Desbloquea 2026+)',
   'game.tech_upgrade': 'Financiar I+D ({cost} $ · Req Tech {reqTech})',
   'game.tech_locked': 'Desbloquea {year}+ con Tech {reqTech}',
@@ -750,6 +750,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} salió de la historia ({reason})',
   'worldlog.alert_doomsday': 'El Reloj del Apocalipsis cruzó la alerta (Riesgo {clock}/100)',
   'worldlog.alert_nuclear_winter': 'Alerta global de Invierno Nuclear subió (Nivel {level}/100)',
+  'game.year_auto_paused': 'Pausa auto · {pct}%',
+  'game.quick_cd_badge': 'Esp. {years}a',
+  'dossier.nuke_status.none': 'Ninguno',
+  'dossier.nuke_status.declared': 'Declarado',
+  'dossier.nuke_status.undeclared': 'No declarado',
+  'dossier.registrar.0': 'Mo Lin',
+  'dossier.registrar.1': 'Helena Vance',
+  'dossier.registrar.2': 'Táriq al-Mansur',
+  'dossier.registrar.3': 'Kenji Satō',
+  'dossier.registrar.4': 'Sofía Morales',
+  'poster.kicker': 'WORLD 2100 · ARCHIVO DEL SIGLO',
 };
 
 export default UI_COPY;

@@ -394,8 +394,8 @@ export const UI_COPY = {
   'wheel.span': '{start} – {end}',
   'wheel.start_label': 'Início 2000',
 
-  'world.tab_power': 'PowerScore (Geral)',
-  'world.tab_prosperity': 'ProsperityScore (Per Capita)',
+  'world.tab_power': 'Índice de Poder (Geral)',
+  'world.tab_prosperity': 'Prosperidade (Per Capita)',
   'world.top15_prosperity': 'Top 15 Prosperidade Global',
   'world.player_rank_delta': 'Seu Rank: #{rank} ({delta} vs 2000)',
   'world.no_borders_note': 'Projeção em bolhas sem fronteiras · Zero linhas disputadas',
@@ -749,6 +749,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} deixou a história ({reason})',
   'worldlog.alert_doomsday': 'Relógio do Juízo cruzou o alerta (Risco {clock}/100)',
   'worldlog.alert_nuclear_winter': 'Alerta global de Inverno Nuclear subiu (Nível {level}/100)',
+  'game.year_auto_paused': 'Pausa auto · {pct}%',
+  'game.quick_cd_badge': 'Rec. {years}a',
+  'dossier.nuke_status.none': 'Nenhum',
+  'dossier.nuke_status.declared': 'Declarado',
+  'dossier.nuke_status.undeclared': 'Não declarado',
+  'dossier.registrar.0': 'Mo Lin',
+  'dossier.registrar.1': 'Helena Vance',
+  'dossier.registrar.2': 'Tariq al-Mansur',
+  'dossier.registrar.3': 'Kenji Satô',
+  'dossier.registrar.4': 'Sofia Morais',
+  'poster.kicker': 'WORLD 2100 · ARQUIVO DO SÉCULO',
 };
 
 export default UI_COPY;

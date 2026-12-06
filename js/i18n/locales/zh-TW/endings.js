@@ -76,7 +76,7 @@ export const ENDING_COPY = {
     '零公文煩惱',
   ),
   immortal_aristocracy: makeEntry(
-    '永生不老長生 Club',
+    '永生不老長生俱樂部',
     '生技突破把平均壽命推上百歲大關，國會質詢常以「我八十年前投反對票時也是這麼說的」開場。',
     '百歲新人',
     '基因續費',

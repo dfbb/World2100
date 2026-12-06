@@ -81,13 +81,7 @@ const CONTINENT_IDS = Object.freeze([
   'oceania',
 ]);
 
-const REGISTRARS = Object.freeze([
-  'Lin Mo',
-  'Elena Vance',
-  'Tariq Al-Mansoor',
-  'Kenji Sato',
-  'Sofia Morales',
-]);
+const REGISTRAR_COUNT = 5;
 
 const KNOWN_EVENT_CATEGORIES = new Set([
   'economy',
@@ -404,7 +398,7 @@ function renderDossierScreen(vm) {
   const ranks = getInitRankPreview(vm.world);
   const power = ranks.powerRankMap[c.iso3] || 193;
   const prosp = ranks.prosperityRankMap[c.iso3] || 193;
-  const registrar = REGISTRARS[(c.iso3.charCodeAt(0) + c.iso3.charCodeAt(2)) % REGISTRARS.length];
+  const registrar = t(`dossier.registrar.${(c.iso3.charCodeAt(0) + c.iso3.charCodeAt(2)) % REGISTRAR_COUNT}`);
   const cardNo = `UN-${c.iso3}-2000`;
 
   const dCopy = buildDossierCopy(c, lang);
@@ -445,7 +439,7 @@ function renderDossierScreen(vm) {
     + `<div class="dossier-stat"><i>${escapeHtml(t('dossier.rank_init'))}</i><b>${biDiNum(t('home.rank_preview', { power, prosperity: prosp }))}</b></div>`
     + `<div class="dossier-stat"><i>${escapeHtml(t('dossier.regime_init'))}</i><b>${escapeHtml(t(`policy.regimeTrack.${c.initRegime || 'parliament'}`))}</b></div>`
     + `<div class="dossier-stat"><i>${escapeHtml(t('dossier.culture'))}</i><b>${escapeHtml(t(`culture.${c.culture}`))}</b></div>`
-    + `<div class="dossier-stat"><i>${escapeHtml(t('dossier.nukes'))}</i><b>${escapeHtml(c.init2000.hasNukes ? t('dossier.nukes_yes', { status: c.init2000.nukeStatus }) : t('dossier.nukes_no'))}</b></div>`
+    + `<div class="dossier-stat"><i>${escapeHtml(t('dossier.nukes'))}</i><b>${escapeHtml(c.init2000.hasNukes ? t('dossier.nukes_yes', { status: t(`dossier.nuke_status.${c.init2000.nukeStatus || 'none'}`) }) : t('dossier.nukes_no'))}</b></div>`
     + '</div>'
     + (resourceBadges ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.resources'))}</div><div class="pill-row">${resourceBadges}</div></div>` : '')
     + (quirksHtml ? `<div class="dossier-section"><div class="dossier-label">${escapeHtml(t('dossier.quirk_tags'))}</div><div class="pill-row">${quirksHtml}</div></div>` : '')
@@ -651,7 +645,7 @@ function renderQuickPolicyStrip(st, activeMenu = null) {
       iconKey: resolveActionIconKey('diploStance', curDiplo),
       icon: renderSpriteHtml('icons_actions', resolveActionIconKey('diploStance', curDiplo), 15),
       title: t('game.quick_diplo_label'),
-      badge: cdYears > 0 ? `<bdi dir="ltr" class="qp-badge qp-badge--warn">CD ${cdYears}</bdi>` : '',
+      badge: cdYears > 0 ? `<bdi class="qp-badge qp-badge--warn">${escapeHtml(t('game.quick_cd_badge', { years: cdYears }))}</bdi>` : '',
       valueHtml: `<span class="qp-val-text">${escapeHtml(t(`policy.diploStance.${curDiplo}`))}</span>`,
     },
     {
@@ -1953,7 +1947,7 @@ function renderEndScreen(vm) {
   const ending = vm.ending || evaluateEnding(st, worldCtx);
   const powerRank = Number(world.powerRankMap?.[st.iso3] ?? st.powerRank ?? 193);
   const prospRank = Number(world.prosperityRankMap?.[st.iso3] ?? st.prosperityRank ?? 193);
-  const observer = REGISTRARS[(year + st.iso3.charCodeAt(0)) % REGISTRARS.length];
+  const observer = t(`dossier.registrar.${(year + st.iso3.charCodeAt(0)) % REGISTRAR_COUNT}`);
   const rankState = resolveEndRankState(st, vm.endRankState);
 
   const review = buildCenturyReview(st, world, peers, ending);
@@ -2809,7 +2803,7 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
     diploStance: {
       val: t(`policy.diploStance.${curDiplo}`),
       icon: resolveActionIconKey('diploStance', curDiplo),
-      badge: cdYears > 0 ? `<bdi dir="ltr" class="qp-badge qp-badge--warn">CD ${cdYears}</bdi>` : '',
+      badge: cdYears > 0 ? `<bdi class="qp-badge qp-badge--warn">${escapeHtml(t('game.quick_cd_badge', { years: cdYears }))}</bdi>` : '',
     },
     tech: { val: null, icon: 'ai', badge: null },
     regimeTrack: {

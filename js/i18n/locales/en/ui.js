@@ -351,7 +351,7 @@ export const UI_COPY = {
   'game.chronicle_empty': 'Year 2000 ledger sealed. Resume or pick a speed to begin the century.',
   'game.chronicle_count': '{count} entries',
   'game.swiss_action': 'Deploy Offshore Slush Fund (8 S$)',
-  'game.swiss_action_desc': 'Quietly soothe troubled factions off-book; logs into secretLedger and raises leak risk.',
+  'game.swiss_action_desc': 'Quietly soothe troubled factions off-book; logs into secret ledger and raises leak risk.',
   'game.tech_tracks': 'Six Frontier Tech Tracks (Unlocks 2026+)',
   'game.tech_upgrade': 'Fund R&D ({cost} $ · Req Tech {reqTech})',
   'game.tech_locked': 'Unlocks {year}+ at Tech {reqTech}',
@@ -746,6 +746,17 @@ export const UI_COPY = {
   'worldlog.peer_death': '{country} exited history ({reason})',
   'worldlog.alert_doomsday': 'Doomsday Clock crossed alert threshold (Risk {clock}/100)',
   'worldlog.alert_nuclear_winter': 'Global Nuclear Winter alert escalated (Level {level}/100)',
+  'game.year_auto_paused': 'Auto-Paused · {pct}%',
+  'game.quick_cd_badge': 'CD {years}',
+  'dossier.nuke_status.none': 'None',
+  'dossier.nuke_status.declared': 'Declared',
+  'dossier.nuke_status.undeclared': 'Undeclared',
+  'dossier.registrar.0': 'Lin Mo',
+  'dossier.registrar.1': 'Elena Vance',
+  'dossier.registrar.2': 'Tariq Al-Mansoor',
+  'dossier.registrar.3': 'Kenji Sato',
+  'dossier.registrar.4': 'Sofia Morales',
+  'poster.kicker': 'WORLD 2100 · CENTURY ARCHIVE',
 };
 
 export default UI_COPY;

@@ -601,7 +601,7 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   // Kicker header
   x.fillStyle = PALETTE.ink;
   x.textAlign = 'center';
-  const kickerText = isRtl ? biDiIsolate('WORLD 2100 · CENTURY ARCHIVE') : 'WORLD 2100 · CENTURY ARCHIVE';
+  const kickerText = isolateRtlText(t('poster.kicker'), isRtl);
   fitFontToWidth(x, kickerText, { maxSize: 22, minSize: 15, maxWidth: innerW, weight: '700', family: FONT_MONO_STACK });
   x.fillText(kickerText, W / 2, 114, innerW);
 

@@ -2000,3 +2000,291 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     await i18n.setLang('zh-CN');
   });
 });
+
+describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak guards', () => {
+  it('1) exports LOCALE_BUNDLE_VERSION, busts index.html/locale imports (D5), and syncs document.title across zh-CN / en / ar', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    assert.equal(typeof i18n.LOCALE_BUNDLE_VERSION, 'string');
+    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206a');
+
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    const v = i18n.LOCALE_BUNDLE_VERSION;
+    assert.ok(indexHtml.includes(`href="css/main.css?v=${v}"`), 'index.html missing ?v= on css/main.css');
+    assert.ok(indexHtml.includes(`href="css/dq-theme.css?v=${v}"`), 'index.html missing ?v= on css/dq-theme.css');
+    assert.ok(indexHtml.includes(`href="css/newspaper.css?v=${v}"`), 'index.html missing ?v= on css/newspaper.css');
+    assert.ok(indexHtml.includes(`src="js/main.js?v=${v}"`), 'index.html missing ?v= on js/main.js');
+
+    const i18nSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/i18n/index.js'), 'utf8');
+    assert.ok(
+      i18nSrc.includes('import(`./locales/${langCode}/${pathSuffix}.js?v=${LOCALE_BUNDLE_VERSION}`)'),
+      'importOptionalLocale must append ?v=${LOCALE_BUNDLE_VERSION}',
+    );
+
+    const mockDoc = createMockDocument();
+    mockDoc.title = 'initial';
+    const prevDoc = globalThis.document;
+    globalThis.document = mockDoc;
+    try {
+      for (const code of ['zh-CN', 'en', 'ar']) {
+        await i18n.setLang(code, { persist: false });
+        assert.equal(mockDoc.documentElement.lang, code);
+        assert.equal(mockDoc.documentElement.dir, code === 'ar' ? 'rtl' : 'ltr');
+        assert.equal(mockDoc.title, i18n.t('ui.app_title'), `document.title must match t('ui.app_title') for ${code}`);
+        assert.notEqual(mockDoc.title, 'ui.app_title');
+      }
+
+      // Read-only document.title must not throw
+      const frozenTitleDoc = createMockDocument();
+      Object.defineProperty(frozenTitleDoc, 'title', {
+        get() { return 'locked'; },
+        configurable: true,
+      });
+      globalThis.document = frozenTitleDoc;
+      await i18n.setLang('en', { persist: false });
+      assert.equal(frozenTitleDoc.title, 'locked');
+    } finally {
+      globalThis.document = prevDoc;
+      await i18n.setLang('zh-CN', { persist: false });
+    }
+  });
+
+  it('2) localizes nuclear status enum and registrar/observer names in zh-CN dossier and end screens', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('zh-CN');
+
+    const rawRegistrars = ['Lin Mo', 'Elena Vance', 'Tariq Al-Mansoor', 'Kenji Sato', 'Sofia Morales'];
+    const world = createWorldState('CHN', makeRng(201));
+
+    for (const iso3 of ['CHN', 'ISR']) {
+      const { appEl, modalRoot, fxRoot } = createInteractiveDom();
+      renderApp(appEl, modalRoot, fxRoot, { screen: 'dossier', selectedIso3: iso3, world }, {});
+      const html = appEl.innerHTML;
+      assert.equal(/\bdeclared\b/.test(html), false, `Dossier ${iso3} leaked raw 'declared'`);
+      assert.equal(/\bundeclared\b/.test(html), false, `Dossier ${iso3} leaked raw 'undeclared'`);
+      for (const engName of rawRegistrars) {
+        assert.equal(html.includes(engName), false, `Dossier ${iso3} leaked raw registrar '${engName}'`);
+      }
+      const cIdx = (iso3.charCodeAt(0) + iso3.charCodeAt(2)) % 5;
+      const localizedReg = i18n.t(`dossier.registrar.${cIdx}`);
+      assert.notEqual(localizedReg, `dossier.registrar.${cIdx}`);
+      assert.ok(html.includes(localizedReg), `Dossier ${iso3} must render localized registrar ${localizedReg}`);
+    }
+
+    // End screen observer localized as well
+    const st = createCountryState('CHN', makeRng(202));
+    st.year = 2100;
+    const { appEl: endApp, modalRoot: endModal, fxRoot: endFx } = createInteractiveDom();
+    renderApp(endApp, endModal, endFx, { screen: 'end', st, world, peers: [], selfStack: [] }, {});
+    const endHtml = endApp.innerHTML;
+    for (const engName of rawRegistrars) {
+      assert.equal(endHtml.includes(engName), false, `End screen leaked raw observer '${engName}'`);
+    }
+    const obsIdx = (2100 + 'CHN'.charCodeAt(0)) % 5;
+    const localizedObs = i18n.t(`dossier.registrar.${obsIdx}`);
+    assert.ok(endHtml.includes(localizedObs), `End screen must render localized observer ${localizedObs}`);
+  });
+
+  it('3) localizes quick-policy diplomacy cooldown badge (initial + patch), newspaper aria-label, and poster kicker', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    const newspaper = await import('../js/ui/newspaper.js');
+    await i18n.initI18n('zh-CN');
+
+    const { appEl, modalRoot, fxRoot } = createInteractiveDom();
+    const world = createWorldState('CHN', makeRng(203));
+    const st = createCountryState('CHN', makeRng(204));
+    st.year = 2020;
+    st.diploCooldownUntil = 2022;
+    const vm = {
+      screen: 'game',
+      runToken: 101,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      selfStack: [],
+      yearClock: { year: 2020, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
+    };
+    renderApp(appEl, modalRoot, fxRoot, vm, {});
+    const badgeSlot = appEl.querySelector('[data-qp-badge="diploStance"]');
+    assert.ok(badgeSlot, 'Expected diplomacy cooldown badge slot');
+    const expected2 = i18n.t('game.quick_cd_badge', { years: 2 });
+    assert.notEqual(expected2, 'game.quick_cd_badge');
+    assert.equal(badgeSlot.textContent.includes('CD '), false, `Initial render leaked raw 'CD ': ${badgeSlot.textContent}`);
+    assert.ok(badgeSlot.textContent.includes(expected2), `Expected localized badge '${expected2}' in '${badgeSlot.textContent}'`);
+    assert.equal(appEl.innerHTML.includes('>CD 2<'), false, 'Initial app HTML must not contain raw CD 2');
+
+    // Incremental patch update
+    st.diploCooldownUntil = 2023;
+    renderApp(appEl, modalRoot, fxRoot, vm, {});
+    const expected3 = i18n.t('game.quick_cd_badge', { years: 3 });
+    assert.equal(badgeSlot.textContent.includes('CD '), false, `Incremental patch leaked raw 'CD ': ${badgeSlot.textContent}`);
+    assert.ok(badgeSlot.textContent.includes(expected3), `Expected patched badge '${expected3}' in '${badgeSlot.textContent}'`);
+    assert.ok(badgeSlot.innerHTML.includes(expected3), `Expected patched innerHTML '${expected3}' in '${badgeSlot.innerHTML}'`);
+    resetHudFx(appEl);
+
+    // Newspaper media strip aria-label uses localized game.media_strip_title
+    const ev = ALL_EVENTS.find((e) => e.options?.length >= 2);
+    const officialMoods = computeOfficialMoods(st, { year: 2020 });
+    const newsHtml = newspaper.buildNewspaperHtml(ev, st, officialMoods);
+    assert.equal(newsHtml.includes('aria-label="media"'), false, 'newspaper.js must not hardcode aria-label="media"');
+    assert.ok(
+      newsHtml.includes(`aria-label="${i18n.t('game.media_strip_title')}"`),
+      'newspaper.js media strip must use localized game.media_strip_title',
+    );
+
+    // Poster source must not hardcode kicker
+    const posterSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/poster.js'), 'utf8');
+    assert.equal(posterSrc.includes('WORLD 2100 · CENTURY ARCHIVE'), false, 'poster.js must not hardcode kicker string');
+    assert.ok(posterSrc.includes("t('poster.kicker')"), "poster.js must call t('poster.kicker')");
+  });
+
+  it('4) rejects lowercase camelCase internal identifiers (case-sensitive) across all 13 locales and in validateLocale', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { validateLocale } = await import('../scripts/validate_i18n.mjs');
+    const bannedExplicit = /\b(?:secretLedger|nukeStatus|budgetFocus|diploStance|regimeTrack|secretProject|powerScore|prosperityScore)\b/;
+    const camelRe = /\b[a-z]+[A-Z][A-Za-z0-9]*\b/g;
+    const allow = new Set(['mRNA', 'DeFi', 'Web3', 'SaaS', 'iOS', 'WiFi', 'AfCFTA', 'kWh', 'MWh', 'TWh']);
+
+    const collect = (node, prefix, out) => {
+      if (typeof node === 'string') out.push([prefix, node]);
+      else if (node && typeof node === 'object') {
+        for (const [k, v] of Object.entries(node)) collect(v, prefix ? `${prefix}.${k}` : k, out);
+      }
+    };
+
+    const hits = [];
+    for (const { code } of i18n.SUPPORTED_LANGS) {
+      for (const [file, exp] of [['ui', 'UI_COPY'], ['review', 'REVIEW_COPY'], ['endings', 'ENDING_COPY']]) {
+        const mod = await import(`../js/i18n/locales/${code}/${file}.js`);
+        const entries = [];
+        collect(mod[exp], `${code}.${file}`, entries);
+        for (const [keyPath, raw] of entries) {
+          const stripped = raw.replace(/\{[^}]*\}/g, ' ');
+          if (bannedExplicit.test(stripped)) hits.push(`${keyPath}: explicit banned token in ${JSON.stringify(raw)}`);
+          for (const m of stripped.match(camelRe) || []) {
+            if (!allow.has(m)) hits.push(`${keyPath}: camelCase '${m}' in ${JSON.stringify(raw)}`);
+          }
+        }
+      }
+    }
+    assert.deepEqual(hits, [], `Unexpected camelCase leaks:\n${hits.join('\n')}`);
+
+    // Verify en PascalCase PowerScore / ProsperityScore and valid tech tokens pass validator while lowercase fails
+    const base = {
+      ui: {
+        'ui.a': 'PowerScore & ProsperityScore mRNA kWh',
+        'ui.b': 'Clean label',
+      },
+      events: { 'media.ambient': { state: 's', market: 'm', tabloid: 't' } },
+      endings: { e1: { title: 't', summary: 's', kw1: 'a', kw2: 'b', kw3: 'c', kw4: 'd' } },
+      review: { 'review.r1': 'Clean review' },
+    };
+    const okRes = validateLocale('en', base, { target: structuredClone(base), baseLang: 'en' });
+    assert.equal(okRes.ok, true, `PascalCase/tech allowlist should pass: ${(okRes._errors || []).join('; ')}`);
+
+    const badTarget = structuredClone(base);
+    badTarget.ui['ui.b'] = 'Writes to powerScore and secretLedger';
+    const badRes = validateLocale('en', base, { target: badTarget, baseLang: 'en' });
+    assert.equal(badRes.ok, false, 'Lowercase camelCase identifiers must fail validateLocale');
+  });
+
+  it('5) eliminates all Spec §6.2/§6.5 locale residual strings and provides all 11 new base UI keys (708 total)', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const newKeys = [
+      'game.year_auto_paused',
+      'game.quick_cd_badge',
+      'dossier.nuke_status.none',
+      'dossier.nuke_status.declared',
+      'dossier.nuke_status.undeclared',
+      'dossier.registrar.0',
+      'dossier.registrar.1',
+      'dossier.registrar.2',
+      'dossier.registrar.3',
+      'dossier.registrar.4',
+      'poster.kicker',
+    ];
+
+    const collect = (node, prefix, out) => {
+      if (typeof node === 'string') out.push([prefix, node]);
+      else if (node && typeof node === 'object') {
+        for (const [k, v] of Object.entries(node)) collect(v, prefix ? `${prefix}.${k}` : k, out);
+      }
+    };
+
+    for (const { code } of i18n.SUPPORTED_LANGS) {
+      const { UI_COPY } = await import(`../js/i18n/locales/${code}/ui.js`);
+      assert.equal(Object.keys(UI_COPY).length, 708, `${code}/ui.js must have 708 UI keys`);
+      for (const k of newKeys) {
+        assert.equal(typeof UI_COPY[k], 'string', `Missing ${code}.ui.${k}`);
+        assert.ok(UI_COPY[k].trim().length > 0, `Empty ${code}.ui.${k}`);
+      }
+      assert.ok(UI_COPY['game.year_auto_paused'].includes('{pct}'), `${code} game.year_auto_paused missing {pct}`);
+      assert.ok(UI_COPY['game.quick_cd_badge'].includes('{years}'), `${code} game.quick_cd_badge missing {years}`);
+    }
+
+    for (const code of ['zh-CN', 'zh-TW']) {
+      const { UI_COPY } = await import(`../js/i18n/locales/${code}/ui.js`);
+      const { ENDING_COPY } = await import(`../js/i18n/locales/${code}/endings.js`);
+      const entries = [];
+      collect(UI_COPY, `${code}.ui`, entries);
+      collect(ENDING_COPY, `${code}.endings`, entries);
+      for (const [kp, val] of entries) {
+        const s = val.replace(/\{[^}]*\}/g, ' ');
+        assert.equal(/EXTRA/.test(s), false, `${kp} leaked EXTRA: ${val}`);
+        assert.equal(/Era I\b/.test(s), false, `${kp} leaked Era I: ${val}`);
+        assert.equal(/\(Power\)/.test(s), false, `${kp} leaked (Power): ${val}`);
+        assert.equal(/\(Prosperity\)/.test(s), false, `${kp} leaked (Prosperity): ${val}`);
+        assert.equal(/\bClub\b/.test(s), false, `${kp} leaked Club: ${val}`);
+      }
+    }
+
+    const { UI_COPY: ptUi } = await import('../js/i18n/locales/pt/ui.js');
+    for (const [k, v] of Object.entries(ptUi)) {
+      assert.equal(/\bPowerScore\b|\bProsperityScore\b/.test(v), false, `pt.ui.${k} leaked score token: ${v}`);
+    }
+
+    const { UI_COPY: frUi } = await import('../js/i18n/locales/fr/ui.js');
+    for (const [k, v] of Object.entries(frUi)) {
+      const s = v.replace(/\{[^}]*\}/g, ' ');
+      assert.equal(/\bGDP\b/.test(s), false, `fr.ui.${k} leaked GDP: ${v}`);
+      assert.equal(/\bPPP\b/.test(s), false, `fr.ui.${k} leaked PPP: ${v}`);
+      assert.equal(/\bvs 2000\b/i.test(s), false, `fr.ui.${k} leaked vs 2000: ${v}`);
+    }
+
+    const { UI_COPY: arUi } = await import('../js/i18n/locales/ar/ui.js');
+    for (const [k, v] of Object.entries(arUi)) {
+      assert.equal(/R&D/.test(v), false, `ar.ui.${k} leaked R&D: ${v}`);
+    }
+
+    const { UI_COPY: jaUi } = await import('../js/i18n/locales/ja/ui.js');
+    const { UI_COPY: koUi } = await import('../js/i18n/locales/ko/ui.js');
+    assert.equal(/EXTRA/.test(jaUi['newspaper.extra_badge']), false, `ja extra_badge leaked EXTRA: ${jaUi['newspaper.extra_badge']}`);
+    assert.equal(/EXTRA/.test(koUi['newspaper.extra_badge']), false, `ko extra_badge leaked EXTRA: ${koUi['newspaper.extra_badge']}`);
+
+    // Verify validateLocale enforces §6.5 residual guards while keeping native fr Archive/Continent
+    const { validateLocale } = await import('../scripts/validate_i18n.mjs');
+    const mk = (ui, endings = { e1: { title: 't', summary: 's', kw1: 'a', kw2: 'b', kw3: 'c', kw4: 'd' } }) => ({
+      ui,
+      events: { 'media.ambient': { state: 's', market: 'm', tabloid: 't' } },
+      endings,
+    });
+    const baseEn = mk({ 'k1': 'Clean label', 'newspaper.extra_badge': 'EXTRA!' });
+    assert.equal(validateLocale('fr', baseEn, { target: mk({ 'k1': 'Archive Continent PIB PPA Δ 2000', 'newspaper.extra_badge': 'EXTRA !' }), baseLang: 'en' }).ok, true);
+    assert.equal(validateLocale('fr', baseEn, { target: mk({ 'k1': 'GDP Total', 'newspaper.extra_badge': 'EXTRA !' }), baseLang: 'en' }).ok, false);
+    assert.equal(validateLocale('fr', baseEn, { target: mk({ 'k1': 'Rang vs 2000', 'newspaper.extra_badge': 'EXTRA !' }), baseLang: 'en' }).ok, false);
+    assert.equal(validateLocale('pt', baseEn, { target: mk({ 'k1': 'PowerScore (Geral)', 'newspaper.extra_badge': 'EXTRA!' }), baseLang: 'en' }).ok, false);
+    assert.equal(validateLocale('ar', baseEn, { target: mk({ 'k1': 'تمويل R&D', 'newspaper.extra_badge': 'عاجل' }), baseLang: 'en' }).ok, false);
+    assert.equal(validateLocale('ja', baseEn, { target: mk({ 'k1': 'ok', 'newspaper.extra_badge': 'EXTRA!' }), baseLang: 'en' }).ok, false);
+    assert.equal(validateLocale('ko', baseEn, { target: mk({ 'k1': 'ok', 'newspaper.extra_badge': 'EXTRA' }), baseLang: 'en' }).ok, false);
+    assert.equal(validateLocale('zh-TW', baseEn, {
+      target: mk({ 'k1': 'ok', 'newspaper.extra_badge': 'ok' }, { e1: { title: 'Test Club', summary: 's', kw1: 'a', kw2: 'b', kw3: 'c', kw4: 'd' } }),
+      baseLang: 'en',
+    }).ok, false);
+  });
+});

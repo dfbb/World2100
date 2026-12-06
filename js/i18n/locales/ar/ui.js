@@ -141,7 +141,7 @@ export const UI_COPY = {
 
   'policy.budgetFocus.balanced': 'إدارة متوازنة',
   'policy.budgetFocus.industry': 'اندفاعة البنية التحتية',
-  'policy.budgetFocus.tech_gamble': 'مقامرة R&D الكبرى',
+  'policy.budgetFocus.tech_gamble': 'مقامرة البحث والتطوير الكبرى',
   'policy.budgetFocus.welfare': 'رفاه اجتماعي سخي',
   'policy.budgetFocus.military': 'توسيع عسكري',
   'policy.budgetFocus.tax_haven': 'مراجحة الملاذ الضريبي',
@@ -350,7 +350,7 @@ export const UI_COPY = {
   'game.swiss_action': 'توظيف الصندوق السري (8 S$)',
   'game.swiss_action_desc': 'تهدئة الفصائل المتململة خارج الدفاتر؛ يُقيد في الدفتر السري ويرفع خطر التسريب.',
   'game.tech_tracks': 'ستة مسارات تقنية رائدة (تُفتح 2026+)',
-  'game.tech_upgrade': 'تمويل R&D ({cost} $ · يتطلب تقنية {reqTech})',
+  'game.tech_upgrade': 'تمويل البحث والتطوير ({cost} $ · يتطلب تقنية {reqTech})',
   'game.tech_locked': 'يُفتح {year}+ عند تقنية {reqTech}',
   'game.tech_max': 'الحد الأقصى Lv.5',
   'game.tech_level': 'Lv.{lvl}/5',
@@ -376,7 +376,7 @@ export const UI_COPY = {
   'game.year_entry': 'سنة {year}',
   'game.ambient_tag': 'شريط الأحوال',
   'game.policy_tag': 'تحول سياسي',
-  'game.tech_tag': 'إنجاز R&D',
+  'game.tech_tag': 'إنجاز البحث والتطوير',
   'game.reflect_tag': 'كبسولة زمنية',
 
   'scene.stage.agrarian': 'I · قرية زراعية',
@@ -748,6 +748,17 @@ export const UI_COPY = {
   'worldlog.peer_death': 'خرجت {country} من التاريخ ({reason})',
   'worldlog.alert_doomsday': 'تجاوزت ساعة القيامة عتبة الخطر (الخطر {clock}/100)',
   'worldlog.alert_nuclear_winter': 'تصاعد إنذار الشتاء النووي العالمي (المستوى {level}/100)',
+  'game.year_auto_paused': 'إيقاف تلقائي · {pct}%',
+  'game.quick_cd_badge': 'تهدئة {years}س',
+  'dossier.nuke_status.none': 'لا يوجد',
+  'dossier.nuke_status.declared': 'معلنة',
+  'dossier.nuke_status.undeclared': 'غير معلنة',
+  'dossier.registrar.0': 'لين مو',
+  'dossier.registrar.1': 'إيلينا فانس',
+  'dossier.registrar.2': 'طارق المنصور',
+  'dossier.registrar.3': 'كينجي ساتو',
+  'dossier.registrar.4': 'صوفيا موراليس',
+  'poster.kicker': 'World 2100 · أرشيف القرن',
 };
 
 export default UI_COPY;

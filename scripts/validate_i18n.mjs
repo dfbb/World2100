@@ -184,6 +184,72 @@ const DEFAULT_ALLOWLIST = new Set([
   'TV', 'VIP', 'UFO', 'OK', 'No', 'VS', 'EXTRA', 'World2100', 'Dr',
 ]);
 
+// Strictly case-sensitive internal camelCase identifier & locale residual guards (Spec §6.5)
+const BANNED_INTERNAL_IDENTIFIERS_RE = /\b(?:secretLedger|nukeStatus|budgetFocus|diploStance|regimeTrack|secretProject|powerScore|prosperityScore)\b/g;
+const LOWER_CAMELCASE_RE = /\b[a-z]+[A-Z][A-Za-z0-9]*\b/g;
+const CAMELCASE_TECH_ALLOWLIST = new Set([
+  'mRNA', 'DeFi', 'Web3', 'SaaS', 'iOS', 'WiFi', 'AfCFTA', 'kWh', 'MWh', 'TWh',
+]);
+const ZH_RESIDUAL_RULES = [
+  { re: /EXTRA/, label: 'EXTRA' },
+  { re: /Era I\b/, label: 'Era I' },
+  { re: /\(Power\)/, label: '(Power)' },
+  { re: /\(Prosperity\)/, label: '(Prosperity)' },
+  { re: /\bClub\b/, label: 'Club' },
+];
+const LOCALE_UI_RESIDUAL_RULES = {
+  pt: [
+    { re: /\bPowerScore\b/, label: 'PowerScore' },
+    { re: /\bProsperityScore\b/, label: 'ProsperityScore' },
+  ],
+  fr: [
+    { re: /\bGDP\b/, label: 'GDP' },
+    { re: /\bPPP\b/, label: 'PPP' },
+    { re: /\bvs 2000\b/i, label: 'vs 2000' },
+  ],
+  ar: [
+    { re: /(?<![A-Za-z0-9])R&D(?![A-Za-z0-9])/, label: 'R&D' },
+  ],
+};
+
+function checkCopyLeakGuards(ctx, langCode, val, section, keyPath) {
+  if (typeof val !== 'string' || val.trim().length === 0) return;
+  const stripped = val.replace(/\{[^}]*\}/g, ' ');
+
+  const explicitHits = new Set(stripped.match(BANNED_INTERNAL_IDENTIFIERS_RE) || []);
+  for (const tok of explicitHits) {
+    ctx.errors.push(`Leaked internal identifier "${tok}" at ${langCode}.${keyPath}`);
+  }
+
+  const camelHits = new Set(stripped.match(LOWER_CAMELCASE_RE) || []);
+  for (const tok of camelHits) {
+    if (CAMELCASE_TECH_ALLOWLIST.has(tok) || explicitHits.has(tok)) continue;
+    ctx.errors.push(`Leaked lowercase camelCase identifier "${tok}" at ${langCode}.${keyPath}`);
+  }
+
+  if ((langCode === 'zh-CN' || langCode === 'zh-TW') && (section === 'ui' || section === 'endings')) {
+    for (const rule of ZH_RESIDUAL_RULES) {
+      if (rule.re.test(stripped)) {
+        ctx.errors.push(`Residual English token "${rule.label}" at ${langCode}.${keyPath}`);
+      }
+    }
+  }
+
+  if (section === 'ui') {
+    const uiRules = LOCALE_UI_RESIDUAL_RULES[langCode];
+    if (uiRules) {
+      for (const rule of uiRules) {
+        if (rule.re.test(stripped)) {
+          ctx.errors.push(`Residual unlocalized token "${rule.label}" at ${langCode}.${keyPath}`);
+        }
+      }
+    }
+    if ((langCode === 'ja' || langCode === 'ko') && keyPath === 'ui.newspaper.extra_badge' && /EXTRA/.test(stripped)) {
+      ctx.errors.push(`Residual English token "EXTRA" at ${langCode}.${keyPath}`);
+    }
+  }
+}
+
 export function extractPlaceholders(str) {
   const matches = String(str ?? '').match(/\{([a-zA-Z0-9_]+)\}/g);
   return matches ? [...new Set(matches)].sort() : [];
@@ -341,9 +407,12 @@ function validateUiSection(ctx, baseUi, targetUi, requiredKeys) {
     if (typeof bVal !== 'string' || bVal.trim().length === 0) {
       ctx.emptyKeys.push(`base.ui.${k}`);
       ctx.errors.push(`Empty or missing string at ${ctx.baseLang}.ui.${k}`);
+    } else if (!ctx.skipBasePackAudit && ctx.baseLang !== ctx.lang) {
+      checkCopyLeakGuards(ctx, ctx.baseLang, bVal, 'ui', `ui.${k}`);
     }
     const tVal = Object.hasOwn(targetUi, k) ? targetUi[k] : undefined;
     checkStringEntry(ctx, bVal, tVal, `ui.${k}`, 'ui');
+    checkCopyLeakGuards(ctx, ctx.lang, tVal, 'ui', `ui.${k}`);
   }
 
   for (const k of targetKeys) {
@@ -554,8 +623,11 @@ function validateEndingsSection(ctx, baseEndings, targetEndings, endingDefs) {
     for (const field of ['title', 'summary', 'kw1', 'kw2', 'kw3', 'kw4']) {
       if (typeof b[field] !== 'string' || b[field].trim().length === 0) {
         ctx.errors.push(`Empty or missing string at ${ctx.baseLang}.endings.${endId}.${field}`);
+      } else if (!ctx.skipBasePackAudit && ctx.baseLang !== ctx.lang) {
+        checkCopyLeakGuards(ctx, ctx.baseLang, b[field], 'endings', `endings.${endId}.${field}`);
       }
       checkStringEntry(ctx, b[field], t[field], `endings.${endId}.${field}`);
+      checkCopyLeakGuards(ctx, ctx.lang, t[field], 'endings', `endings.${endId}.${field}`);
     }
   }
 }
@@ -581,9 +653,12 @@ function validateReviewSection(ctx, baseReview, targetReview) {
     if (typeof bVal !== 'string' || bVal.trim().length === 0) {
       ctx.emptyKeys.push(`base.review.${k}`);
       ctx.errors.push(`Empty or missing string at ${ctx.baseLang}.review.${k}`);
+    } else if (!ctx.skipBasePackAudit && ctx.baseLang !== ctx.lang) {
+      checkCopyLeakGuards(ctx, ctx.baseLang, bVal, 'review', `review.${k}`);
     }
     const tVal = Object.hasOwn(targetReview, k) ? targetReview[k] : undefined;
     checkStringEntry(ctx, bVal, tVal, `review.${k}`, 'generic');
+    checkCopyLeakGuards(ctx, ctx.lang, tVal, 'review', `review.${k}`);
   }
 
   for (const k of targetKeys) {
