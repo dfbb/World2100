@@ -2343,6 +2343,7 @@ function teardownGameUi(appEl) {
   }
   uiState.animTimers?.clear();
   uiState.hoveredTarget = null;
+  uiState.lastPanelClickEvt = null;
   uiState.touchArm?.clear();
   uiState.runKey = null;
 }
@@ -2360,6 +2361,7 @@ function getOrCreateGameUiState(appEl, actions, vm, modalRoot) {
       touchArm: createTouchArmState(),
       lastPointerType: '',
       hoveredTarget: null,
+      lastPanelClickEvt: null,
       cleanupListeners: null,
       animTimers: new Set(),
       lastSceneStageSig: '',
@@ -2373,6 +2375,32 @@ function getOrCreateGameUiState(appEl, actions, vm, modalRoot) {
   uiState.vmRef.current = vm || {};
   uiState.modalRootRef.current = modalRoot || null;
   return uiState;
+}
+
+function resolveLiveControlAnchor(appEl, ctrl) {
+  const el = ctrl?.el || null;
+  if (el && (!('isConnected' in el) || el.isConnected)) {
+    return el;
+  }
+  if (ctrl?.kind === 'tech' && ctrl.trackId) {
+    return appEl?.querySelector?.(`[data-tech-action-slot="${ctrl.trackId}"]`)
+      || appEl?.querySelector?.(`[data-tech-row="${ctrl.trackId}"]`)
+      || el;
+  }
+  if (ctrl?.kind === 'swiss') {
+    if (ctrl.factionId) {
+      const slotEl = appEl?.querySelector?.(`[data-faction-actions="${ctrl.factionId}"]`);
+      const slotRect = typeof slotEl?.getBoundingClientRect === 'function' ? slotEl.getBoundingClientRect() : null;
+      if (slotEl && (!slotRect || (Number(slotRect.width) > 0 && Number(slotRect.height) > 0))) {
+        return slotEl;
+      }
+      return appEl?.querySelector?.(`.faction-detail-row[data-faction="${ctrl.factionId}"]`)
+        || slotEl
+        || el;
+    }
+    return appEl?.querySelector?.('[data-action="spend-swiss"]') || el;
+  }
+  return el;
 }
 
 function handleActionFailureFeedback(appEl, uiState, btn, model, resReason = null) {
@@ -2500,6 +2528,11 @@ function bindGameScreenDelegation(appEl, uiState) {
         clearTouchArm(appEl, uiState);
       }
 
+      const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
+      if (panelEl && typeof panelEl.contains === 'function' && panelEl.contains(target)) {
+        uiState.lastPanelClickEvt = evt;
+      }
+
       let res = null;
       if (ctrl.kind === 'policy') {
         res = actions.onSwitchPolicy?.(ctrl.slot, ctrl.val);
@@ -2512,17 +2545,19 @@ function bindGameScreenDelegation(appEl, uiState) {
           : actions.onSpendSwiss?.();
       }
 
+      const liveAnchor = resolveLiveControlAnchor(appEl, ctrl);
+
       if (res && res.ok === false) {
-        handleActionFailureFeedback(appEl, uiState, ctrl.el, model, res.reason);
+        handleActionFailureFeedback(appEl, uiState, liveAnchor, model, res.reason);
         return;
       }
 
-      triggerAnimClass(uiState, ctrl.el, 'anim-pop', 320);
+      triggerAnimClass(uiState, liveAnchor, 'anim-pop', 320);
       if (ctrl.kind === 'tech') {
         const lvlNode = appEl.querySelector?.(`[data-num-key="techLevel:${ctrl.trackId}"]`);
         if (lvlNode) triggerAnimClass(uiState, lvlNode, 'anim-bump-up', 380);
       }
-      showOfficialBubble(appEl, modalRoot, model, 'confirm', ctrl.el, uiState.vmRef.current);
+      showOfficialBubble(appEl, modalRoot, model, 'confirm', liveAnchor, uiState.vmRef.current);
       return;
     }
 
@@ -2568,6 +2603,14 @@ function bindGameScreenDelegation(appEl, uiState) {
 
   const onDocClick = (evt) => {
     const target = evt?.target;
+    if (uiState.lastPanelClickEvt && uiState.lastPanelClickEvt === evt) {
+      uiState.lastPanelClickEvt = null;
+      return;
+    }
+    uiState.lastPanelClickEvt = null;
+    if (target && 'isConnected' in target && !target.isConnected) {
+      return;
+    }
     const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
     if (uiState.activePolicyMenu && panelEl && typeof panelEl.contains === 'function' && !panelEl.contains(target)) {
       setActivePolicyMenu(appEl, uiState, null);

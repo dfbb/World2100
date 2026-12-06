@@ -1265,8 +1265,15 @@ function createInteractiveDom({ vw = 1440, vh = 900 } = {}) {
     return out;
   };
 
-  const parseHtmlInto = (parent, htmlStr) => {
+  const detachChildren = (parent) => {
+    for (const oldChild of parent.children || []) {
+      oldChild.parentNode = null;
+    }
     parent.children = [];
+  };
+
+  const parseHtmlInto = (parent, htmlStr) => {
+    detachChildren(parent);
     const stack = [parent];
     const tokenRe = /<\/([a-zA-Z0-9_-]+)\s*>|<([a-zA-Z0-9_-]+)((?:\s+[a-zA-Z0-9_:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
     let m;
@@ -1380,8 +1387,16 @@ function createInteractiveDom({ vw = 1440, vh = 900 } = {}) {
         return this._textContent + this.children.map((c) => c.textContent).join('');
       },
       set textContent(val) {
-        this.children = [];
+        detachChildren(this);
         this._textContent = String(val ?? '');
+      },
+      get isConnected() {
+        let cur = this;
+        while (cur) {
+          if (cur === doc.documentElement || cur === doc) return true;
+          cur = cur.parentNode;
+        }
+        return false;
       },
       get innerHTML() { return this._innerHTML; },
       set innerHTML(val) {
@@ -1514,6 +1529,9 @@ function createInteractiveDom({ vw = 1440, vh = 900 } = {}) {
         return null;
       },
       getBoundingClientRect() {
+        if (!this.isConnected) {
+          return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
+        }
         return { ...this._rect };
       },
       _listeners: listeners,
@@ -1826,6 +1844,90 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     assert.ok(appEl.querySelector('[data-num-key="endSizePct"][data-num-target]'));
     assert.equal(appEl.querySelectorAll('[data-num-key^="reviewScore:"]').length, 6);
     assert.equal(appEl.querySelectorAll('[data-bar-key^="reviewGrade:"]').length, 6);
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
+  });
+
+  it('keeps .quick-policy-popover open and preserves bubble anchor when upgrading tech to maxLevel or appeasing faction detaches clicked button', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const { doc, appEl, modalRoot, fxRoot } = createInteractiveDom({ vw: 390, vh: 844 });
+    const world = createWorldState('USA', makeRng(95));
+    const st = createCountryState('USA', makeRng(96));
+    st.year = 2040;
+    st.tech = 140;
+    st.treasury = 120;
+    st.swissFund = 20;
+    st.techLevels.ai = 4;
+    st.factions.hawks = 22;
+    st.activeUltimatums = { hawks: { issuedYear: 2039, deadlineYear: 2041 } };
+
+    const vm = {
+      screen: 'game',
+      runToken: 1,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      selfStack: [],
+      yearClock: { year: 2040, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
+    };
+
+    const actions = {
+      onUpgradeTech: (trackId) => {
+        st.techLevels[trackId] = 5;
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true, level: 5 };
+      },
+      onAppeaseFaction: (fid) => {
+        st.factions[fid] = 36;
+        delete st.activeUltimatums[fid];
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+    };
+
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+
+    // 1. Open tech popover and click Lv.4 -> Lv.5 upgrade button, bubbling click up to doc
+    const techMenuBtn = appEl.querySelector('[data-policy-menu="tech"]');
+    techMenuBtn.dispatchEvent({ type: 'click', target: techMenuBtn, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
+
+    const techActionSlot = appEl.querySelector('[data-tech-action-slot="ai"]');
+    techActionSlot._rect = { left: 40, top: 520, width: 160, height: 32, right: 200, bottom: 552 };
+    const aiBtn = appEl.querySelector('[data-upgrade-tech="ai"]');
+    aiBtn._rect = { left: 40, top: 520, width: 160, height: 32, right: 200, bottom: 552 };
+
+    aiBtn.dispatchEvent({ type: 'click', target: aiBtn, bubbles: true });
+
+    assert.equal(aiBtn.isConnected, false, 'Maxed tech button must be detached after replacing with badge');
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Popover must remain open when maxed tech button detaches before click reaches document');
+    const techConfirmBubble = doc.body.querySelector('.official-bubble.is-confirm');
+    assert.ok(techConfirmBubble, 'Confirm bubble must appear after tech max upgrade');
+    assert.equal(techConfirmBubble.getAttribute('data-arrow'), 'bottom', 'Confirm bubble must anchor above [data-tech-action-slot] instead of falling back to top-center');
+    assert.notEqual(techConfirmBubble.style.getPropertyValue('transform'), 'translate3d(45px, 84px, 0)', 'Bubble must not fall back to top-center default');
+
+    // 2. Appease hawks so hawks >= 30 detaches [data-appease-faction="hawks"]; narrow bubble must fall back to faction row
+    const hawksRow = appEl.querySelector('.faction-detail-row[data-faction="hawks"]');
+    const hawksSlot = appEl.querySelector('[data-faction-actions="hawks"]');
+    hawksRow._rect = { left: 24, top: 440, width: 220, height: 52, right: 244, bottom: 492 };
+    hawksSlot._rect = { left: 24, top: 470, width: 0, height: 0, right: 24, bottom: 470 };
+    const appeaseBtn = appEl.querySelector('[data-appease-faction="hawks"]');
+    appeaseBtn._rect = { left: 24, top: 470, width: 140, height: 28, right: 164, bottom: 498 };
+
+    appeaseBtn.dispatchEvent({ type: 'click', target: appeaseBtn, bubbles: true });
+
+    assert.equal(appeaseBtn.isConnected, false, 'Appease button must be detached once faction >= 30');
+    const swissConfirmBubble = doc.body.querySelector('.official-bubble.is-confirm');
+    assert.ok(swissConfirmBubble, 'Confirm bubble must appear after appeasing faction');
+    assert.equal(swissConfirmBubble.getAttribute('data-arrow'), 'bottom', 'Confirm bubble must fall back to connected .faction-detail-row instead of top-center');
 
     resetHudFx(appEl);
     await i18n.setLang('zh-CN');
