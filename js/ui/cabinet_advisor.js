@@ -79,6 +79,7 @@ const TECH_MINISTER_TRACKS = Object.freeze(TECH_TRACK_IDS.filter((id) => id !== 
  * - advisor.diag.tech.sea_level_early: {years}
  * - advisor.diag.tech.ecology_cliff: {val}, {cliff}, {margin}
  * - advisor.diag.tech.silicon_job_steal: {val}, {cliff}
+ * - advisor.diag.tech.silicon_job_steal_active: {val}, {cliff}
  * - advisor.diag.diplomacy.nuke_sanctions: {val}
  * - advisor.diag.diplomacy.offshore_empty_city: {val}
  * - advisor.diag.diplomacy.war_stance_exposure: {val}
@@ -152,6 +153,7 @@ export const ADVISOR_I18N_KEYS = Object.freeze([
   'advisor.diag.tech.sea_level_early',
   'advisor.diag.tech.ecology_cliff',
   'advisor.diag.tech.silicon_job_steal',
+  'advisor.diag.tech.silicon_job_steal_active',
   'advisor.diag.diplomacy.nuke_sanctions',
   'advisor.diag.diplomacy.offshore_empty_city',
   'advisor.diag.diplomacy.war_stance_exposure',
@@ -181,6 +183,7 @@ export const ADVISOR_I18N_KEYS = Object.freeze([
   'advisor.base.diplomacy.align_shift',
   'advisor.base.diplomacy.steady',
   'advisor.base.interior.reform_fit',
+  'advisor.base.interior.welfare_push',
   'advisor.base.interior.steady',
   'advisor.base.broker.soothe_watch',
   'advisor.base.broker.steady',
@@ -233,9 +236,15 @@ function round4(val) {
   return Object.is(n, -0) ? 0 : n;
 }
 
+function formatSignedNum(val) {
+  const r = round1(val);
+  return r > 0 ? `+${r}` : String(r);
+}
+
 function formatSignedPct(val) {
   const n = Math.round(num(val, 0));
-  return n >= 0 ? `+${n}%` : `${n}%`;
+  const safe = Object.is(n, -0) ? 0 : n;
+  return safe > 0 ? `+${safe}%` : `${safe}%`;
 }
 
 function hasEntry(collection, item) {
@@ -503,7 +512,17 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     : (typeof safeSt.iso3 === 'string' ? COUNTRIES_BY_ISO3[safeSt.iso3] || null : null);
 
   const year = num(safeCtx.year ?? safeSt.year, 2000);
-  const trends = safeOpts._trends || estimateAnnualTrends(safeSt, safeCtx);
+  const worldNuclearWinter = world?.nuclearWinter;
+  const worldPowerRank = typeof safeSt.iso3 === 'string' ? world?.powerRankMap?.[safeSt.iso3] : undefined;
+  const worldProsperityRank = typeof safeSt.iso3 === 'string' ? world?.prosperityRankMap?.[safeSt.iso3] : undefined;
+  const effectiveCtx = {
+    ...safeCtx,
+    year,
+    globalNuclearWinter: safeCtx.globalNuclearWinter ?? worldNuclearWinter,
+    powerRank: safeCtx.powerRank ?? worldPowerRank,
+    prosperityRank: safeCtx.prosperityRank ?? worldProsperityRank,
+  };
+  const trends = safeOpts._trends || estimateAnnualTrends(safeSt, effectiveCtx);
   const activeSynIds = new Set(trends.activeSynergies.map((s) => s.id));
   const policies = safeSt.policies && typeof safeSt.policies === 'object' ? safeSt.policies : {};
   const techLevels = safeSt.techLevels && typeof safeSt.techLevels === 'object' ? safeSt.techLevels : {};
@@ -529,8 +548,8 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const pop = num(safeSt.pop ?? meta?.init2000?.pop, initPop);
   const gdp = num(safeSt.gdp ?? meta?.init2000?.gdp, 50_000_000_000);
   const gdpPpp = num(safeSt.gdpPpp ?? meta?.init2000?.gdpPpp, 8_000);
-  const powerRank = num(safeCtx.powerRank ?? safeSt.powerRank ?? safeSt.initPowerRank, 999);
-  const prosperityRank = num(safeCtx.prosperityRank ?? safeSt.prosperityRank ?? safeSt.initProsperityRank, 999);
+  const powerRank = num(safeCtx.powerRank ?? worldPowerRank ?? safeSt.powerRank ?? safeSt.initPowerRank, 999);
+  const prosperityRank = num(safeCtx.prosperityRank ?? worldProsperityRank ?? safeSt.prosperityRank ?? safeSt.initProsperityRank, 999);
   const resourceTags = collectResourceTags(safeSt, meta);
 
   const seaLevelRisk = Boolean(safeSt.seaLevelRisk ?? meta?.seaLevelRisk);
@@ -717,11 +736,12 @@ function detectAlertsFromCtx(ctx) {
         metricKey: 'metric.debtRatio',
         val: `${debtPct}%`,
         cliff: `${bankruptPct}%`,
-        margin: `${marginPct}%`,
+        margin: formatSignedPct(debtPct - bankruptPct),
       },
     });
   }
   if (ctx.treasury <= 18 && ctx.netFiscal < 0) {
+    const val = round1(ctx.treasury);
     push({
       role: 'finance',
       alertKey: 'finance:deficit_drain',
@@ -729,17 +749,18 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: 70,
       diagnosisKey: 'advisor.diag.finance.deficit_drain',
-      diagnosisParams: { val: round1(ctx.treasury), cliff: 0, margin: round1(Math.abs(ctx.netFiscal)) },
+      diagnosisParams: { val, cliff: 0, margin: round1(Math.abs(ctx.netFiscal)) },
       metricChip: {
         metricKey: 'metric.treasury',
-        val: round1(ctx.treasury),
+        val,
         cliff: 0,
-        margin: round1(Math.max(0, ctx.treasury)),
+        margin: formatSignedNum(val),
       },
     });
   }
   if (ctx.policies.budgetFocus === 'military' && ctx.economy < MILITARY_ECON_FLOOR) {
-    const margin = round1(ctx.economy - 35);
+    const val = round1(ctx.economy);
+    const margin = formatSignedNum(val - 35);
     push({
       role: 'finance',
       alertKey: 'finance:guns_crash_cliff',
@@ -747,12 +768,13 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: ctx.economy < 35 ? 77 : 64,
       diagnosisKey: 'advisor.diag.finance.guns_crash_cliff',
-      diagnosisParams: { val: round1(ctx.economy), cliff: 35, margin },
-      metricChip: { metricKey: 'metric.economy', val: round1(ctx.economy), cliff: 35, margin },
+      diagnosisParams: { val, cliff: 35, margin },
+      metricChip: { metricKey: 'metric.economy', val, cliff: 35, margin },
     });
   }
   if (ctx.policies.budgetFocus === 'industry' && ctx.ecology < 36) {
-    const margin = round1(ctx.ecology - 30);
+    const val = round1(ctx.ecology);
+    const margin = formatSignedNum(val - 30);
     push({
       role: 'finance',
       alertKey: 'finance:smog_cliff',
@@ -760,13 +782,14 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: ctx.ecology < 30 ? 75 : 61,
       diagnosisKey: 'advisor.diag.finance.smog_cliff',
-      diagnosisParams: { val: round1(ctx.ecology), cliff: 30, margin },
-      metricChip: { metricKey: 'metric.ecology', val: round1(ctx.ecology), cliff: 30, margin },
+      diagnosisParams: { val, cliff: 30, margin },
+      metricChip: { metricKey: 'metric.ecology', val, cliff: 30, margin },
     });
   }
 
   // Military alerts
   if (ctx.nuked || ctx.globalNuclearWinter >= 20) {
+    const ecoVal = round1(ctx.ecology);
     push({
       role: 'military',
       alertKey: 'military:nuclear_crisis',
@@ -776,11 +799,12 @@ function detectAlertsFromCtx(ctx) {
       diagnosisKey: 'advisor.diag.military.nuclear_crisis',
       diagnosisParams: { val: round1(ctx.globalNuclearWinter), cliff: 20 },
       metricChip: ctx.globalNuclearWinter >= 20
-        ? { metricKey: 'metric.ecology', val: round1(ctx.ecology), cliff: 20, margin: round1(ctx.ecology - 20) }
+        ? { metricKey: 'metric.ecology', val: ecoVal, cliff: 20, margin: formatSignedNum(ecoVal - 20) }
         : null,
     });
   }
   if (ctx.warLosing || ctx.atWar || ctx.globalWorldWar) {
+    const milVal = round1(ctx.military);
     push({
       role: 'military',
       alertKey: 'military:war_active',
@@ -788,8 +812,8 @@ function detectAlertsFromCtx(ctx) {
       layer: 'crisis',
       severity: 96,
       diagnosisKey: 'advisor.diag.military.war_active',
-      diagnosisParams: { val: round1(ctx.military) },
-      metricChip: { metricKey: 'metric.military', val: round1(ctx.military), cliff: 50, margin: round1(ctx.military - 50) },
+      diagnosisParams: { val: milVal },
+      metricChip: { metricKey: 'metric.military', val: milVal, cliff: 50, margin: formatSignedNum(milVal - 50) },
     });
   }
   if (ctx.doomsdayClock >= 70 && !ctx.hasNukes && ctx.year >= 2020) {
@@ -805,7 +829,8 @@ function detectAlertsFromCtx(ctx) {
     });
   }
   if (ctx.year >= 2024 && ctx.military < 25 && ctx.policies.diploStance !== 'ally_bloc') {
-    const gap = round1(Math.max(0, 25 - ctx.military));
+    const val = round1(ctx.military);
+    const gap = round1(Math.max(0, 25 - val));
     push({
       role: 'military',
       alertKey: 'military:defense_vacuum',
@@ -813,8 +838,8 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: 63,
       diagnosisKey: 'advisor.diag.military.defense_vacuum',
-      diagnosisParams: { val: round1(ctx.military), cliff: 25, margin: gap },
-      metricChip: { metricKey: 'metric.military', val: round1(ctx.military), cliff: 25, margin: round1(ctx.military - 25) },
+      diagnosisParams: { val, cliff: 25, margin: gap },
+      metricChip: { metricKey: 'metric.military', val, cliff: 25, margin: formatSignedNum(val - 25) },
     });
   }
 
@@ -844,7 +869,8 @@ function detectAlertsFromCtx(ctx) {
   }
   if (ctx.ecology < 35 || (ctx.ecology < 41 && ctx.deltas.ecology < 0)) {
     const isCrisis = ctx.ecology < 22;
-    const margin = round1(ctx.ecology - 35);
+    const val = round1(ctx.ecology);
+    const margin = formatSignedNum(val - 35);
     push({
       role: 'tech',
       alertKey: 'tech:ecology_cliff',
@@ -852,8 +878,8 @@ function detectAlertsFromCtx(ctx) {
       layer: isCrisis ? 'crisis' : 'warning',
       severity: isCrisis ? 82 : (ctx.ecology < 30 ? 68 : 60),
       diagnosisKey: 'advisor.diag.tech.ecology_cliff',
-      diagnosisParams: { val: round1(ctx.ecology), cliff: 35, margin },
-      metricChip: { metricKey: 'metric.ecology', val: round1(ctx.ecology), cliff: 35, margin },
+      diagnosisParams: { val, cliff: 35, margin },
+      metricChip: { metricKey: 'metric.ecology', val, cliff: 35, margin },
     });
   }
   const roboticsLvl = num(ctx.techLevels.robotics, 0);
@@ -864,9 +890,11 @@ function detectAlertsFromCtx(ctx) {
       goalId: 'warn_synergy_trap',
       layer: 'warning',
       severity: roboticsLvl >= 3 ? 71 : 58,
-      diagnosisKey: 'advisor.diag.tech.silicon_job_steal',
+      diagnosisKey: roboticsLvl >= 3
+        ? 'advisor.diag.tech.silicon_job_steal_active'
+        : 'advisor.diag.tech.silicon_job_steal',
       diagnosisParams: { val: roboticsLvl, cliff: 3 },
-      metricChip: { metricKey: 'tech.track.robotics', val: roboticsLvl, cliff: 3, margin: 3 - roboticsLvl },
+      metricChip: { metricKey: 'tech.track.robotics', val: roboticsLvl, cliff: 3, margin: formatSignedNum(roboticsLvl - 3) },
     });
   }
 
@@ -923,7 +951,8 @@ function detectAlertsFromCtx(ctx) {
     });
   }
   if (ctx.prestige < 22 && ctx.deltas.prestige <= 0) {
-    const gap = round1(Math.max(0, 22 - ctx.prestige));
+    const val = round1(ctx.prestige);
+    const gap = round1(Math.max(0, 22 - val));
     push({
       role: 'diplomacy',
       alertKey: 'diplomacy:prestige_cliff',
@@ -931,14 +960,15 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: 56,
       diagnosisKey: 'advisor.diag.diplomacy.prestige_cliff',
-      diagnosisParams: { val: round1(ctx.prestige), cliff: 22, margin: gap },
-      metricChip: { metricKey: 'metric.prestige', val: round1(ctx.prestige), cliff: 22, margin: round1(ctx.prestige - 22) },
+      diagnosisParams: { val, cliff: 22, margin: gap },
+      metricChip: { metricKey: 'metric.prestige', val, cliff: 22, margin: formatSignedNum(val - 22) },
     });
   }
 
   // Interior alerts
   if (ctx.zeroStabilityStreak >= 1 || ctx.stability < 25) {
-    const margin = round1(ctx.stability - 25);
+    const val = round1(ctx.stability);
+    const margin = formatSignedNum(val - 25);
     push({
       role: 'interior',
       alertKey: 'interior:stability_critical',
@@ -946,11 +976,12 @@ function detectAlertsFromCtx(ctx) {
       layer: 'crisis',
       severity: 90,
       diagnosisKey: 'advisor.diag.interior.stability_critical',
-      diagnosisParams: { val: round1(ctx.stability), cliff: 25, margin },
-      metricChip: { metricKey: 'metric.stability', val: round1(ctx.stability), cliff: 25, margin },
+      diagnosisParams: { val, cliff: 25, margin },
+      metricChip: { metricKey: 'metric.stability', val, cliff: 25, margin },
     });
   } else if (ctx.stability < 32 || (ctx.stability < 38 && ctx.deltas.stability < 0)) {
-    const margin = round1(ctx.stability - 25);
+    const val = round1(ctx.stability);
+    const gap = round1(Math.max(0, val - 25));
     push({
       role: 'interior',
       alertKey: 'interior:stability_cliff',
@@ -958,12 +989,13 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: 67,
       diagnosisKey: 'advisor.diag.interior.stability_cliff',
-      diagnosisParams: { val: round1(ctx.stability), cliff: 25, margin },
-      metricChip: { metricKey: 'metric.stability', val: round1(ctx.stability), cliff: 25, margin },
+      diagnosisParams: { val, cliff: 25, margin: gap },
+      metricChip: { metricKey: 'metric.stability', val, cliff: 25, margin: formatSignedNum(val - 25) },
     });
   }
   if (ctx.liberty < LIBERTY_REDLINE || ctx.lowLibertyStreak >= 1 || ctx.undergroundRevolt) {
-    const margin = round1(ctx.liberty - LIBERTY_REDLINE);
+    const val = round1(ctx.liberty);
+    const margin = formatSignedNum(val - LIBERTY_REDLINE);
     push({
       role: 'interior',
       alertKey: 'interior:liberty_redline',
@@ -971,11 +1003,12 @@ function detectAlertsFromCtx(ctx) {
       layer: ctx.undergroundRevolt ? 'crisis' : 'warning',
       severity: ctx.undergroundRevolt ? 85 : 72,
       diagnosisKey: 'advisor.diag.interior.liberty_redline',
-      diagnosisParams: { val: round1(ctx.liberty), cliff: LIBERTY_REDLINE, margin },
-      metricChip: { metricKey: 'metric.liberty', val: round1(ctx.liberty), cliff: LIBERTY_REDLINE, margin },
+      diagnosisParams: { val, cliff: LIBERTY_REDLINE, margin },
+      metricChip: { metricKey: 'metric.liberty', val, cliff: LIBERTY_REDLINE, margin },
     });
   } else if (ctx.liberty < 33 && ctx.deltas.liberty < 0) {
-    const margin = round1(ctx.liberty - LIBERTY_REDLINE);
+    const val = round1(ctx.liberty);
+    const gap = round1(Math.max(0, val - LIBERTY_REDLINE));
     push({
       role: 'interior',
       alertKey: 'interior:liberty_approaching',
@@ -983,8 +1016,8 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: 60,
       diagnosisKey: 'advisor.diag.interior.liberty_approaching',
-      diagnosisParams: { val: round1(ctx.liberty), cliff: LIBERTY_REDLINE, margin },
-      metricChip: { metricKey: 'metric.liberty', val: round1(ctx.liberty), cliff: LIBERTY_REDLINE, margin },
+      diagnosisParams: { val, cliff: LIBERTY_REDLINE, margin: gap },
+      metricChip: { metricKey: 'metric.liberty', val, cliff: LIBERTY_REDLINE, margin: formatSignedNum(val - LIBERTY_REDLINE) },
     });
   }
   if (ctx.activeSynIds.has('immortal_class_riot')) {
@@ -1000,7 +1033,8 @@ function detectAlertsFromCtx(ctx) {
     });
   }
   if (ctx.policies.regimeTrack === 'strongman' && ctx.liberty > 68) {
-    const margin = round1(75 - ctx.liberty);
+    const val = round1(ctx.liberty);
+    const margin = formatSignedNum(val - 75);
     push({
       role: 'interior',
       alertKey: 'interior:regime_schizophrenia',
@@ -1008,12 +1042,13 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: ctx.liberty > 75 ? 74 : 62,
       diagnosisKey: 'advisor.diag.interior.regime_schizophrenia',
-      diagnosisParams: { val: round1(ctx.liberty), cliff: 75, margin },
-      metricChip: { metricKey: 'metric.liberty', val: round1(ctx.liberty), cliff: 75, margin },
+      diagnosisParams: { val, cliff: 75, margin },
+      metricChip: { metricKey: 'metric.liberty', val, cliff: 75, margin },
     });
   }
   if (ctx.happiness < 33 || (ctx.happiness < 39 && ctx.deltas.happiness < 0)) {
-    const margin = round1(ctx.happiness - 30);
+    const val = round1(ctx.happiness);
+    const margin = formatSignedNum(val - 30);
     push({
       role: 'interior',
       alertKey: 'interior:happiness_cliff',
@@ -1021,8 +1056,8 @@ function detectAlertsFromCtx(ctx) {
       layer: 'warning',
       severity: 59,
       diagnosisKey: 'advisor.diag.interior.happiness_cliff',
-      diagnosisParams: { val: round1(ctx.happiness), cliff: 30, margin },
-      metricChip: { metricKey: 'metric.happiness', val: round1(ctx.happiness), cliff: 30, margin },
+      diagnosisParams: { val, cliff: 30, margin },
+      metricChip: { metricKey: 'metric.happiness', val, cliff: 30, margin },
     });
   }
 
@@ -1046,13 +1081,13 @@ function detectAlertsFromCtx(ctx) {
         cliff: 30,
         years: yearsLeft,
       },
-      metricChip: { metricKey: `faction.${top.fid}`, val, cliff: 30, margin: round1(val - 30) },
+      metricChip: { metricKey: `faction.${top.fid}`, val, cliff: 30, margin: formatSignedNum(val - 30) },
     });
   }
   if (ctx.lowFactions.length > 0) {
     const low = ctx.lowFactions[0];
     const val = round1(low.val);
-    const margin = round1(val - FACTION_ULTIMATUM_THRESHOLD);
+    const margin = formatSignedNum(val - FACTION_ULTIMATUM_THRESHOLD);
     push({
       role: 'broker',
       alertKey: `broker:faction_cliff:${low.fid}`,
@@ -1780,7 +1815,7 @@ function buildInteriorAdvice(ctx, goal, alert) {
     }
   } else if (ctx.happiness < 50 && !ctx.bankrupt && ctx.treasury >= 45 && ctx.netFiscal >= 1) {
     if (addPolicy('budgetFocus', 'welfare')) {
-      diagnosisKey = 'advisor.base.interior.reform_fit';
+      diagnosisKey = 'advisor.base.interior.welfare_push';
     }
   }
 
@@ -1829,9 +1864,6 @@ function buildBrokerAdvice(ctx, alert) {
       } else if (ctx.stability < 45) {
         addSwiss(null);
       }
-    } else if (alert.alertKey === 'broker:scandal_risk') {
-      holdKey = 'advisor.hold.broker_restraint';
-      holdParams = { pct: leakPct };
     }
   } else {
     const lowest = findLowestUnsuppressedFaction(ctx.st, ctx.factions);

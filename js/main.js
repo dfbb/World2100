@@ -35,7 +35,7 @@ import {
 import { computeOfficialMoods } from './engine/mood.js';
 import { pickYearlyEvents, resolveEventOption, applyAmbientLog } from './engine/event_runner.js';
 import { chooseAutoOption, autoMaintainPolicies } from './engine/auto_agent.js';
-import { initI18n, setLang } from './i18n/index.js';
+import { initI18n, setLang, getLang } from './i18n/index.js';
 import { initAtlasManifests } from './ui/atlas.js';
 import { applyEraTheme, isReducedMotion, setReducedMotion } from './ui/era_themes.js';
 import { playFx, setFxEnabled, stopAllFx, FX_CATALOG } from './ui/fx_bridge.js';
@@ -528,6 +528,7 @@ export class GameController {
     ) {
       return;
     }
+    const wasAutoPaused = this._autoPauseReasons.size > 0 && this._pausedBeforeAutoPause === false;
     this.clearAutoPauseReasons();
     this.speed = valid;
     this._setLastAction({ kind: 'speed', speed: valid });
@@ -542,6 +543,14 @@ export class GameController {
       this.paused = false;
       this.startLoop();
     } else {
+      if (
+        wasAutoPaused
+        && this.screen === 'game'
+        && !this.st?.dead
+        && Number(this.st?.year ?? 2000) < 2100
+      ) {
+        this.paused = false;
+      }
       this._yearTickDurationMs = this._getTickDurationMs(valid);
     }
     this._emitRender();
@@ -1506,12 +1515,17 @@ export function openWorldMapWithPause(ctrl, modalRoot, openModal = openWorldMapM
     && typeof ctrl?.releaseAutoPause === 'function'
   ) {
     ctrl.acquireAutoPause('world-map');
-    return openModal(ctrl.world, ctrl.st?.iso3, {
-      container: modalRoot,
-      onClose: () => {
-        ctrl.releaseAutoPause('world-map');
-      },
-    });
+    try {
+      return openModal(ctrl.world, ctrl.st?.iso3, {
+        container: modalRoot,
+        onClose: () => {
+          ctrl.releaseAutoPause('world-map');
+        },
+      });
+    } catch (err) {
+      ctrl.releaseAutoPause('world-map');
+      throw err;
+    }
   }
   const wasPaused = ctrl.paused;
   if (!wasPaused) {
@@ -1519,14 +1533,21 @@ export function openWorldMapWithPause(ctrl, modalRoot, openModal = openWorldMapM
   } else if (ctrl._stepTimerId !== null) {
     ctrl.stopLoop();
   }
-  return openModal(ctrl.world, ctrl.st?.iso3, {
-    container: modalRoot,
-    onClose: () => {
-      if (!wasPaused && !ctrl.awaitChoice && ctrl.screen === 'game') {
-        ctrl.resume();
-      }
-    },
-  });
+  try {
+    return openModal(ctrl.world, ctrl.st?.iso3, {
+      container: modalRoot,
+      onClose: () => {
+        if (!wasPaused && !ctrl.awaitChoice && ctrl.screen === 'game') {
+          ctrl.resume();
+        }
+      },
+    });
+  } catch (err) {
+    if (!wasPaused && !ctrl.awaitChoice && ctrl.screen === 'game') {
+      ctrl.resume();
+    }
+    throw err;
+  }
 }
 
 /**
@@ -1591,9 +1612,12 @@ export async function bootstrapWorld2100() {
       onAppeaseFaction: (fid) => ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid),
       onOpenWorldMap: () => openWorldMapWithPause(ctrl, modalRoot),
       onLangChange: async (code) => {
+        const prevLang = getLang();
         await setLang(code);
-        ctrl.releaseAutoPause('policy-popover', { silent: true });
-        ctrl.releaseAutoPause('advisor-popover', { silent: true });
+        if (getLang() !== prevLang) {
+          ctrl.releaseAutoPause('policy-popover', { silent: true });
+          ctrl.releaseAutoPause('advisor-popover', { silent: true });
+        }
         renderNow();
       },
       onToggleFx: () => ctrl.toggleFx(),

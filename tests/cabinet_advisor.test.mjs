@@ -837,6 +837,7 @@ describe('9. Defensive partial and heterogeneous state handling', () => {
       (st, ctx) => { st.seaLevelRisk = true; st.year = 2035; ctx.year = 2035; }, // sea_level_early
       (st) => { st.ecology = 30; }, // ecology_cliff
       (st) => { st.techLevels.robotics = 2; }, // silicon_job_steal
+      (st) => { st.techLevels.robotics = 3; }, // silicon_job_steal_active
       (st) => { st.policies.diploStance = 'ally_bloc'; st.policies.secretProject = 'nuke'; }, // nuke_sanctions
       (st) => { st.policies.diploStance = 'isolation'; st.policies.budgetFocus = 'tax_haven'; }, // offshore_empty_city
       (st, ctx) => { st.year = 2024; ctx.year = 2024; st.flags.add('sanctioned'); }, // sanctioned
@@ -881,11 +882,11 @@ describe('9. Defensive partial and heterogeneous state handling', () => {
 describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, and live interpolation', () => {
   const extractVars = (str) => [...new Set(String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [])].sort();
 
-  it('provides all 101 ADVISOR_I18N_KEYS as non-empty strings across all 13 locales with exact placeholder parity to en', async () => {
+  it('provides all 103 ADVISOR_I18N_KEYS as non-empty strings across all 13 locales with exact placeholder parity to en', async () => {
     const { SUPPORTED_LANGS } = await import('../js/i18n/index.js');
     const { UI_COPY: enUi } = await import('../js/i18n/locales/en/ui.js');
     assert.equal(SUPPORTED_LANGS.length, 13);
-    assert.equal(ADVISOR_I18N_KEYS.length, 101);
+    assert.equal(ADVISOR_I18N_KEYS.length, 103);
 
     const enPlaceholders = new Map();
     for (const key of ADVISOR_I18N_KEYS) {
@@ -922,7 +923,7 @@ describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, 
 
     for (const { code } of SUPPORTED_LANGS) {
       const { UI_COPY: locUi } = await import(`../js/i18n/locales/${code}/ui.js`);
-      assert.equal(Object.keys(locUi).length, 809, `${code}/ui.js expected 809 total UI keys (708 + 101)`);
+      assert.equal(Object.keys(locUi).length, 811, `${code}/ui.js expected 811 total UI keys (708 + 103)`);
       for (const key of ADVISOR_I18N_KEYS) {
         assert.equal(typeof locUi[key], 'string', `Missing ${code} UI key: ${key}`);
         assert.ok(locUi[key].trim().length > 0, `Empty ${code} UI key: ${key}`);
@@ -956,6 +957,7 @@ describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, 
       ['FRA', (st) => { st.ecology = 30; }],
       ['FRA', (st) => { st.ecology = 18; }],
       ['FRA', (st) => { st.techLevels.robotics = 2; }],
+      ['FRA', (st) => { st.techLevels.robotics = 3; }],
       ['FRA', (st) => { st.policies.diploStance = 'ally_bloc'; st.policies.secretProject = 'nuke'; }],
       ['FRA', (st) => { st.policies.diploStance = 'isolation'; st.policies.budgetFocus = 'tax_haven'; }],
       ['FRA', (st, ctx) => { st.year = 2024; ctx.year = 2024; st.flags.add('sanctioned'); }],
@@ -1027,5 +1029,253 @@ describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, 
     } finally {
       await i18n.setLang('zh-CN', { persist: false });
     }
+  });
+});
+
+describe('Review fix wave: directed margins, silicon_job_steal_active, welfare_push, and opts.world fallback', () => {
+  it('renders CHN (liberty=11) and AFG (stability=15) year-2000 interior alerts with signed Delta margins and no inverted copy in en and zh-CN', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const chn = createCountryState('CHN', makeRng(901));
+    chn.liberty = 11;
+    const chnAdv = buildAllCabinetAdvice(chn, { year: 2000 }).byRole.interior;
+    assert.equal(chnAdv.diagnosisKey, 'advisor.diag.interior.liberty_redline');
+    assert.equal(chnAdv.diagnosisParams.margin, '-14');
+    assert.equal(chnAdv.metricChip.margin, '-14');
+
+    const afg = createCountryState('AFG', makeRng(902));
+    afg.stability = 15;
+    const afgAdv = buildAllCabinetAdvice(afg, { year: 2000 }).byRole.interior;
+    assert.equal(afgAdv.diagnosisKey, 'advisor.diag.interior.stability_critical');
+    assert.equal(afgAdv.diagnosisParams.margin, '-10');
+    assert.equal(afgAdv.metricChip.margin, '-10');
+
+    const badPatterns = [
+      /below\/to/i,
+      /\u5dee\s*-/,
+      /\u4f59\s*-/,
+      /\u9918\s*-/,
+      /-\d+(?:\.\d+)?\s+above/i,
+    ];
+    try {
+      for (const lang of ['en', 'zh-CN']) {
+        await i18n.setLang(lang, { persist: false });
+        const chnText = i18n.t(chnAdv.diagnosisKey, chnAdv.diagnosisParams);
+        const afgText = i18n.t(afgAdv.diagnosisKey, afgAdv.diagnosisParams);
+        assert.ok(chnText.includes('\u0394 -14'), `[${lang}] CHN text missing Delta -14: ${chnText}`);
+        assert.ok(afgText.includes('\u0394 -10'), `[${lang}] AFG text missing Delta -10: ${afgText}`);
+        for (const re of badPatterns) {
+          assert.equal(re.test(chnText), false, `[${lang}] CHN matched forbidden ${re}: ${chnText}`);
+          assert.equal(re.test(afgText), false, `[${lang}] AFG matched forbidden ${re}: ${afgText}`);
+        }
+      }
+    } finally {
+      await i18n.setLang('zh-CN', { persist: false });
+    }
+  });
+
+  it('unifies directed val - cliff metricChip.margin and renders signed Delta across all 13 locales for cross-zero alerts', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const crossZeroCases = [
+      {
+        alertKey: 'finance:guns_crash_cliff',
+        mutate: (st) => { st.policies.budgetFocus = 'military'; st.economy = 30; },
+        expectedMargin: '-5',
+      },
+      {
+        alertKey: 'finance:guns_crash_cliff',
+        mutate: (st) => { st.policies.budgetFocus = 'military'; st.economy = 38; },
+        expectedMargin: '+3',
+      },
+      {
+        alertKey: 'finance:smog_cliff',
+        mutate: (st) => { st.policies.budgetFocus = 'industry'; st.ecology = 24; },
+        expectedMargin: '-6',
+      },
+      {
+        alertKey: 'tech:ecology_cliff',
+        mutate: (st) => { st.ecology = 28; },
+        expectedMargin: '-7',
+      },
+      {
+        alertKey: 'interior:stability_critical',
+        mutate: (st) => { st.stability = 15; },
+        expectedMargin: '-10',
+      },
+      {
+        alertKey: 'interior:liberty_redline',
+        mutate: (st) => { st.liberty = 11; },
+        expectedMargin: '-14',
+      },
+      {
+        alertKey: 'interior:regime_schizophrenia',
+        mutate: (st) => { st.policies.regimeTrack = 'strongman'; st.liberty = 82; },
+        expectedMargin: '+7',
+      },
+      {
+        alertKey: 'interior:regime_schizophrenia',
+        mutate: (st) => { st.policies.regimeTrack = 'strongman'; st.liberty = 72; },
+        expectedMargin: '-3',
+      },
+      {
+        alertKey: 'interior:happiness_cliff',
+        mutate: (st) => { st.happiness = 22; },
+        expectedMargin: '-8',
+      },
+      {
+        alertKey: 'broker:faction_cliff:capitalists',
+        mutate: (st) => { st.factions.capitalists = 14; },
+        expectedMargin: '-6',
+      },
+    ];
+
+    const resolvedCases = crossZeroCases.map((c, idx) => {
+      const st = createCountryState('FRA', makeRng(910 + idx));
+      const ctx = { year: 2000 };
+      c.mutate(st, ctx);
+      const { allAlerts } = detectCabinetAlerts(st, ctx);
+      const alert = allAlerts.find((a) => a.alertKey === c.alertKey);
+      assert.ok(alert, `Missing alert ${c.alertKey}`);
+      assert.equal(alert.metricChip.margin, c.expectedMargin, `${c.alertKey} metricChip.margin`);
+      assert.equal(alert.diagnosisParams.margin, c.expectedMargin, `${c.alertKey} diagnosisParams.margin`);
+      return { ...c, alert };
+    });
+
+    // Also verify always-non-negative diagnosisParams.margin alerts still emit signed directed metricChip.margin
+    const debtBankruptSt = createCountryState('FRA', makeRng(930));
+    debtBankruptSt.cumulativeDebt = 195;
+    const debtBankrupt = detectCabinetAlerts(debtBankruptSt, { year: 2000 }).allAlerts.find((a) => a.alertKey === 'finance:debt_bankrupt');
+    assert.equal(debtBankrupt.metricChip.margin, '+15%');
+
+    const debtCliffSt = createCountryState('FRA', makeRng(931));
+    debtCliffSt.cumulativeDebt = 150;
+    const debtCliff = detectCabinetAlerts(debtCliffSt, { year: 2000 }).allAlerts.find((a) => a.alertKey === 'finance:debt_cliff');
+    assert.equal(debtCliff.metricChip.margin, '-30%');
+    assert.equal(debtCliff.diagnosisParams.margin, 30);
+
+    const deficitSt = createCountryState('FRA', makeRng(932));
+    deficitSt.treasury = 10;
+    deficitSt.policies.budgetFocus = 'welfare';
+    const deficit = detectCabinetAlerts(deficitSt, { year: 2000 }).allAlerts.find((a) => a.alertKey === 'finance:deficit_drain');
+    assert.equal(deficit.metricChip.margin, '+10');
+    assert.ok(deficit.diagnosisParams.margin > 0);
+
+    const defVacSt = createCountryState('FRA', makeRng(933));
+    defVacSt.year = 2025;
+    defVacSt.military = 18;
+    const defVac = detectCabinetAlerts(defVacSt, { year: 2025 }).allAlerts.find((a) => a.alertKey === 'military:defense_vacuum');
+    assert.equal(defVac.metricChip.margin, '-7');
+    assert.equal(defVac.diagnosisParams.margin, 7);
+
+    const prestigeSt = createCountryState('FRA', makeRng(934));
+    prestigeSt.prestige = 15;
+    prestigeSt.policies.diploStance = 'isolation';
+    const prestige = detectCabinetAlerts(prestigeSt, { year: 2000 }).allAlerts.find((a) => a.alertKey === 'diplomacy:prestige_cliff');
+    assert.equal(prestige.metricChip.margin, '-7');
+    assert.equal(prestige.diagnosisParams.margin, 7);
+
+    const stabCliffSt = createCountryState('FRA', makeRng(935));
+    stabCliffSt.stability = 29;
+    const stabCliff = detectCabinetAlerts(stabCliffSt, { year: 2000 }).allAlerts.find((a) => a.alertKey === 'interior:stability_cliff');
+    assert.equal(stabCliff.metricChip.margin, '+4');
+    assert.equal(stabCliff.diagnosisParams.margin, 4);
+
+    const libAppSt = createCountryState('FRA', makeRng(936));
+    libAppSt.liberty = 29;
+    libAppSt.policies.regimeTrack = 'strongman';
+    const libApp = detectCabinetAlerts(libAppSt, { year: 2000 }).allAlerts.find((a) => a.alertKey === 'interior:liberty_approaching');
+    assert.equal(libApp.metricChip.margin, '+4');
+    assert.equal(libApp.diagnosisParams.margin, 4);
+
+    const badPatterns = [/below\/to/i, /\u5dee\s*-/, /\u4f59\s*-/, /\u9918\s*-/, /-\d+(?:\.\d+)?\s+above/i];
+    try {
+      for (const { code } of i18n.SUPPORTED_LANGS) {
+        await i18n.setLang(code, { persist: false });
+        for (const { alertKey, alert, expectedMargin } of resolvedCases) {
+          const params = alert.diagnosisParams.factionKey
+            ? { ...alert.diagnosisParams, faction: i18n.t(alert.diagnosisParams.factionKey) }
+            : alert.diagnosisParams;
+          const text = i18n.t(alert.diagnosisKey, params);
+          assert.ok(
+            text.includes(`\u0394 ${expectedMargin}`),
+            `[${code}] ${alertKey} must include signed Delta ${expectedMargin}, got: ${text}`,
+          );
+          for (const re of badPatterns) {
+            assert.equal(re.test(text), false, `[${code}] ${alertKey} matched forbidden ${re}: ${text}`);
+          }
+        }
+      }
+    } finally {
+      await i18n.setLang('zh-CN', { persist: false });
+    }
+  });
+
+  it('splits tech:silicon_job_steal diagnosis between robotics Lv.2 (approaching) and Lv.3+ (active) with directed margin', () => {
+    const mk = (lvl) => {
+      const st = createCountryState('FRA', makeRng(940 + lvl));
+      st.techLevels.robotics = lvl;
+      return detectCabinetAlerts(st, { year: 2030 }).allAlerts.find((a) => a.alertKey === 'tech:silicon_job_steal');
+    };
+    const a2 = mk(2);
+    assert.equal(a2.diagnosisKey, 'advisor.diag.tech.silicon_job_steal');
+    assert.equal(a2.metricChip.margin, '-1');
+
+    const a3 = mk(3);
+    assert.equal(a3.diagnosisKey, 'advisor.diag.tech.silicon_job_steal_active');
+    assert.equal(a3.metricChip.margin, '0');
+
+    const a4 = mk(4);
+    assert.equal(a4.diagnosisKey, 'advisor.diag.tech.silicon_job_steal_active');
+    assert.equal(a4.metricChip.margin, '+1');
+  });
+
+  it('emits advisor.base.interior.welfare_push (not reform_fit) for baseline welfare recommendation without 3-year pain wording', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const st = createCountryState('FRA', makeRng(950));
+    st.year = 2005;
+    st.stability = 65;
+    st.liberty = 65;
+    st.happiness = 42;
+    st.treasury = 80;
+    st.cumulativeDebt = 0;
+    st.policies.budgetFocus = 'industry';
+    st.policies.regimeTrack = 'parliament';
+    const advice = buildAllCabinetAdvice(st, { year: 2005 }).byRole.interior;
+    assert.equal(advice.diagnosisKey, 'advisor.base.interior.welfare_push');
+    assert.ok(advice.recommendations.some((r) => r.kind === 'policy' && r.slot === 'budgetFocus' && r.optionId === 'welfare'));
+
+    try {
+      for (const lang of ['en', 'zh-CN']) {
+        await i18n.setLang(lang, { persist: false });
+        const text = i18n.t(advice.diagnosisKey, advice.diagnosisParams);
+        assert.equal(/\b3[- ]?year|\b3\s*\u5e74/i.test(text), false, `[${lang}] welfare_push must not mention 3-year pain: ${text}`);
+      }
+    } finally {
+      await i18n.setLang('zh-CN', { persist: false });
+    }
+  });
+
+  it('merges opts.world nuclearWinter and rank maps into effectiveCtx before estimateAnnualTrends', () => {
+    const st = createCountryState('COL', makeRng(960));
+    st.year = 2030;
+    st.powerRank = 45;
+    st.initPowerRank = 45;
+    st.prosperityRank = 60;
+    st.initProsperityRank = 60;
+    st.ecology = 39;
+
+    const directCtx = { year: 2030, globalNuclearWinter: 40, powerRank: 1, prosperityRank: 2 };
+    const worldStub = {
+      nuclearWinter: 40,
+      powerRankMap: { [st.iso3]: 1 },
+      prosperityRankMap: { [st.iso3]: 2 },
+    };
+
+    const viaCtxAlerts = detectCabinetAlerts(st, directCtx);
+    const viaWorldAlerts = detectCabinetAlerts(st, {}, null, { world: worldStub });
+    assert.deepEqual(viaWorldAlerts, viaCtxAlerts);
+
+    const viaCtxAll = buildAllCabinetAdvice(st, directCtx);
+    const viaWorldAll = buildAllCabinetAdvice(st, {}, { world: worldStub });
+    assert.deepEqual(viaWorldAll, viaCtxAll);
   });
 });

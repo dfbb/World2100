@@ -3081,7 +3081,20 @@ function bindGameScreenDelegation(appEl, uiState) {
       if (res && res.ok === false) {
         const liveBtn = (!('isConnected' in advisorExecBtn) || advisorExecBtn.isConnected)
           ? advisorExecBtn
-          : (appEl.querySelector?.(`[data-advisor-exec][data-exec-kind="${kind}"]`) || advisorExecBtn);
+          : ([...(appEl.querySelectorAll?.('[data-advisor-exec]') || [])].find((btn) => {
+              if ((btn.getAttribute?.('data-exec-kind') || '') !== kind) return false;
+              if (kind === 'policy') {
+                return (btn.getAttribute?.('data-exec-slot') || '') === slot
+                  && (btn.getAttribute?.('data-exec-value') || '') === val;
+              }
+              if (kind === 'tech') {
+                return (btn.getAttribute?.('data-exec-track') || '') === trackId;
+              }
+              if (kind === 'swiss') {
+                return (btn.getAttribute?.('data-exec-faction') || '') === (factionId || '');
+              }
+              return false;
+            }) || advisorExecBtn);
         handleActionFailureFeedback(appEl, uiState, liveBtn, model, res.reason);
         return;
       }
@@ -3098,7 +3111,8 @@ function bindGameScreenDelegation(appEl, uiState) {
         const lvlNode = appEl.querySelector?.(`[data-num-key="techLevel:${trackId}"]`);
         if (lvlNode) triggerAnimClass(uiState, lvlNode, 'anim-bump-up', 380);
       }
-      showOfficialBubble(appEl, modalRoot, model, 'confirm', cardAnchor, uiState.vmRef.current);
+      const bubbleModel = openRole && model.role !== openRole ? { ...model, role: openRole } : model;
+      showOfficialBubble(appEl, modalRoot, bubbleModel, 'confirm', cardAnchor, uiState.vmRef.current);
       if (hadAdvisor) actions.onAutoPauseRelease?.('advisor-popover');
       return;
     }
@@ -3624,6 +3638,23 @@ function patchMoodWall(appEl, uiState, st, world, worldCtx, reduced) {
   }
 }
 
+function applyAutoResumeToVm(vm, didResume) {
+  if (!didResume || !vm) return vm;
+  return {
+    ...vm,
+    paused: false,
+    autoPaused: false,
+    yearClock: vm.yearClock
+      ? {
+          ...vm.yearClock,
+          paused: false,
+          autoPaused: false,
+          running: Boolean(!vm.awaitChoice && !vm.yearClock.waiting && !vm.yearClock.ended),
+        }
+      : vm.yearClock,
+  };
+}
+
 /**
  * Incrementally patch .screen-game DOM in place when runKey matches,
  * preserving scene <img> (when src unchanged), 6 official portrait <img>s, <canvas>,
@@ -3639,19 +3670,22 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   if (!doc || typeof doc.createElement !== 'function') return;
 
   const uiState = getOrCreateGameUiState(appEl, actions, vm, modalRoot);
+  let didResume = false;
   if (vm.awaitChoice) {
-    if (uiState.activePolicyMenu) {
-      setActivePolicyMenu(appEl, uiState, null, { silent: true });
+    if (uiState.activePolicyMenu && setActivePolicyMenu(appEl, uiState, null, { silent: true })) {
+      didResume = true;
     }
-    if (uiState.activeAdvisorRole) {
-      setActiveAdvisorRole(appEl, uiState, null, { silent: true });
+    if (uiState.activeAdvisorRole && setActiveAdvisorRole(appEl, uiState, null, { silent: true })) {
+      didResume = true;
     }
   }
-  const st = vm.st;
-  const world = vm.world || {};
+  const effectiveVm = applyAutoResumeToVm(vm, didResume);
+  uiState.vmRef.current = effectiveVm;
+  const st = effectiveVm.st;
+  const world = effectiveVm.world || {};
   const lang = getLang();
   const dir = getDir(lang);
-  const runKey = buildGameRunKey(vm, lang, dir);
+  const runKey = buildGameRunKey(effectiveVm, lang, dir);
   const country = countryName(st.iso2 || st.iso3, lang);
   const year = Number(st.year ?? 2000);
   const nuclearWinter = Number(world.nuclearWinter ?? 0);
@@ -3661,28 +3695,28 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   const regimeKey = st.policies?.regimeTrack || 'parliament';
   const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
   const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
-  const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
-  const fxEnabled = vm.fxEnabled !== false;
+  const reduced = effectiveVm.reducedMotion !== undefined ? Boolean(effectiveVm.reducedMotion) : isReducedMotion();
+  const fxEnabled = effectiveVm.fxEnabled !== false;
 
   // 1. Experience banner & Topbar controls
   const expSpan = appEl.querySelector?.('.experience-banner span');
   if (expSpan) expSpan.textContent = `🧭 ${t('game.experience_banner', { country, year })}`;
 
   const pauseBtn = appEl.querySelector?.('[data-action="toggle-pause"]');
-  if (pauseBtn) pauseBtn.textContent = t(vm.paused ? 'ui.play' : 'ui.pause');
+  if (pauseBtn) pauseBtn.textContent = t(effectiveVm.paused ? 'ui.play' : 'ui.pause');
 
   for (const spdBtn of appEl.querySelectorAll?.('[data-speed]') || []) {
     const sp = Number(spdBtn.dataset?.speed || spdBtn.getAttribute?.('data-speed'));
-    const isSelected = Number(vm.speed) === sp;
+    const isSelected = Number(effectiveVm.speed) === sp;
     spdBtn.setAttribute?.('aria-pressed', isSelected ? 'true' : 'false');
-    spdBtn.classList?.toggle('dq-btn--primary', isSelected && !vm.paused);
-    spdBtn.classList?.toggle('dq-btn--ghost', !isSelected || Boolean(vm.paused));
+    spdBtn.classList?.toggle('dq-btn--primary', isSelected && !effectiveVm.paused);
+    spdBtn.classList?.toggle('dq-btn--ghost', !isSelected || Boolean(effectiveVm.paused));
   }
 
   const autoBtn = appEl.querySelector?.('[data-action="toggle-auto"]');
   if (autoBtn) {
-    autoBtn.classList?.toggle('dq-btn--gold', Boolean(vm.autoMode));
-    autoBtn.classList?.toggle('dq-btn--ghost', !vm.autoMode);
+    autoBtn.classList?.toggle('dq-btn--gold', Boolean(effectiveVm.autoMode));
+    autoBtn.classList?.toggle('dq-btn--ghost', !effectiveVm.autoMode);
   }
   const fxBtn = appEl.querySelector?.('[data-action="toggle-fx"]');
   if (fxBtn) {
@@ -3812,7 +3846,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   }
 
   // 3. Center column: Scene banner, Quick Policy Bar + Popover, Dual Chronicles, Media Strip, Inline World Map
-  patchSceneBanner(doc, appEl, uiState, vm, st, worldCtx, country, reduced);
+  patchSceneBanner(doc, appEl, uiState, effectiveVm, st, worldCtx, country, reduced);
   patchQuickPolicyPanel(appEl, uiState, st);
 
   const { playerCount, worldCount, playerItems, worldItems } = buildDualChronicleLists(st, world);
@@ -3833,7 +3867,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
     'game.world_chronicle_empty',
   );
 
-  const media = resolveMediaBarStrings(vm.pendingMedia, st);
+  const media = resolveMediaBarStrings(effectiveVm.pendingMedia, st);
   const mediaSig = `${media.state}\n${media.market}\n${media.tabloid}`;
   const mediaBar = appEl.querySelector?.('.game-media-bar');
   if (mediaBar && mediaBar.getAttribute?.('data-media-sig') !== mediaSig) {
@@ -3847,7 +3881,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
 
   const worldMapEl = appEl.querySelector?.('[data-hud="world-map-inline"]');
   if (worldMapEl) {
-    const isStepping = Boolean(vm.yearClock?.stepping);
+    const isStepping = Boolean(effectiveVm.yearClock?.stepping);
     const skipCanvas = isStepping && (year % 2 === 1);
     const mapModel = syncWorldMapPanel(worldMapEl, world, st.iso3, uiState.worldMapRankMode, { skipCanvas });
     const doomsdayEl = worldMapEl.querySelector?.('.world-doomsday');
@@ -3864,7 +3898,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   // 4. Right column: Mood wall, Peers, Century 100 grid
   patchMoodWall(appEl, uiState, st, world, worldCtx, reduced);
 
-  for (const peer of vm.peers || []) {
+  for (const peer of effectiveVm.peers || []) {
     const iso3 = peer.iso3 || peer.state?.iso3;
     const row = appEl.querySelector?.(`.peer-mini-row[data-peer="${iso3}"]`);
     if (!row) continue;
@@ -3903,7 +3937,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   }
 
   // 5. Coordinate with independent #hud-fx-root overlay (rolling counters, floats, year bar)
-  syncGameHudFx(appEl, modalRoot, vm, {
+  syncGameHudFx(appEl, modalRoot, effectiveVm, {
     runKey,
     chroniclePlayerCount: playerCount,
     chronicleWorldCount: worldCount,
@@ -3935,21 +3969,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
 
     const didResume = teardownGameUi(appEl);
     resetHudFx(appEl);
-    const effectiveVm = didResume
-      ? {
-          ...vm,
-          paused: false,
-          autoPaused: false,
-          yearClock: vm.yearClock
-            ? {
-                ...vm.yearClock,
-                paused: false,
-                autoPaused: false,
-                running: Boolean(!vm.awaitChoice && !vm.yearClock.waiting && !vm.yearClock.ended),
-              }
-            : vm.yearClock,
-        }
-      : vm;
+    const effectiveVm = applyAutoResumeToVm(vm, didResume);
     const uiState = getOrCreateGameUiState(appEl, actions, effectiveVm, modalRoot);
     const nextRunBaseKey = buildGameRunBaseKey(effectiveVm);
     if (uiState.runBaseKey !== nextRunBaseKey) {

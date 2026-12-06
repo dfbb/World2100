@@ -2438,4 +2438,72 @@ describe('Task 1: GameController shared auto-pause reason lock', () => {
     assert.equal(ctrl._pausedBeforeAutoPause, null);
     assert.equal(timers.activeCount(), 0);
   });
+
+  it('10. preserves running state when setSpeed() runs while auto-paused in awaitChoice and releases world-map on synchronous throw', async () => {
+    await initI18n('en');
+
+    // Case A: originally running -> event awaits choice -> auto-paused by popover -> setSpeed(2) restores paused=false
+    const running = setupController({ seed: 202605, startIso: 'USA' });
+    running.ctrl.stepToChoice();
+    stepUntilEvent(running.ctrl, running.timers);
+    assert.equal(running.ctrl.awaitChoice, true);
+    assert.equal(running.ctrl.paused, false);
+    assert.equal(running.ctrl.acquireAutoPause('advisor-popover'), true);
+    assert.equal(running.ctrl.paused, true);
+
+    running.ctrl.setSpeed(2);
+    assert.equal(running.ctrl.speed, 2);
+    assert.equal(running.ctrl._autoPauseReasons.size, 0);
+    assert.equal(running.ctrl.paused, false, 'setSpeed while auto-paused in awaitChoice must restore paused=false');
+    assert.equal(running.timers.activeCount(), 0, 'Loop must remain gated until event choice is resolved');
+
+    running.ctrl.resolveEventChoice(running.ctrl.pendingEvent.options[0].key);
+    assert.equal(running.ctrl.paused, false);
+    assert.equal(running.timers.activeCount(), 1, 'resolveEventChoice must resume loop after setSpeed(2)');
+
+    // Case B: manually paused -> event awaits choice -> auto-paused by popover -> setSpeed(2) keeps paused=true
+    const manual = setupController({ seed: 202605, startIso: 'USA' });
+    manual.ctrl.stepToChoice();
+    stepUntilEvent(manual.ctrl, manual.timers);
+    manual.ctrl.pause();
+    assert.equal(manual.ctrl.paused, true);
+    assert.equal(manual.ctrl.acquireAutoPause('policy-popover'), true);
+    manual.ctrl.setSpeed(4);
+    assert.equal(manual.ctrl.speed, 4);
+    assert.equal(manual.ctrl._autoPauseReasons.size, 0);
+    assert.equal(manual.ctrl.paused, true, 'Manually paused state must remain paused after setSpeed in awaitChoice');
+
+    // Case C: openWorldMapWithPause releases lock when openModal throws synchronously
+    const mapRun = setupController({ seed: 202606, startIso: 'SGP' });
+    assert.equal(mapRun.ctrl.paused, false);
+    assert.throws(() => {
+      openWorldMapWithPause(mapRun.ctrl, null, () => {
+        throw new Error('modal boom');
+      });
+    }, /modal boom/);
+    assert.equal(mapRun.ctrl._autoPauseReasons.has('world-map'), false);
+    assert.equal(mapRun.ctrl.paused, false);
+    assert.equal(mapRun.timers.activeCount(), 1);
+
+    // Case D: duck-type fallback restores resume() when openModal throws synchronously
+    const stubCalls = [];
+    const duckStub = {
+      world: {},
+      st: { iso3: 'SGP' },
+      screen: 'game',
+      paused: false,
+      awaitChoice: false,
+      _stepTimerId: null,
+      pause() { this.paused = true; stubCalls.push('pause'); },
+      resume() { this.paused = false; stubCalls.push('resume'); },
+      stopLoop() { stubCalls.push('stopLoop'); },
+    };
+    assert.throws(() => {
+      openWorldMapWithPause(duckStub, null, () => {
+        throw new Error('stub modal boom');
+      });
+    }, /stub modal boom/);
+    assert.deepEqual(stubCalls, ['pause', 'resume']);
+    assert.equal(duckStub.paused, false);
+  });
 });

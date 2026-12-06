@@ -2877,13 +2877,70 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     assert.equal(interiorCard.getAttribute('data-advisor-urgency'), 'urgent');
     assert.equal(interiorCard.querySelector('.official-alert-dot').hidden, false, 'Alert dot remains visible after shake expires');
 
-    // vm.awaitChoice === true during patchGameScreen auto-closes open popover and silently releases lock
+    // vm.awaitChoice === true during patchGameScreen auto-closes open popover, silently releases lock,
+    // AND syncs topbar toggle-pause / speed active classes / year-progress to paused=false on that exact frame
     silentReleases.length = 0;
     financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
     assert.equal(appEl.querySelector('[data-hud="advisor-popover"]').hidden, false);
-    renderApp(appEl, modalRoot, fxRoot, makeVm({ awaitChoice: true }), actions);
+    renderApp(appEl, modalRoot, fxRoot, makeVm({
+      awaitChoice: true,
+      paused: true,
+      autoPaused: true,
+      speed: 2,
+      yearClock: { year: st.year, running: false, paused: true, autoPaused: true, waiting: true, stepping: false, ended: false, speed: 2, baseProgress: 0.25, startedAt: null, durationMs: 1250 },
+    }), actions);
     assert.equal(appEl.querySelector('[data-hud="advisor-popover"]').hidden, true, 'awaitChoice must auto-close advisor popover');
     assert.deepEqual(silentReleases, [{ reason: 'advisor-popover', silent: true }]);
+    assert.equal(appEl.querySelector('[data-action="toggle-pause"]').textContent, i18n.t('ui.pause'), 'patchGameScreen must patch toggle-pause label to running on same frame');
+    const spd2Btn = appEl.querySelector('[data-speed="2"]');
+    assert.equal(spd2Btn.classList.contains('dq-btn--primary'), true, 'patchGameScreen must mark active speed button primary when auto-resumed');
+    assert.equal(spd2Btn.classList.contains('dq-btn--ghost'), false, 'patchGameScreen must clear ghost class on active speed button when auto-resumed');
+    assert.equal(appEl.querySelector('[data-hud="year-progress"]').classList.contains('is-paused'), false, 'patchGameScreen must sync effectiveVm paused=false to yearClock HUD FX');
+
+    // Cross-role [data-advisor-exec]: interior executing budgetFocus=welfare anchors & labels confirm bubble to 'interior', not 'finance'
+    const crossDom = createInteractiveDom();
+    const crossWorld = createWorldState('FRA', makeRng(511));
+    const crossSt = createCountryState('FRA', makeRng(512));
+    crossSt.year = 2005;
+    crossSt.stability = 65;
+    crossSt.liberty = 65;
+    crossSt.happiness = 42;
+    crossSt.treasury = 80;
+    crossSt.cumulativeDebt = 0;
+    crossSt.pc = 10;
+    crossSt.policies.budgetFocus = 'industry';
+    crossSt.policies.regimeTrack = 'parliament';
+    const crossVm = {
+      screen: 'game',
+      runToken: 17,
+      st: crossSt,
+      world: crossWorld,
+      peers: [],
+      speed: 1,
+      paused: false,
+      autoPaused: false,
+      awaitChoice: false,
+      selfStack: [],
+      yearClock: { year: 2005, running: true, paused: false, autoPaused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.1, startedAt: null, durationMs: 2500 },
+    };
+    const crossActions = {
+      onAutoPauseAcquire: () => true,
+      onAutoPauseRelease: () => true,
+      onSwitchPolicy: (slot, val) => {
+        crossSt.policies[slot] = val;
+        return { ok: true };
+      },
+    };
+    renderApp(crossDom.appEl, crossDom.modalRoot, crossDom.fxRoot, crossVm, crossActions);
+    const crossInterior = crossDom.appEl.querySelector('.official-card[data-role="interior"]');
+    crossInterior.dispatchEvent({ type: 'click', target: crossInterior, bubbles: true });
+    const welfareBtn = crossDom.appEl.querySelector('[data-advisor-exec][data-exec-kind="policy"][data-exec-slot="budgetFocus"][data-exec-value="welfare"]');
+    assert.ok(welfareBtn, 'Expected interior baseline welfare recommendation button');
+    welfareBtn.dispatchEvent({ type: 'click', target: welfareBtn, bubbles: true });
+    const confirmBubble = crossDom.doc.body.querySelector('.official-bubble.is-confirm');
+    assert.ok(confirmBubble, 'Expected confirm bubble after cross-role advisor execution');
+    assert.equal(confirmBubble.dataset.role, 'interior', 'Cross-role advisor confirm bubble must speak as openRole (interior), not policy owner (finance)');
+    resetHudFx(crossDom.appEl);
 
     // New run (runToken changes) resets advisorShakeMap -> finance shakes again
     st.year = 2000;
