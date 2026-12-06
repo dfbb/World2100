@@ -293,7 +293,71 @@ describe('UI_COPY and ENDING_COPY parity and engine key coverage', () => {
       assert.ok(slot.labelKey in zhUi, `Missing ${slot.labelKey}`);
       for (const opt of Object.values(slot.options)) {
         assert.ok(opt.labelKey in zhUi, `Missing ${opt.labelKey}`);
+        const quipKey = `policy.quip.${slot.id}.${opt.id}`;
+        assert.ok(quipKey in zhUi, `Missing ${quipKey} in zh-CN`);
+        assert.ok(quipKey in enUi, `Missing ${quipKey} in en`);
       }
+    }
+    const requiredHudAndWorldKeys = [
+      'policy.quip.tech_upgrade',
+      'policy.quip.swiss_spend',
+      'hud.year_progress_aria',
+      'hud.year_state_running',
+      'hud.year_state_paused',
+      'hud.year_state_waiting',
+      'hud.year_state_stepping',
+      'hud.year_state_ended',
+      'hud.bubble_preview',
+      'hud.bubble_active',
+      'hud.bubble_confirmed',
+      'hud.bubble_blocked',
+      'hud.touch_confirm_hint',
+      'hud.per_year',
+      'hud.pc_recovery',
+      'hud.tax_efficiency',
+      'hud.birth_bonus',
+      'hud.pain_summary',
+      'hud.project_duration',
+      'hud.project_reset_pct',
+      'hud.nuke_ledger_warn',
+      'hud.synergy_gain',
+      'hud.synergy_lose',
+      'hud.no_annual_delta',
+      'hud.reason_insufficient_pc',
+      'hud.reason_cooldown',
+      'hud.reason_era_locked',
+      'hud.reason_tech_locked',
+      'hud.reason_already_completed',
+      'hud.reason_insufficient_treasury',
+      'hud.reason_insufficient_tech',
+      'hud.reason_insufficient_swiss',
+      'hud.float_pc_short',
+      'hud.float_bankrupt',
+      'game.world_chronicle_group',
+      'game.world_chronicle_empty',
+      'game.peer_tag',
+      'worldlog.war_start',
+      'worldlog.war_treaty',
+      'worldlog.war_annex',
+      'worldlog.war_nuke',
+      'worldlog.singularity',
+      'worldlog.submerged',
+      'worldlog.dissolved',
+      'worldlog.peer_bankrupt',
+      'worldlog.peer_coup',
+      'worldlog.peer_ultimatum',
+      'worldlog.peer_scandal',
+      'worldlog.peer_project',
+      'worldlog.peer_regime',
+      'worldlog.peer_rank_up',
+      'worldlog.peer_rank_down',
+      'worldlog.peer_death',
+      'worldlog.alert_doomsday',
+      'worldlog.alert_nuclear_winter',
+    ];
+    for (const rk of requiredHudAndWorldKeys) {
+      assert.ok(rk in zhUi, `Missing ${rk} in zh-CN`);
+      assert.ok(rk in enUi, `Missing ${rk} in en`);
     }
     for (const pair of FACTION_PAIRS) {
       assert.ok(pair.labelKey in zhUi, `Missing ${pair.labelKey}`);
