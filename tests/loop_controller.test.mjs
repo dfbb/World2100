@@ -1064,6 +1064,7 @@ describe('Task 3: world.worldLog milestones and GameController yearClock / runTo
       year: 2000,
       running: true,
       paused: false,
+      autoPaused: false,
       waiting: false,
       stepping: false,
       ended: false,
@@ -1921,5 +1922,520 @@ describe('Task 5: embeddable world_map panel and in-place sync', () => {
       querySelectorAll: () => [],
     };
     assert.doesNotThrow(() => syncWorldMapPanel(nullCtxPanel, world, 'SGP', 'power'));
+  });
+});
+
+describe('Task 1: GameController shared auto-pause reason lock', () => {
+  function setupController({ seed = 202612, startIso = 'SGP' } = {}) {
+    let fakeNow = 1000;
+    const timers = createFakeTimers();
+    const vms = [];
+    const ctrl = new GameController({
+      rngSeed: seed,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+      nowFn: () => fakeNow,
+      onRender: (vm) => vms.push(vm),
+    });
+    if (startIso) ctrl.startGame(startIso);
+    return {
+      ctrl,
+      timers,
+      vms,
+      getNow: () => fakeNow,
+      setNow: (ms) => { fakeNow = ms; },
+      advanceNow: (delta) => { fakeNow += delta; },
+    };
+  }
+
+  function stepUntilEvent(ctrl, timers, maxSteps = 120) {
+    let steps = 0;
+    while (
+      steps < maxSteps
+      && ctrl.screen === 'game'
+      && !(ctrl.awaitChoice && ctrl.pendingEvent !== null)
+    ) {
+      if (ctrl.pendingReflectYear !== null) {
+        ctrl.submitReflection('');
+        if (ctrl._stepTimerId === null && ctrl.screen === 'game' && !ctrl.awaitChoice) {
+          ctrl.stepToChoice();
+        }
+        continue;
+      }
+      const flushed = timers.flushNextTimeout();
+      if (!flushed) break;
+      steps += 1;
+    }
+  }
+
+  it('1. acquires from running preserving _yearBaseProgress, is idempotent on duplicate reason, and releases back to single interval', async () => {
+    await initI18n('en');
+    const { ctrl, timers, vms, advanceNow, setNow } = setupController({ startIso: null });
+
+    // Rejected outside active game screen and for invalid reasons
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), false);
+    ctrl.openDossier('SGP');
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), false);
+    ctrl.startGame('SGP');
+    assert.equal(ctrl.acquireAutoPause(''), false);
+    assert.equal(ctrl.acquireAutoPause('   '), false);
+    assert.equal(ctrl.acquireAutoPause(null), false);
+    assert.equal(ctrl.acquireAutoPause(undefined), false);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl.getViewModel().yearClock.autoPaused, false);
+    assert.equal(timers.activeCount(), 1);
+
+    // Advance halfway through year tick before acquiring
+    advanceNow(1250);
+    const rendersBeforeAcquire = vms.length;
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), true);
+    assert.equal(vms.length, rendersBeforeAcquire + 1);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.timer, null);
+    assert.equal(timers.activeCount(), 0);
+    assert.ok(ctrl._yearBaseProgress > 0, 'Must preserve accumulated intra-year progress');
+    assert.equal(ctrl._yearBaseProgress, 0.5);
+    assert.equal(ctrl.lastActionMeta.kind, 'auto_pause');
+    assert.equal(ctrl.lastActionMeta.reason, 'policy-popover');
+    const acqVm = vms.at(-1);
+    assert.equal(acqVm.paused, true);
+    assert.equal(acqVm.autoPaused, true);
+    assert.equal(acqVm.yearClock.autoPaused, true);
+    assert.equal(acqVm.yearClock.running, false);
+
+    // Duplicate acquire is idempotent and does not emit an extra render
+    const seqAfterFirstAcquire = ctrl.lastActionMeta.seq;
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), true);
+    assert.equal(vms.length, rendersBeforeAcquire + 1);
+    assert.equal(ctrl.lastActionMeta.seq, seqAfterFirstAcquire);
+    assert.equal(ctrl._yearBaseProgress, 0.5);
+
+    // Releasing unknown/empty reason returns false without side effects
+    assert.equal(ctrl.releaseAutoPause('advisor-popover'), false);
+    assert.equal(ctrl.releaseAutoPause(''), false);
+    assert.equal(ctrl.releaseAutoPause(null), false);
+    assert.equal(vms.length, rendersBeforeAcquire + 1);
+    assert.equal(ctrl.paused, true);
+
+    // Release resumes running with single interval and preserved _yearBaseProgress
+    setNow(5000);
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), true);
+    assert.equal(vms.length, rendersBeforeAcquire + 2);
+    assert.equal(ctrl.paused, false);
+    assert.notEqual(ctrl.timer, null);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].kind, 'interval');
+    assert.equal(timers.activeEntries()[0][1].ms, BASE_YEAR_INTERVAL_MS);
+    assert.equal(ctrl._yearBaseProgress, 0.5);
+    assert.equal(ctrl.lastActionMeta.kind, 'auto_resume');
+    assert.equal(ctrl.lastActionMeta.reason, 'policy-popover');
+    const relVm = vms.at(-1);
+    assert.equal(relVm.paused, false);
+    assert.equal(relVm.autoPaused, false);
+    assert.equal(relVm.yearClock.autoPaused, false);
+    assert.equal(relVm.yearClock.running, true);
+    assert.equal(relVm.yearClock.startedAt, 5000);
+
+    // Releasing again is a no-op returning false
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(vms.length, rendersBeforeAcquire + 2);
+  });
+
+  it('2. respects prior manual pause, cancels paused-state stepToChoice timer, and never auto-resumes', async () => {
+    await initI18n('en');
+    const { ctrl, timers, vms } = setupController();
+
+    ctrl.pause();
+    assert.equal(ctrl.paused, true);
+    assert.equal(timers.activeCount(), 0);
+    const rendersAtManualPause = vms.length;
+
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), true);
+    assert.equal(ctrl._pausedBeforeAutoPause, true);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl.getViewModel().yearClock.autoPaused, false);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(vms.length, rendersAtManualPause);
+
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl._pausedBeforeAutoPause, null);
+    assert.equal(timers.activeCount(), 0);
+
+    // Paused-state stepToChoice active when auto-pause is acquired
+    const stepRes = ctrl.stepToChoice();
+    assert.equal(stepRes.stepping, true);
+    assert.equal(ctrl.paused, true);
+    assert.notEqual(ctrl._stepTimerId, null);
+    assert.equal(timers.activeCount(), 1);
+    const rendersWhileStepping = vms.length;
+
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), true);
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(ctrl._stepping, false);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(vms.length, rendersWhileStepping + 1);
+
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.paused, true);
+    assert.equal(timers.activeCount(), 0);
+  });
+
+  it('3. holds pause across overlapping locks until final out-of-order FIFO release', async () => {
+    await initI18n('en');
+    const { ctrl, timers, vms } = setupController();
+
+    const baseRenders = vms.length;
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), true);
+    assert.equal(vms.length, baseRenders + 1);
+    assert.equal(ctrl.acquireAutoPause('advisor-popover'), true);
+    assert.equal(ctrl.acquireAutoPause('world-map'), true);
+    assert.equal(vms.length, baseRenders + 1, 'Secondary overlapping acquires must not emit redundant renders');
+    assert.equal(ctrl._autoPauseReasons.size, 3);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+    assert.equal(timers.activeCount(), 0);
+
+    // Release first acquired (FIFO) -> still held by 2 locks
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(vms.length, baseRenders + 1);
+
+    // Release third acquired (out of order) -> still held by advisor-popover
+    assert.equal(ctrl.releaseAutoPause('world-map'), false);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(vms.length, baseRenders + 1);
+
+    // Release final lock -> resumes once
+    assert.equal(ctrl.releaseAutoPause('advisor-popover'), true);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl.getViewModel().yearClock.autoPaused, false);
+    assert.equal(ctrl._autoPauseReasons.size, 0);
+    assert.equal(ctrl._pausedBeforeAutoPause, null);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(vms.length, baseRenders + 2);
+  });
+
+  it('4. promotes auto-pause to manual pause when ctrl.pause() is called while holding locks', async () => {
+    await initI18n('en');
+    const { ctrl, timers } = setupController();
+
+    ctrl.acquireAutoPause('policy-popover');
+    ctrl.acquireAutoPause('advisor-popover');
+    assert.equal(ctrl._pausedBeforeAutoPause, false);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+
+    ctrl.pause();
+    assert.equal(ctrl._pausedBeforeAutoPause, true);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl.getViewModel().yearClock.autoPaused, false);
+    assert.equal(ctrl._autoPauseReasons.size, 2);
+
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.releaseAutoPause('advisor-popover'), false);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl._pausedBeforeAutoPause, null);
+    assert.equal(timers.activeCount(), 0);
+  });
+
+  it('5. clears all auto-pause locks on ctrl.resume() and ctrl.setSpeed()', async () => {
+    await initI18n('en');
+    const { ctrl, timers, vms } = setupController();
+
+    // resume() clears locks and starts running
+    ctrl.acquireAutoPause('policy-popover');
+    ctrl.acquireAutoPause('advisor-popover');
+    ctrl.resume();
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl._autoPauseReasons.size, 0);
+    assert.equal(ctrl._pausedBeforeAutoPause, null);
+    assert.equal(timers.activeCount(), 1);
+    const rendersAfterResume = vms.length;
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.releaseAutoPause('advisor-popover'), false);
+    assert.equal(vms.length, rendersAfterResume);
+    assert.equal(timers.activeCount(), 1);
+
+    // setSpeed(2) clears locks and switches to 2x interval
+    ctrl.acquireAutoPause('policy-popover');
+    ctrl.acquireAutoPause('world-map');
+    ctrl.setSpeed(2);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl.speed, 2);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(ctrl._autoPauseReasons.size, 0);
+    assert.equal(ctrl._pausedBeforeAutoPause, null);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].ms, 1250);
+    const rendersAfterSpeed = vms.length;
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.releaseAutoPause('world-map'), false);
+    assert.equal(vms.length, rendersAfterSpeed);
+
+    // setSpeed with same speed while auto-paused also clears locks and resumes
+    ctrl.acquireAutoPause('advisor-popover');
+    ctrl.setSpeed(2);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl._autoPauseReasons.size, 0);
+    assert.equal(timers.activeCount(), 1);
+  });
+
+  it('6. restores pre-auto-pause state in stepToChoice() before clearing locks so resolveEventChoice resumes only when originally running', async () => {
+    await initI18n('en');
+
+    // Auto-paused from running -> stepToChoice -> resolveEventChoice restarts loop
+    const running = setupController({ seed: 202605, startIso: 'USA' });
+    running.ctrl.acquireAutoPause('policy-popover');
+    assert.equal(running.ctrl.paused, true);
+    assert.equal(running.ctrl.getViewModel().autoPaused, true);
+
+    const stepRes = running.ctrl.stepToChoice();
+    assert.equal(stepRes.ok, true);
+    assert.equal(stepRes.stepping, true);
+    assert.equal(running.ctrl.paused, false);
+    assert.equal(running.ctrl._autoPauseReasons.size, 0);
+    assert.equal(running.ctrl._pausedBeforeAutoPause, null);
+    assert.equal(running.ctrl.getViewModel().autoPaused, false);
+
+    stepUntilEvent(running.ctrl, running.timers);
+    assert.equal(running.ctrl.awaitChoice, true, 'Expected a choice event while stepping');
+    assert.ok(running.ctrl.pendingEvent, 'Expected pendingEvent to be populated');
+    assert.equal(running.ctrl.paused, false);
+    assert.equal(running.timers.activeCount(), 0);
+
+    const optKey = running.ctrl.pendingEvent.options[0].key;
+    running.ctrl.resolveEventChoice(optKey);
+    assert.equal(running.ctrl.paused, false);
+    assert.equal(running.timers.activeCount(), 1);
+    assert.equal(running.timers.activeEntries()[0][1].kind, 'interval');
+    assert.equal(running.ctrl.releaseAutoPause('policy-popover'), false);
+
+    // Control: manually paused -> acquire -> stepToChoice -> stays paused after resolveEventChoice
+    const manual = setupController({ seed: 202605, startIso: 'USA' });
+    manual.ctrl.pause();
+    manual.ctrl.acquireAutoPause('policy-popover');
+    assert.equal(manual.ctrl.paused, true);
+    assert.equal(manual.ctrl.getViewModel().autoPaused, false);
+
+    manual.ctrl.stepToChoice();
+    assert.equal(manual.ctrl.paused, true);
+    assert.equal(manual.ctrl._autoPauseReasons.size, 0);
+    assert.equal(manual.ctrl._pausedBeforeAutoPause, null);
+
+    stepUntilEvent(manual.ctrl, manual.timers);
+    assert.equal(manual.ctrl.awaitChoice, true);
+    manual.ctrl.resolveEventChoice(manual.ctrl.pendingEvent.options[0].key);
+    assert.equal(manual.ctrl.paused, true);
+    assert.equal(manual.timers.activeCount(), 0);
+
+    // Instant stepToChoice from auto-pause also restores paused=false and clears lock
+    const inst = setupController({ seed: 202605, startIso: 'USA' });
+    inst.ctrl.acquireAutoPause('advisor-popover');
+    inst.ctrl.stepToChoice({ instant: true });
+    assert.equal(inst.ctrl.paused, false);
+    assert.equal(inst.ctrl._autoPauseReasons.size, 0);
+    assert.equal(inst.ctrl._pausedBeforeAutoPause, null);
+  });
+
+  it('7. flips paused back to false on release during awaitChoice without starting timer until resolveEventChoice', async () => {
+    await initI18n('en');
+    const { ctrl, timers } = setupController({ seed: 202605, startIso: 'USA' });
+
+    ctrl.stepToChoice();
+    stepUntilEvent(ctrl, timers);
+    assert.equal(ctrl.awaitChoice, true);
+    assert.ok(ctrl.pendingEvent);
+    assert.equal(ctrl.paused, false);
+    assert.equal(timers.activeCount(), 0);
+
+    assert.equal(ctrl.acquireAutoPause('policy-popover'), true);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+    assert.equal(timers.activeCount(), 0);
+
+    // Release returns true because this.paused flipped true -> false, yet startLoop stays gated by awaitChoice
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), true);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(timers.activeCount(), 0);
+
+    ctrl.resolveEventChoice(ctrl.pendingEvent.options[0].key);
+    assert.equal(ctrl.paused, false);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].kind, 'interval');
+  });
+
+  it('8. clears _autoPauseReasons and _pausedBeforeAutoPause across all 6 lifecycle transitions', async () => {
+    await initI18n('en');
+    const { ctrl } = setupController({ seed: 202605, startIso: 'SGP' });
+
+    const assertLockCleared = (label) => {
+      assert.equal(ctrl._autoPauseReasons.size, 0, `${label}: _autoPauseReasons must be empty`);
+      assert.equal(ctrl._pausedBeforeAutoPause, null, `${label}: _pausedBeforeAutoPause must be null`);
+      assert.equal(ctrl.getViewModel().autoPaused, false, `${label}: autoPaused must be false`);
+    };
+
+    // 1) goHome
+    ctrl.acquireAutoPause('policy-popover');
+    ctrl.goHome();
+    assertLockCleared('goHome');
+
+    // 2) openDossier (invalid iso3 must NOT clear lock; valid iso3 clears lock)
+    ctrl.startGame('SGP');
+    ctrl.acquireAutoPause('advisor-popover');
+    assert.equal(ctrl.openDossier('INVALID').ok, false);
+    assert.equal(ctrl._autoPauseReasons.size, 1);
+    assert.equal(ctrl.openDossier('USA').ok, true);
+    assertLockCleared('openDossier');
+
+    // 3) startGame
+    ctrl.startGame('USA');
+    ctrl.acquireAutoPause('world-map');
+    ctrl.startGame('FRA');
+    assertLockCleared('startGame');
+
+    // 4) _enterEnd
+    ctrl.acquireAutoPause('policy-popover');
+    ctrl._enterEnd();
+    assertLockCleared('_enterEnd');
+
+    // 5) experiencePeer & 6) exitExperience
+    ctrl.startGame('SGP');
+    ctrl.toggleAuto();
+    for (let i = 0; i < 32 && ctrl.screen === 'game'; i += 1) {
+      ctrl.advanceOneYear();
+    }
+    const takeoverPeer = ctrl.peers.find((p) => !p.dead && p.snapshots?.some?.((s) => s.year >= 2026)) || ctrl.peers[0];
+    assert.ok(takeoverPeer, 'Expected a peer for takeover');
+    ctrl.acquireAutoPause('advisor-popover');
+    assert.equal(ctrl.experiencePeer('NOPE', 2030).ok, false);
+    assert.equal(ctrl._autoPauseReasons.size, 1);
+    const expRes = ctrl.experiencePeer(takeoverPeer.iso3, 2030);
+    assert.equal(expRes.ok, true);
+    assert.equal(expRes.canTakeover, true);
+    assertLockCleared('experiencePeer');
+
+    ctrl.acquireAutoPause('world-map');
+    const exitRes = ctrl.exitExperience();
+    assert.equal(exitRes.ok, true);
+    assertLockCleared('exitExperience');
+  });
+
+  it('9. integrates openWorldMapWithPause with lock overlap, keeps duck-type fallback for stubs, and honors { silent: true }', async () => {
+    await initI18n('en');
+    const { ctrl, timers, vms } = setupController();
+
+    // openWorldMapWithPause uses shared 'world-map' reason and overlaps cleanly with 'policy-popover'
+    ctrl.acquireAutoPause('policy-popover');
+    let closeMap = null;
+    openWorldMapWithPause(ctrl, null, (_world, _iso3, opts) => {
+      closeMap = opts.onClose;
+      return 'map-handle';
+    });
+    assert.equal(ctrl._autoPauseReasons.has('world-map'), true);
+    assert.equal(ctrl._autoPauseReasons.size, 2);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+
+    closeMap();
+    assert.equal(ctrl._autoPauseReasons.has('world-map'), false);
+    assert.equal(ctrl.paused, true, 'Closing world map must not resume while policy-popover is still open');
+    assert.equal(timers.activeCount(), 0);
+
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), true);
+    assert.equal(ctrl.paused, false);
+    assert.equal(timers.activeCount(), 1);
+
+    // Reverse overlap: world-map opens first, policy-popover opens second, world-map closes first
+    openWorldMapWithPause(ctrl, null, (_world, _iso3, opts) => {
+      closeMap = opts.onClose;
+    });
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+    ctrl.acquireAutoPause('policy-popover');
+    closeMap();
+    assert.equal(ctrl.paused, true);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), true);
+    assert.equal(ctrl.paused, false);
+    assert.equal(timers.activeCount(), 1);
+
+    // Duck-type fallback for legacy stub controllers without acquireAutoPause/releaseAutoPause
+    const calls = [];
+    const runningStub = {
+      world: {},
+      st: { iso3: 'SGP' },
+      screen: 'game',
+      paused: false,
+      awaitChoice: false,
+      _stepTimerId: null,
+      pause() { this.paused = true; calls.push('pause'); },
+      resume() { this.paused = false; calls.push('resume'); },
+      stopLoop() { calls.push('stopLoop'); },
+    };
+    let closeStubMap = null;
+    openWorldMapWithPause(runningStub, null, (_w, _iso, opts) => { closeStubMap = opts.onClose; });
+    assert.deepEqual(calls, ['pause']);
+    closeStubMap();
+    assert.deepEqual(calls, ['pause', 'resume']);
+
+    const pausedStepCalls = [];
+    const pausedStepStub = {
+      world: {},
+      st: { iso3: 'SGP' },
+      screen: 'game',
+      paused: true,
+      awaitChoice: false,
+      _stepTimerId: 99,
+      pause() { pausedStepCalls.push('pause'); },
+      resume() { pausedStepCalls.push('resume'); },
+      stopLoop() { this._stepTimerId = null; pausedStepCalls.push('stopLoop'); },
+    };
+    openWorldMapWithPause(pausedStepStub, null, (_w, _iso, opts) => { closeStubMap = opts.onClose; });
+    assert.deepEqual(pausedStepCalls, ['stopLoop']);
+    closeStubMap();
+    assert.deepEqual(pausedStepCalls, ['stopLoop']);
+
+    // { silent: true } suppresses _onRender for acquire (running & paused-stepping) and release
+    const rendersBeforeSilent = vms.length;
+    assert.equal(ctrl.acquireAutoPause('policy-popover', { silent: true }), true);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl.getViewModel().autoPaused, true);
+    assert.equal(timers.activeCount(), 0);
+    assert.equal(vms.length, rendersBeforeSilent, 'Silent acquire must not emit render');
+
+    assert.equal(ctrl.releaseAutoPause('policy-popover', { silent: true }), true);
+    assert.equal(ctrl.paused, false);
+    assert.equal(ctrl.getViewModel().autoPaused, false);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(vms.length, rendersBeforeSilent, 'Silent release must not emit render');
+
+    ctrl.pause();
+    ctrl.stepToChoice();
+    const rendersBeforeSilentStepStop = vms.length;
+    assert.equal(ctrl.acquireAutoPause('advisor-popover', { silent: true }), true);
+    assert.equal(ctrl._stepTimerId, null);
+    assert.equal(vms.length, rendersBeforeSilentStepStop, 'Silent acquire cancelling paused step must not emit render');
+    assert.equal(ctrl.releaseAutoPause('advisor-popover', { silent: true }), false);
+    assert.equal(vms.length, rendersBeforeSilentStepStop);
+
+    // Dead / year>=2100 guard on release returns false and does not restart loop
+    ctrl.resume();
+    ctrl.acquireAutoPause('policy-popover');
+    ctrl.st.year = 2100;
+    assert.equal(ctrl.releaseAutoPause('policy-popover'), false);
+    assert.equal(ctrl.paused, true);
+    assert.equal(ctrl._pausedBeforeAutoPause, null);
+    assert.equal(timers.activeCount(), 0);
   });
 });

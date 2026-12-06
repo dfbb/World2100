@@ -201,6 +201,8 @@ export class GameController {
 
     this.speed = 1;
     this.paused = false;
+    this._autoPauseReasons = new Set();
+    this._pausedBeforeAutoPause = null;
     this.autoMode = false;
     this.awaitChoice = false;
     this.pendingEvent = null;
@@ -289,6 +291,7 @@ export class GameController {
       && this.timer !== null
       && this._timerKind === 'interval',
     );
+    const autoPaused = Boolean(this._autoPauseReasons.size > 0 && this._pausedBeforeAutoPause === false);
     const durationMs = running && Number.isFinite(this._yearTickDurationMs)
       ? this._yearTickDurationMs
       : this._getTickDurationMs(this.speed);
@@ -296,6 +299,7 @@ export class GameController {
       year,
       running,
       paused: Boolean(this.paused),
+      autoPaused,
       waiting,
       stepping,
       ended,
@@ -314,6 +318,7 @@ export class GameController {
   }
 
   getViewModel() {
+    const yearClock = this._getYearClock();
     return {
       screen: this.screen,
       selectedIso3: this.selectedIso3,
@@ -325,6 +330,7 @@ export class GameController {
       ending: this.ending,
       speed: this.speed,
       paused: this.paused,
+      autoPaused: yearClock.autoPaused,
       autoMode: this.autoMode,
       awaitChoice: this.awaitChoice,
       pendingEvent: this.pendingEvent,
@@ -336,12 +342,13 @@ export class GameController {
       pendingMedia: this.pendingMedia,
       runToken: this.runToken,
       lastActionMeta: this.lastActionMeta,
-      yearClock: this._getYearClock(),
+      yearClock,
     };
   }
 
   goHome() {
     this.stopLoop();
+    this.clearAutoPauseReasons();
     this.runToken += 1;
     this._resetYearClockProgress(null);
     this._yearTickDurationMs = this._getTickDurationMs(this.speed);
@@ -370,6 +377,7 @@ export class GameController {
   openDossier(iso3) {
     if (!COUNTRIES_BY_ISO3[iso3]) return { ok: false, reason: 'invalid_iso3' };
     this.stopLoop();
+    this.clearAutoPauseReasons();
     this._resetYearClockProgress(null);
     this.selectedIso3 = iso3;
     this.screen = 'dossier';
@@ -402,6 +410,7 @@ export class GameController {
   startGame(iso3 = this.selectedIso3) {
     const targetIso = COUNTRIES_BY_ISO3[iso3] ? iso3 : COUNTRIES_193[0].iso3;
     this.stopLoop();
+    this.clearAutoPauseReasons();
     this.runToken += 1;
     this._resetYearClockProgress(null);
     this._yearTickDurationMs = this._getTickDurationMs(this.speed);
@@ -515,9 +524,11 @@ export class GameController {
       && !this.paused
       && this.timer !== null
       && this._stepTimerId === null
+      && this._autoPauseReasons.size === 0
     ) {
       return;
     }
+    this.clearAutoPauseReasons();
     this.speed = valid;
     this._setLastAction({ kind: 'speed', speed: valid });
     if (
@@ -536,7 +547,77 @@ export class GameController {
     this._emitRender();
   }
 
+  clearAutoPauseReasons() {
+    this._autoPauseReasons.clear();
+    this._pausedBeforeAutoPause = null;
+  }
+
+  acquireAutoPause(reason, opts = {}) {
+    const silent = Boolean(opts?.silent);
+    if (typeof reason !== 'string' || !reason.trim() || this.screen !== 'game' || !this.st) {
+      return false;
+    }
+    if (this._autoPauseReasons.size === 0) {
+      this._pausedBeforeAutoPause = Boolean(this.paused);
+    }
+    if (
+      this._autoPauseReasons.has(reason)
+      && this.paused
+      && this.timer === null
+      && this._stepTimerId === null
+    ) {
+      return true;
+    }
+    this._autoPauseReasons.add(reason);
+    if (!this.paused) {
+      this.paused = true;
+      this.stopLoop();
+      this._setLastAction({ kind: 'auto_pause', reason });
+      if (!silent) {
+        this._emitRender();
+      }
+    } else if (this._stepTimerId !== null) {
+      this.stopLoop();
+      if (!silent) {
+        this._emitRender();
+      }
+    }
+    return true;
+  }
+
+  releaseAutoPause(reason, opts = {}) {
+    const silent = Boolean(opts?.silent);
+    if (typeof reason !== 'string' || !reason || !this._autoPauseReasons.delete(reason)) {
+      return false;
+    }
+    if (this._autoPauseReasons.size > 0) {
+      return false;
+    }
+    const wasPaused = this._pausedBeforeAutoPause;
+    this._pausedBeforeAutoPause = null;
+    if (
+      wasPaused === false
+      && this.screen === 'game'
+      && this.st
+      && !this.st.dead
+      && Number(this.st.year) < 2100
+    ) {
+      const resumed = this.paused === true;
+      this.paused = false;
+      this.startLoop();
+      this._setLastAction({ kind: 'auto_resume', reason });
+      if (!silent) {
+        this._emitRender();
+      }
+      return resumed;
+    }
+    return false;
+  }
+
   pause() {
+    if (this._autoPauseReasons.size > 0) {
+      this._pausedBeforeAutoPause = true;
+    }
     this.paused = true;
     this.stopLoop();
     this._setLastAction({ kind: 'pause' });
@@ -544,6 +625,7 @@ export class GameController {
   }
 
   resume() {
+    this.clearAutoPauseReasons();
     this.paused = false;
     this.startLoop();
     this._setLastAction({ kind: 'resume' });
@@ -920,6 +1002,7 @@ export class GameController {
 
   _enterEnd() {
     this.stopLoop();
+    this.clearAutoPauseReasons();
     this._resetYearClockProgress(null);
     this.awaitChoice = false;
     this.pendingEvent = null;
@@ -1147,6 +1230,11 @@ export class GameController {
       return { ok: false, reason: 'ended' };
     }
 
+    if (this._autoPauseReasons.size > 0) {
+      this.paused = Boolean(this._pausedBeforeAutoPause);
+      this.clearAutoPauseReasons();
+    }
+
     this.stopLoop();
 
     if (instant) {
@@ -1317,6 +1405,7 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.clearAutoPauseReasons();
 
     applyEraTheme(this.st.year, this.world?.nuclearWinter ?? 0);
     if (this.st.dead || Number(this.st.year) >= 2100) {
@@ -1342,6 +1431,7 @@ export class GameController {
       return { ok: false, reason: 'empty_stack' };
     }
     this.stopLoop();
+    this.clearAutoPauseReasons();
     this.runToken += 1;
     this._resetYearClockProgress(null);
     this._yearTickDurationMs = this._getTickDurationMs(this.speed);
@@ -1411,6 +1501,18 @@ function resolveChoiceFxKey(ev, optMeta) {
  * Open the world map modal while halting both regular loop and paused-state stepToChoice timers.
  */
 export function openWorldMapWithPause(ctrl, modalRoot, openModal = openWorldMapModal) {
+  if (
+    typeof ctrl?.acquireAutoPause === 'function'
+    && typeof ctrl?.releaseAutoPause === 'function'
+  ) {
+    ctrl.acquireAutoPause('world-map');
+    return openModal(ctrl.world, ctrl.st?.iso3, {
+      container: modalRoot,
+      onClose: () => {
+        ctrl.releaseAutoPause('world-map');
+      },
+    });
+  }
   const wasPaused = ctrl.paused;
   if (!wasPaused) {
     ctrl.pause();
