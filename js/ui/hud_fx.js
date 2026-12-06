@@ -1159,7 +1159,7 @@ function spawnCombatFloatEl(state, doc, modalRoot, win, {
   floatEl.setAttribute?.('aria-hidden', 'true');
   floatEl.setAttribute?.('dir', dir);
   floatEl.dir = dir;
-  floatEl.innerHTML = htmlContent;
+  floatEl.innerHTML = `<bdi dir="${escapeHtml(dir)}">${htmlContent}</bdi>`;
 
   const estW = 136;
   const estH = 28;
@@ -1505,7 +1505,7 @@ function renderDeltaPillHtml(key, val, perYear) {
   return `<span class="official-bubble__chip is-${polarity}">${escapeHtml(text)}</span>`;
 }
 
-function buildOfficialBubbleHtml(model, mode, { showMiniPortrait, portraitUrl, roleLabel, touchArmed }) {
+function buildOfficialBubbleHtml(model, mode, { showMiniPortrait, portraitUrl, roleLabel, touchArmed, dir = 'ltr' }) {
   const safeRoleLabel = escapeHtml(roleLabel);
   const optionTitle = model.labelKey ? t(model.labelKey) : '';
   const quipText = model.quipKey ? t(model.quipKey) : '';
@@ -1605,7 +1605,8 @@ function buildOfficialBubbleHtml(model, mode, { showMiniPortrait, portraitUrl, r
     : '';
 
   return (
-    `${portraitHtml}`
+    `<div class="official-bubble__inner" dir="${escapeHtml(dir)}">`
+    + `${portraitHtml}`
     + '<div class="official-bubble__body">'
     + '<div class="official-bubble__head">'
     + `<strong class="official-bubble__role">${safeRoleLabel}</strong>`
@@ -1618,6 +1619,7 @@ function buildOfficialBubbleHtml(model, mode, { showMiniPortrait, portraitUrl, r
     + (chips.length > 0 ? `<div class="official-bubble__chips">${chips.join('')}</div>` : '')
     + warnings.join('')
     + touchHtml
+    + '</div>'
     + '</div>'
   );
 }
@@ -1706,6 +1708,7 @@ export function showOfficialBubble(appEl, modalRoot, model, mode = 'preview', an
     portraitUrl,
     roleLabel,
     touchArmed,
+    dir,
   });
 
   const anchorRect = getVisibleAnchorRect(anchorEl, vw, vh);
@@ -1716,7 +1719,7 @@ export function showOfficialBubble(appEl, modalRoot, model, mode = 'preview', an
     if (anchored && cardRect) {
       rawX = dir === 'rtl' ? (cardRect.right + 12) : (cardRect.left - bw - 12);
       rawY = cardRect.top + 8;
-      arrow = 'inline-end';
+      arrow = dir === 'rtl' ? 'inline-start' : 'inline-end';
     } else if (anchorRect) {
       rawX = anchorRect.left + anchorRect.width * 0.5 - bw * 0.5;
       if (anchorRect.top - bh - 10 >= 8) {

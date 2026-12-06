@@ -2790,15 +2790,17 @@ button {
   pointer-events: none;
 }
 
+.hud-fx-stage > .official-bubble,
+.hud-fx-stage > .combat-float {
+  direction: ltr;
+}
+
 .official-bubble {
   position: absolute;
   inset-inline-start: 0;
   inset-block-start: 0;
   pointer-events: none;
   max-inline-size: min(340px, calc(100vw - 16px));
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
   padding-block: 10px;
   padding-inline: 12px;
   border-radius: var(--radius-md);
@@ -2806,11 +2808,19 @@ button {
   background: var(--era-surface);
   color: var(--era-ink);
   box-shadow: var(--shadow-lg);
-  text-align: start;
   font-size: 0.8rem;
   line-height: 1.42;
   z-index: 10;
   animation: hudBubblePop 0.16s ease-out both;
+}
+
+.official-bubble__inner {
+  inline-size: 100%;
+  min-inline-size: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: start;
 }
 
 .official-bubble::after {
@@ -2828,6 +2838,13 @@ button {
   inset-block-start: 20px;
   border-inline-start-color: transparent;
   border-block-end-color: transparent;
+}
+
+.official-bubble[data-arrow="inline-start"]::after {
+  inset-inline-start: -7px;
+  inset-block-start: 20px;
+  border-inline-end-color: transparent;
+  border-block-start-color: transparent;
 }
 
 .official-bubble[data-arrow="bottom"]::after {

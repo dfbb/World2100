@@ -626,6 +626,8 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     assert.equal(bubble.getAttribute('role'), 'status');
     assert.equal(bubble.getAttribute('aria-live'), 'polite');
     assert.equal(bubble.getAttribute('dir'), 'rtl');
+    assert.equal(bubble.getAttribute('data-arrow'), 'inline-start');
+    assert.ok(bubble._innerHTML.includes('class="official-bubble__inner" dir="rtl"'), 'Bubble inner wrapper must isolate RTL content direction');
     assert.equal(bubble.style.getPropertyValue('position'), 'absolute', 'Bubble must position relative to .hud-fx-stage[dir="ltr"], never fixed viewport');
     assert.equal(card.classList.contains('is-speaking'), true);
     assert.equal(bubble._innerHTML.includes('official-bubble__portrait'), false, 'Desktop anchored bubble should not render mini-portrait');
@@ -636,13 +638,19 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     const bx = Number(mBubble[1]);
     assert.ok(bx >= 280, `In Arabic RTL, anchored bubble should appear to right of left-column card (${bx} >= 280)`);
 
-    // Combat float under Arabic RTL has aria-hidden="true" and dir="rtl"
+    // Combat float under Arabic RTL has aria-hidden="true", dir="rtl", and inner RTL bdi wrapper
     emitAnchorWarnFloat(appEl, modalRoot, '[data-num-key="pc"]', '! PC', 'ar');
     const floats = stageRes.stage.querySelectorAll('.combat-float');
     assert.equal(floats.length, 1);
     assert.equal(floats[0].getAttribute('aria-hidden'), 'true');
     assert.equal(floats[0].getAttribute('dir'), 'rtl');
+    assert.ok(floats[0]._innerHTML.includes('<bdi dir="rtl">'), 'Combat float must wrap content in <bdi dir="rtl">');
     assert.equal(floats[0].style.getPropertyValue('position'), 'absolute', 'Combat float must position relative to .hud-fx-stage[dir="ltr"], never fixed viewport');
+
+    // CSS shell isolates positioning direction to ltr while inner layout stays RTL
+    const mainCss = fs.readFileSync(path.join(ROOT, 'css/main.css'), 'utf8');
+    assert.match(mainCss, /\.hud-fx-stage\s*>\s*\.official-bubble,\s*\.hud-fx-stage\s*>\s*\.combat-float\s*\{\s*direction:\s*ltr;/);
+    assert.match(mainCss, /\.official-bubble\[data-arrow="inline-start"\]::after\s*\{/);
 
     // Narrow viewport (<= 1120px) falls back to 36x48 3:4 mini-portrait floating bubble
     const narrow = createStubDom({ vw: 390, vh: 844 });
