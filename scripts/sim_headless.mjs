@@ -13,6 +13,7 @@ import {
   switchPolicy,
   spendSwissFund,
   applyEffects,
+  accelerateSecretProject,
 } from '../js/engine/sim.js';
 import {
   createWorldState,
@@ -426,6 +427,9 @@ const TARGETED_SCENARIOS = [
         if (st.techLevels.interstellar >= 2 && !st.wonders.has('star_ark') && st.policies.secretProject !== 'star_ark') {
           switchPolicy(st, 'secretProject', 'star_ark');
         }
+        if (st.policies.secretProject === 'star_ark') {
+          accelerateSecretProject(st);
+        }
       }
       tryUpgradeTrack(st, 'ai', y, 25);
       tryUpgradeTrack(st, 'fusion', y, 25);
@@ -558,13 +562,19 @@ const TARGETED_SCENARIOS = [
     maxSeeds: 25,
     maintain: (st, world, y) => {
       if (st.policies.diploStance !== 'wolf_diplomacy') switchPolicy(st, 'diploStance', 'wolf_diplomacy');
-      const targetBudget = st.tech < 98 && y >= 2045 && y < 2088
+      const targetBudget = st.tech < 98 && y >= 2040 && y < 2088
         ? 'tech_gamble'
-        : (st.ecology >= 66 ? 'industry' : 'balanced');
+        : (st.ecology >= 70 ? 'industry' : 'balanced');
       switchPolicy(st, 'budgetFocus', targetBudget);
-      const capLvl = y < 2078 ? 1 : (y < 2088 ? 3 : 4);
-      if ((st.techLevels.fusion ?? 0) < capLvl) {
-        tryUpgradeTrack(st, 'fusion', y, 12);
+      // Upgrade ai/space to Lv.2 so tech_gamble avoids research_bubble without preempting fusion_utopia or green_industrial_export
+      if (y >= 2026 && (st.techLevels.ai ?? 0) < 2) {
+        tryUpgradeTrack(st, 'ai', y, 14);
+      }
+      if (y >= 2034 && (st.techLevels.space ?? 0) < 2) {
+        tryUpgradeTrack(st, 'space', y, 14);
+      }
+      if (y >= 2086 && (st.techLevels.fusion ?? 0) < 4) {
+        tryUpgradeTrack(st, 'fusion', y, 4);
       }
     },
     scoreOpt: (o, ev, st) => baseScoreOpt(o, ev, st, {

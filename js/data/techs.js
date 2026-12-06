@@ -17,7 +17,7 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [35, 50, 68, 86, 105],
     treasuryCostByLevel: [8, 12, 16, 22, 28],
-    passiveDeltasPerLevel: { tech: 0.35, economy: 0.25 },
+    passiveDeltasPerLevel: { tech: 0.35, economy: 0.25, treasury: 0.25 },
   },
   robotics: {
     id: 'robotics',
@@ -27,7 +27,7 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [35, 50, 68, 86, 105],
     treasuryCostByLevel: [8, 12, 16, 22, 28],
-    passiveDeltasPerLevel: { economy: 0.35, military: 0.15 },
+    passiveDeltasPerLevel: { economy: 0.35, military: 0.15, treasury: 0.25 },
   },
   biotech: {
     id: 'biotech',
@@ -47,7 +47,7 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [40, 58, 76, 94, 112],
     treasuryCostByLevel: [10, 14, 18, 24, 30],
-    passiveDeltasPerLevel: { ecology: 0.4, economy: 0.3 },
+    passiveDeltasPerLevel: { ecology: 0.4, economy: 0.3, treasury: 0.35 },
   },
   space: {
     id: 'space',

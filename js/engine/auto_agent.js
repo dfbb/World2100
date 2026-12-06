@@ -7,7 +7,16 @@
 import { makeRng } from '../rng.js';
 import { POLICY_SLOTS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
 import { TECH_TRACKS, TECH_TRACK_IDS, isTechTrackUnlocked } from '../data/techs.js';
-import { applyEffects, switchPolicy, spendSwissFund } from './sim.js';
+import { getTechUpgradeCost } from '../data/causal_graph.js';
+import {
+  applyEffects,
+  switchPolicy,
+  spendSwissFund,
+  canEnactUbi,
+  enactUbiPolicy,
+  canAccelerateSecretProject,
+  accelerateSecretProject,
+} from './sim.js';
 import { getAvailableOptions } from './event_runner.js';
 
 const STRATEGY_WEIGHTS = {
@@ -104,11 +113,16 @@ function resolveRng(st, rng) {
   return makeRng(seed);
 }
 
-function hasSeaLevelFlag(st) {
+function hasFlag(st, key) {
   const f = st?.flags;
   if (!f) return false;
-  const check = (k) => (f instanceof Set ? f.has(k) : Boolean(f[k]));
-  return check('cloud_nation') || check('digital_ark') || check('super_seawall') || check('floating_city');
+  if (f instanceof Set) return f.has(key);
+  if (Array.isArray(f)) return f.includes(key);
+  return Boolean(f[key]);
+}
+
+function hasSeaLevelFlag(st) {
+  return hasFlag(st, 'cloud_nation') || hasFlag(st, 'digital_ark') || hasFlag(st, 'super_seawall') || hasFlag(st, 'floating_city');
 }
 
 function scoreOption(st, world, opt, strategy, rng) {
@@ -276,8 +290,16 @@ function tryUpgradeTechTracks(st, year, strategy, rng) {
     if (!track || lvl >= track.maxLevel) continue;
     if (strategy === 'random' && lvl >= 2 && !rng.chance(0.2)) continue;
     if (strategy === 'military' && i >= 3) continue;
+    if (trackId === 'robotics' && lvl === 2 && strategy !== 'random' && !hasFlag(st, 'ubi')) {
+      if (canEnactUbi(st).ok) {
+        enactUbiPolicy(st);
+      }
+      if (!hasFlag(st, 'ubi') && !hasFlag(st, 'at_war')) {
+        continue;
+      }
+    }
     const reqTech = track.minTechByLevel[lvl];
-    const cost = track.treasuryCostByLevel[lvl];
+    const cost = getTechUpgradeCost(st, trackId);
     if (Number(st.tech ?? 0) >= reqTech && Number(st.treasury ?? 0) >= cost + reserve) {
       applyEffects(st, { treasury: -cost, techTrack: { [trackId]: 1 } });
       upgrades += 1;
@@ -344,14 +366,20 @@ function pickDesiredSecretProject(st, year, strategy, rng) {
   const regime = st.policies?.regimeTrack;
   const diplo = st.policies?.diploStance;
 
+  const projOpts = POLICY_SLOTS.secretProject.options;
+  const spaceElevatorMinYear = projOpts.space_elevator.minYear ?? 2034;
+  const aiOverlordMinYear = projOpts.ai_overlord.minYear ?? 2026;
+  const immortalityMinYear = projOpts.immortality.minYear ?? 2026;
+  const starArkMinYear = projOpts.star_ark.minYear ?? 2060;
+
   if (strategy === 'random') {
     if (!rng || !rng.chance(0.05)) return null;
     const candidates = [];
     if (!st.hasNukes && Number(st.treasury ?? 0) >= 35) candidates.push('nuke');
-    if (year >= 2026 && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) candidates.push('space_elevator');
-    if (year >= 2026 && (levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) candidates.push('ai_overlord');
-    if (year >= 2026 && (levels.biotech ?? 0) >= 2 && !wonders.has('immortality') && regime !== 'oligarchy') candidates.push('immortality');
-    if (year >= 2060 && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) candidates.push('star_ark');
+    if (year >= spaceElevatorMinYear && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) candidates.push('space_elevator');
+    if (year >= aiOverlordMinYear && (levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) candidates.push('ai_overlord');
+    if (year >= immortalityMinYear && (levels.biotech ?? 0) >= 2 && !wonders.has('immortality') && regime !== 'oligarchy') candidates.push('immortality');
+    if (year >= starArkMinYear && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) candidates.push('star_ark');
     return candidates.length > 0 ? rng.pick(candidates) : null;
   }
 
@@ -360,24 +388,24 @@ function pickDesiredSecretProject(st, year, strategy, rng) {
       return 'nuke';
     }
     if (strategy === 'military' && year >= 2032 && st.hasNukes) {
-      if ((levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) return 'ai_overlord';
-      if ((levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) return 'space_elevator';
+      if (year >= aiOverlordMinYear && (levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) return 'ai_overlord';
+      if (year >= spaceElevatorMinYear && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) return 'space_elevator';
     }
     return null;
   }
 
-  if (year >= 2060 && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) {
+  if (year >= starArkMinYear && (levels.interstellar ?? 0) >= 2 && !wonders.has('star_ark')) {
     return 'star_ark';
   }
-  if (year >= 2026 && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) {
+  if (year >= spaceElevatorMinYear && (levels.space ?? 0) >= 2 && !wonders.has('space_elevator')) {
     if (strategy === 'tech' || strategy === 'balanced' || strategy === 'targeted') {
       return 'space_elevator';
     }
   }
-  if (year >= 2026 && (levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) {
+  if (year >= aiOverlordMinYear && (levels.ai ?? 0) >= 3 && !wonders.has('ai_overlord')) {
     return 'ai_overlord';
   }
-  if (year >= 2026 && (levels.biotech ?? 0) >= 2 && !wonders.has('immortality') && regime !== 'oligarchy') {
+  if (year >= immortalityMinYear && (levels.biotech ?? 0) >= 2 && !wonders.has('immortality') && regime !== 'oligarchy') {
     return 'immortality';
   }
   return null;
@@ -427,17 +455,32 @@ export function autoMaintainPolicies(st, world = {}, strategy = 'balanced', rng 
     switchPolicy(st, 'secretProject', desiredProject);
   }
 
-  // 3. Covert ultimatum relief using swissFund when crisis threatens collapse
+  // 2b. Late-game PC + treasury sink: rush active secret project when flush
+  if (
+    strategy !== 'random'
+    && Number(st.pc ?? 0) >= 8
+    && Number(st.treasury ?? 0) >= 90
+    && st.policies?.secretProject
+    && st.policies.secretProject !== 'none'
+    && canAccelerateSecretProject(st).ok
+  ) {
+    accelerateSecretProject(st);
+  }
+
+  // 3. Covert ultimatum relief using swissFund when crisis threatens collapse (aligned with player rule: 8 swiss -> +14 approval)
   if (st.activeUltimatums && Object.keys(st.activeUltimatums).length > 0) {
     const shouldSpend = strategy !== 'random' || safeRng.chance(0.28);
     const ledgerLen = Array.isArray(st.secretLedger) ? st.secretLedger.length : 0;
     const maxLedger = strategy === 'random' ? 8 : 4;
-    if (shouldSpend && Number(st.swissFund ?? 0) >= 6 && ledgerLen < maxLedger) {
+    if (shouldSpend && Number(st.swissFund ?? 0) >= 8 && ledgerLen < maxLedger) {
       const threatened = Object.keys(st.activeUltimatums).find((fid) => Number(st.factions?.[fid] ?? 50) < 28);
       if (threatened) {
-        const spent = spendSwissFund(st, 5, `agent.appease_${threatened}`);
+        const spent = spendSwissFund(st, 8, `agent.appease_${threatened}`);
         if (spent.ok) {
-          applyEffects(st, {}, { [threatened]: 12 });
+          applyEffects(st, {}, { [threatened]: 14 });
+          if (Number(st.factions?.[threatened] ?? 0) >= 30) {
+            delete st.activeUltimatums[threatened];
+          }
         }
       }
     }

@@ -5,7 +5,7 @@
  */
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
-import { SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
+import { POLICY_SLOTS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
 import { evaluateEnding } from '../data/endings.js';
 import { computePowerScore, computeProsperityScore } from './world_sim.js';
 import { countryName, getLang } from '../i18n/index.js';
@@ -51,6 +51,19 @@ export const VERDICT_KEYS = [
 
 const TURNING_POINT_LIMIT = 8;
 const TURNING_POINT_PER_KIND_SOFT_CAP = 2;
+
+const KNOWN_SECRET_PROJECT_IDS = new Set(
+  Object.keys(POLICY_SLOTS?.secretProject?.options || {}).filter((id) => id && id !== 'none'),
+);
+
+function resolveKnownSecretProjectId(entry) {
+  for (const candidate of [entry?.project, entry?.projectId]) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim();
+    if (KNOWN_SECRET_PROJECT_IDS.has(trimmed)) return trimmed;
+  }
+  return '';
+}
 
 const TP_PRIORITY = {
   death: 120,
@@ -504,9 +517,15 @@ function computeGrades(ctx) {
     - (isDead ? 12 : 0);
   const techScore = Math.round(clamp(techRaw, 0, 100));
 
+  const rawCashAdj = clamp((treasury - 60) * 0.22, -26, 22);
+  const lowDebtReserve = bankruptCount === 0 && debt <= 10 && treasury >= 10;
+  const cashAdj = (lowDebtReserve && rawCashAdj < 0) ? rawCashAdj * 0.35 : rawCashAdj;
+  const capexScale = (bankruptCount === 0 && debt <= 40) ? clamp((40 - debt) / 40, 0, 1) : 0;
+  const capexCredit = Math.min(18, techTrackSum * 0.45 + wondersCount * 2.5) * capexScale;
   const fiscalRaw =
     72
-    + clamp((treasury - 60) * 0.22, -26, 22)
+    + cashAdj
+    + capexCredit
     - clamp((debt - 30) * 0.48, -10, 44)
     - bankruptCount * 22
     - (isDead ? 20 : 0);
@@ -604,9 +623,9 @@ function buildTurningPoints(st, ctx) {
 
   const items = [];
   const seen = new Set();
-  const pushUnique = (entry) => {
+  const pushUnique = (entry, customDedupKey = null) => {
     const y = clamp(Math.round(firstFinite(entry.year, endYear)), 2000, 2100);
-    const dedup = `${y}:${entry.kind}`;
+    const dedup = customDedupKey || `${y}:${entry.kind}`;
     if (seen.has(dedup)) return;
     seen.add(dedup);
     items.push({ ...entry, year: y });
@@ -650,7 +669,20 @@ function buildTurningPoints(st, ctx) {
     } else if (kind === 'wonder') {
       pushUnique({ year: y, kind: 'wonder', labelKey: 'review.tp.wonder', params: { year: y } });
     } else if (kind === 'secret_project_complete') {
-      pushUnique({ year: y, kind: 'secret_project_complete', labelKey: 'review.tp.secret_project_complete', params: { year: y } });
+      const projId = resolveKnownSecretProjectId(h);
+      if (projId) {
+        pushUnique(
+          {
+            year: y,
+            kind: 'secret_project_complete',
+            labelKey: 'review.tp.secret_project_complete_named',
+            params: { year: y, project: projId, projectKey: `policy.secretProject.${projId}` },
+          },
+          `${y}:secret_project_complete:${projId}`,
+        );
+      } else {
+        pushUnique({ year: y, kind: 'secret_project_complete', labelKey: 'review.tp.secret_project_complete', params: { year: y } });
+      }
     } else if (kind === 'war') {
       pushUnique({ year: y, kind: 'war', labelKey: 'review.tp.war', params: { year: y } });
     } else if (kind === 'nuke') {

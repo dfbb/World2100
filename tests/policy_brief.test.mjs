@@ -13,6 +13,7 @@ import {
   resolvePolicyOfficialRole,
   computePolicyPcCost,
   formatSignedNumber,
+  buildWorldVaultRampHint,
   diffSynergies,
   buildSynergyBadge,
   collectFactionAffinities,
@@ -196,6 +197,10 @@ describe('policy_brief.js', () => {
     const neutralState = {
       year: 2020,
       pc: 10,
+      taxHavenStreak: 2,
+      prestige: 55,
+      cumulativeDebt: 0,
+      debtHighStreak: 0,
       policies: {
         budgetFocus: 'balanced',
         diploStance: 'neutral',
@@ -257,6 +262,10 @@ describe('policy_brief.js', () => {
       ecology: 60,
       economy: 60,
       liberty: 55,
+      prestige: 55,
+      taxHavenStreak: 2,
+      cumulativeDebt: 0,
+      debtHighStreak: 0,
       policies: {
         budgetFocus: 'balanced',
         diploStance: 'neutral',
@@ -495,6 +504,7 @@ describe('policy_brief.js', () => {
     assert.deepEqual(fusion.passiveDeltas, [
       { key: 'ecology', value: 0.4 },
       { key: 'economy', value: 0.3 },
+      { key: 'treasury', value: 0.35 },
     ]);
     assert.deepEqual(fusion.gainedSynergies, [{
       id: 'infinite_compute_dividend',
@@ -643,6 +653,121 @@ describe('policy_brief.js', () => {
     const expired = buildSwissBriefModel({ ...st, year: 2027, swissCooldownUntil: 2027 }, 'hawks');
     assert.equal(expired.status, 'ready');
     assert.equal(expired.cooldownRemaining, 0);
+  });
+
+  it('surfaces world_vault trust ramp hint, allied_rd_pact -20% tech discount, and the 4 new synergies', () => {
+    // 1) world_vault 2-year trust ramp hint when previewing or holding tax_haven + neutral with streak < 2
+    const rampPreview = buildPolicyBriefModel({
+      year: 2025,
+      pc: 10,
+      prestige: 50,
+      cumulativeDebt: 20,
+      debtHighStreak: 0,
+      taxHavenStreak: 0,
+      policies: { budgetFocus: 'balanced', diploStance: 'neutral' },
+    }, 'budgetFocus', 'tax_haven');
+    assert.deepEqual(rampPreview.gainedSynergies, []);
+    assert.deepEqual(rampPreview.worldVaultRamp, {
+      id: 'world_vault',
+      labelKey: 'policy.world_vault_ramp',
+      labelParams: { cur: 0, need: 2 },
+      cur: 0,
+      need: 2,
+    });
+
+    const rampActive = buildPolicyBriefModel({
+      year: 2026,
+      pc: 10,
+      prestige: 35,
+      cumulativeDebt: 59,
+      debtHighStreak: 0,
+      taxHavenStreak: 1,
+      policies: { budgetFocus: 'tax_haven', diploStance: 'neutral' },
+    }, 'budgetFocus', 'tax_haven');
+    assert.equal(rampActive.status, 'current');
+    assert.equal(rampActive.worldVaultRamp?.cur, 1);
+    assert.equal(rampActive.worldVaultRamp?.need, 2);
+
+    // Cleared once streak reaches 2, or if prestige < 35, debt >= 60, or debtHighStreak > 0
+    assert.equal(buildWorldVaultRampHint({
+      prestige: 60, cumulativeDebt: 0, taxHavenStreak: 2,
+      policies: { budgetFocus: 'tax_haven', diploStance: 'neutral' },
+    }), null);
+    assert.equal(buildWorldVaultRampHint({
+      prestige: 34, cumulativeDebt: 0, taxHavenStreak: 1,
+      policies: { budgetFocus: 'tax_haven', diploStance: 'neutral' },
+    }), null);
+    assert.equal(buildWorldVaultRampHint({
+      prestige: 60, cumulativeDebt: 60, taxHavenStreak: 1,
+      policies: { budgetFocus: 'tax_haven', diploStance: 'neutral' },
+    }), null);
+    assert.equal(buildWorldVaultRampHint({
+      prestige: 60, cumulativeDebt: 10, debtHighStreak: 1, taxHavenStreak: 1,
+      policies: { budgetFocus: 'tax_haven', diploStance: 'neutral' },
+    }), null);
+
+    // 2) allied_rd_pact -20% tech cost discount reflected in buildTechBriefModel & buildTechBriefBadge
+    const baseCost = TECH_TRACKS.fusion.treasuryCostByLevel[1];
+    const discountedCost = Math.max(1, Math.round(baseCost * 0.8));
+    const alliedSt = {
+      year: 2035,
+      tech: 90,
+      treasury: discountedCost,
+      policies: { budgetFocus: 'tech_gamble', diploStance: 'ally_bloc' },
+      techLevels: { fusion: 1 },
+    };
+    const techBrief = buildTechBriefModel(alliedSt, 'fusion');
+    assert.equal(techBrief.baseTreasuryCost, baseCost);
+    assert.equal(techBrief.discount, 0.2);
+    assert.equal(techBrief.discountPct, 20);
+    assert.equal(techBrief.treasuryCost, discountedCost);
+    assert.equal(techBrief.status, 'ready');
+    const techBadge = buildTechBriefBadge(alliedSt, 'fusion');
+    assert.equal(techBadge.discountPct, 20);
+    assert.deepEqual(techBadge.discountBadge, {
+      labelKey: 'policy.tech_discount_badge',
+      labelParams: { pct: 20 },
+      pct: 20,
+    });
+    const maxedBadge = buildTechBriefBadge({ ...alliedSt, techLevels: { fusion: 5 } }, 'fusion');
+    assert.equal(maxedBadge.discountBadge, null);
+
+    // 3) New positive & negative synergy previews via buildPolicyBriefModel
+    const greenPreview = buildPolicyBriefModel({
+      year: 2035,
+      pc: 10,
+      ecology: 55,
+      techLevels: { fusion: 1 },
+      policies: { budgetFocus: 'balanced', diploStance: 'neutral', regimeTrack: 'parliament' },
+    }, 'budgetFocus', 'industry');
+    assert.ok(greenPreview.gainedSynergies.some((s) => s.id === 'green_industrial_export' && s.positive));
+
+    const alliedPreview = buildPolicyBriefModel({
+      year: 2030,
+      pc: 10,
+      policies: { budgetFocus: 'tech_gamble', diploStance: 'neutral', regimeTrack: 'parliament' },
+    }, 'diploStance', 'ally_bloc');
+    assert.ok(alliedPreview.gainedSynergies.some((s) => s.id === 'allied_rd_pact' && s.positive));
+
+    const coopPreview = buildPolicyBriefModel({
+      year: 2030,
+      pc: 10,
+      stability: 60,
+      ecology: 55,
+      policies: { budgetFocus: 'balanced', diploStance: 'neutral', regimeTrack: 'commune' },
+    }, 'budgetFocus', 'industry');
+    assert.ok(coopPreview.gainedSynergies.some((s) => s.id === 'cooperative_five_year' && s.positive));
+
+    const bubblePreview = buildPolicyBriefModel({
+      year: 2036,
+      pc: 10,
+      tech: 85,
+      techLevels: { ai: 1 },
+      policies: { budgetFocus: 'balanced', diploStance: 'neutral', regimeTrack: 'parliament' },
+    }, 'budgetFocus', 'tech_gamble');
+    assert.ok(bubblePreview.gainedSynergies.some((s) => s.id === 'research_bubble' && !s.positive));
+    assert.equal(bubblePreview.synergyBadge?.kind, 'gain_neg');
+    assert.equal(bubblePreview.synergyBadge?.primaryId, 'research_bubble');
   });
 
   it('handles null/empty state safely and contains zero hardcoded Chinese or DOM references', () => {

@@ -1572,6 +1572,7 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
       budgetFocus: 'tax_haven',
       diploStance: 'neutral',
     };
+    st.taxHavenStreak = 2;
     st.activeSynergies = []; // Empty engine field; display must compute world_vault purely
 
     const html = renderScreenHtml('game', {
@@ -1781,6 +1782,7 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     st.year = 2006;
     st.pc = 5;
     st.policies = { ...st.policies, budgetFocus: 'tax_haven', diploStance: 'neutral' };
+    st.taxHavenStreak = 2;
     st.historyLog.push({ year: 2006, kind: 'policy', slot: 'budgetFocus', value: 'tax_haven' });
     world.worldLog.push({ year: 2006, kind: 'war_start', attacker: 'POL', defender: 'DEU', involvesPeer: true });
 
@@ -2008,7 +2010,7 @@ describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak gua
   it('1) exports LOCALE_BUNDLE_VERSION, busts index.html/locale imports (D5), and syncs document.title across zh-CN / en / ar', async () => {
     const i18n = await import('../js/i18n/index.js');
     assert.equal(typeof i18n.LOCALE_BUNDLE_VERSION, 'string');
-    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206b');
+    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206c');
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
     const v = i18n.LOCALE_BUNDLE_VERSION;

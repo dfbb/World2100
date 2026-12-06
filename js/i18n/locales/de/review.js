@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}: Globale exklusive Bio-Singularität errungen.',
   'review.tp.wonder': '{year}: Prägendes Jahrhundert-Wunder vollendet.',
   'review.tp.secret_project_complete': '{year}: Geheimes nationales Großprojekt geliefert.',
+  'review.tp.secret_project_complete_named': '{year}: Geheimes Großprojekt vollendet – {project}.',
   'review.tp.war': '{year}: In größeren bewaffneten Konflikt hineingezogen.',
   'review.tp.nuke': '{year}: Atomalarm ließ landesweit Bunker erzittern.',
   'review.tp.crisis': '{year}: Schweres Fraktions-Ultimatum bzw. Krise entschärft.',

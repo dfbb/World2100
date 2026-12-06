@@ -1,10 +1,15 @@
 /**
- * Declarative causal DAG edges and 12 cross-slot synergy/anti-synergy evaluators.
+ * Declarative causal DAG edges and 16 cross-slot synergy/anti-synergy evaluators.
  * Compiled statically at initialization without dynamic code evaluation.
  */
 
-import { TECH_TRACKS } from './techs.js';
+import { TECH_TRACKS, TECH_TRACK_IDS } from './techs.js';
 import { REGIME_DEFS } from './factions.js';
+
+export const WORLD_VAULT_MIN_STREAK = 2;
+export const WORLD_VAULT_MIN_PRESTIGE = 35;
+export const WORLD_VAULT_MAX_DEBT = 60;
+export const ALLIED_RD_TECH_DISCOUNT = 0.20;
 
 const DELTA_KEYS = [
   'economy',
@@ -50,9 +55,29 @@ function getPolicy(st, slot) {
   return st?.policies?.[slot] ?? null;
 }
 
+function getNumber(st, key, fallback = 0) {
+  const val = st?.[key];
+  return Number.isFinite(val) ? val : fallback;
+}
+
 function getTechLevel(st, track) {
   const val = st?.techLevels?.[track];
   return Number.isFinite(val) ? val : 0;
+}
+
+/**
+ * Sum all 6 tech track levels on a CountryState.
+ * @param {object} st
+ * @returns {number}
+ */
+export function getTechTrackSum(st) {
+  if (!st || typeof st !== 'object' || !st.techLevels) return 0;
+  let total = 0;
+  for (const trackId of TECH_TRACK_IDS) {
+    const lvl = Number(st.techLevels[trackId] ?? 0);
+    if (Number.isFinite(lvl) && lvl > 0) total += lvl;
+  }
+  return total;
 }
 
 function hasSetEntry(collection, item) {
@@ -136,7 +161,7 @@ export const POLICY_CAUSAL_EFFECTS = {
 };
 
 /**
- * 12 cross-slot synergy / anti-synergy rules from Spec 5.2.
+ * 16 cross-slot synergy / anti-synergy rules (Spec 5.2 + multi-route tech financing wave).
  * Every rule is satisfiable simultaneously (no same-slot exclusions).
  */
 export const SYNERGY_RULES = [
@@ -180,7 +205,7 @@ export const SYNERGY_RULES = [
     when: (st) =>
       getPolicy(st, 'budgetFocus') === 'tech_gamble'
       && getTechLevel(st, 'fusion') >= 2,
-    deltas: { economy: 2.5, tech: 2.8, ecology: 0.6 },
+    deltas: { economy: 2.5, tech: 2.8, ecology: 0.6, treasury: 2.5 },
     factionDeltas: { accel: 6, capitalists: 4 },
   },
   {
@@ -188,7 +213,11 @@ export const SYNERGY_RULES = [
     positive: true,
     when: (st) =>
       getPolicy(st, 'budgetFocus') === 'tax_haven'
-      && getPolicy(st, 'diploStance') === 'neutral',
+      && getPolicy(st, 'diploStance') === 'neutral'
+      && getNumber(st, 'taxHavenStreak', 0) >= WORLD_VAULT_MIN_STREAK
+      && getMetric(st, 'prestige', 50) >= WORLD_VAULT_MIN_PRESTIGE
+      && getNumber(st, 'cumulativeDebt', 0) < WORLD_VAULT_MAX_DEBT
+      && getNumber(st, 'debtHighStreak', 0) === 0,
     deltas: { treasury: 4, economy: 1.0, stability: 0.8 },
     factionDeltas: { capitalists: 6, globalists: 3 },
   },
@@ -247,7 +276,83 @@ export const SYNERGY_RULES = [
     deltas: { prestige: -3.5, economy: -1.8, treasury: -5, stability: -1.5 },
     factionDeltas: { globalists: -8, scholars: -5, nationalists: -3 },
   },
+  {
+    id: 'green_industrial_export',
+    positive: true,
+    when: (st) =>
+      getPolicy(st, 'budgetFocus') === 'industry'
+      && (getTechLevel(st, 'fusion') >= 1 || getTechLevel(st, 'robotics') >= 1)
+      && getMetric(st, 'ecology', 50) >= 40,
+    deltas: { treasury: 3.5, ecology: 0.85, economy: 0.8, prestige: 0.4 },
+    factionDeltas: { workers: 3, capitalists: 4, accel: 2 },
+  },
+  {
+    id: 'allied_rd_pact',
+    positive: true,
+    when: (st) =>
+      getPolicy(st, 'diploStance') === 'ally_bloc'
+      && getPolicy(st, 'budgetFocus') === 'tech_gamble',
+    deltas: { treasury: 2.8, tech: 0.5, prestige: 0.5 },
+    techCostDiscount: ALLIED_RD_TECH_DISCOUNT,
+    factionDeltas: { scholars: 4, globalists: 4 },
+  },
+  {
+    id: 'cooperative_five_year',
+    positive: true,
+    when: (st) =>
+      getPolicy(st, 'regimeTrack') === 'commune'
+      && (getPolicy(st, 'budgetFocus') === 'industry' || getPolicy(st, 'budgetFocus') === 'welfare')
+      && getMetric(st, 'stability', 50) >= 50,
+    deltas: { treasury: 4.5, economy: 1.1, tech: 0.5, ecology: 0.4 },
+    factionDeltas: { workers: 5, scholars: 2 },
+  },
+  {
+    id: 'research_bubble',
+    positive: false,
+    when: (st) => {
+      if (getPolicy(st, 'budgetFocus') !== 'tech_gamble') return false;
+      const year = getNumber(st, 'year', 2000);
+      const tech = getMetric(st, 'tech', 50);
+      const sum = getTechTrackSum(st);
+      return (year >= 2032 && tech >= 75 && sum < 2) || (year >= 2042 && tech >= 105 && sum < 4);
+    },
+    deltas: { stability: -1.1, happiness: -1.2, economy: -1.2, treasury: -2.5 },
+    factionDeltas: { workers: -3, capitalists: -3, scholars: -2 },
+  },
 ];
+
+/**
+ * Return active fractional tech upgrade treasury cost discount (e.g. 0.20 under allied_rd_pact, else 0).
+ * @param {object} st
+ * @returns {number}
+ */
+export function getTechCostDiscount(st) {
+  if (!st || typeof st !== 'object') return 0;
+  let total = 0;
+  for (const rule of SYNERGY_RULES) {
+    if (Number.isFinite(rule.techCostDiscount) && rule.techCostDiscount > 0 && rule.when(st)) {
+      total += rule.techCostDiscount;
+    }
+  }
+  return Number(Math.max(0, Math.min(0.9, total)).toFixed(4));
+}
+
+/**
+ * Compute canonical treasury cost for the next level of a tech track after active synergy discounts.
+ * @param {object} st
+ * @param {string} trackId
+ * @returns {number}
+ */
+export function getTechUpgradeCost(st, trackId) {
+  const track = TECH_TRACKS[trackId];
+  if (!track) return 0;
+  const lvl = getTechLevel(st, trackId);
+  if (lvl < 0 || lvl >= track.maxLevel) return 0;
+  const baseCost = Number(track.treasuryCostByLevel?.[lvl] ?? 0);
+  if (!Number.isFinite(baseCost) || baseCost <= 0) return 0;
+  const discount = getTechCostDiscount(st);
+  return Math.max(1, Math.round(baseCost * (1 - discount)));
+}
 
 function compileEdgeFn(edge) {
   const { from, kind, pivot = 50, threshold = 50, cap = 200, slope, to } = edge;
@@ -277,8 +382,8 @@ function compileEdgeFn(edge) {
 }
 
 /**
- * Compile declarative causal edges, policy slots, tech passives, and 12 cross-slot synergies.
- * @returns {{ evalStep(st: object): Record<string, number>, evalSynergies(st: object): Array<{ id: string, positive: boolean, deltas: Record<string, number>, factionDeltas: Record<string, number>, projectSpeedBonus?: number }> }}
+ * Compile declarative causal edges, policy slots, tech passives, and 16 cross-slot synergies.
+ * @returns {{ evalStep(st: object): Record<string, number>, evalSynergies(st: object): Array<{ id: string, positive: boolean, deltas: Record<string, number>, factionDeltas: Record<string, number>, projectSpeedBonus?: number, techCostDiscount?: number }> }}
  */
 export function compileCausalGraph() {
   const compiledMetricEdges = METRIC_CAUSAL_EDGES.map((edge) => compileEdgeFn(edge));
@@ -330,6 +435,9 @@ export function compileCausalGraph() {
         };
         if (Number.isFinite(rule.projectSpeedBonus)) {
           item.projectSpeedBonus = rule.projectSpeedBonus;
+        }
+        if (Number.isFinite(rule.techCostDiscount)) {
+          item.techCostDiscount = rule.techCostDiscount;
         }
         active.push(item);
       }

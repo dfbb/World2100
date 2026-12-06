@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}년: 세계 단독 생체 초인 특이점 달성.',
   'review.tp.wonder': '{year}년: 대표 세기 불가사의 완공.',
   'review.tp.secret_project_complete': '{year}년: 극비 국가 메가프로젝트 완료.',
+  'review.tp.secret_project_complete_named': '{year}년: 극비 메가프로젝트 「{project}」 완료.',
   'review.tp.war': '{year}년: 대규모 무력 충돌에 휘말림.',
   'review.tp.nuke': '{year}년: 핵 경보 발령, 전국 대피소 긴장.',
   'review.tp.crisis': '{year}년: 중대 파벌 최후통첩 또는 위기 진화.',

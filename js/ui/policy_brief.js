@@ -10,7 +10,12 @@ import {
 } from '../data/factions.js';
 import {
   POLICY_CAUSAL_EFFECTS,
+  WORLD_VAULT_MIN_STREAK,
+  WORLD_VAULT_MIN_PRESTIGE,
+  WORLD_VAULT_MAX_DEBT,
   compileCausalGraph,
+  getTechCostDiscount,
+  getTechUpgradeCost,
 } from '../data/causal_graph.js';
 import {
   TECH_TRACKS,
@@ -265,6 +270,43 @@ export function formatSignedNumber(val) {
 }
 
 /**
+ * Return the compact world_vault offshore trust ramp hint when tax_haven + neutral
+ * meets prestige/debt requirements but taxHavenStreak is still below WORLD_VAULT_MIN_STREAK.
+ * @param {object} st
+ * @returns {null | { id: 'world_vault', labelKey: 'policy.world_vault_ramp', labelParams: { cur: number, need: number }, cur: number, need: number }}
+ */
+export function buildWorldVaultRampHint(st) {
+  const state = st && typeof st === 'object' ? st : {};
+  if (state.policies?.budgetFocus !== 'tax_haven' || state.policies?.diploStance !== 'neutral') {
+    return null;
+  }
+  const rawStreak = Number(state.taxHavenStreak ?? 0);
+  const streak = Number.isFinite(rawStreak) ? Math.max(0, Math.floor(rawStreak)) : 0;
+  if (streak >= WORLD_VAULT_MIN_STREAK) return null;
+  const prestige = Number(state.prestige ?? 50);
+  const debt = Number(state.cumulativeDebt ?? 0);
+  const debtHighStreak = Number(state.debtHighStreak ?? 0);
+  if (
+    !Number.isFinite(prestige)
+    || !Number.isFinite(debt)
+    || !Number.isFinite(debtHighStreak)
+    || prestige < WORLD_VAULT_MIN_PRESTIGE
+    || debt >= WORLD_VAULT_MAX_DEBT
+    || debtHighStreak !== 0
+  ) {
+    return null;
+  }
+  const cur = Math.min(streak, WORLD_VAULT_MIN_STREAK);
+  return {
+    id: 'world_vault',
+    labelKey: 'policy.world_vault_ramp',
+    labelParams: { cur, need: WORLD_VAULT_MIN_STREAK },
+    cur,
+    need: WORLD_VAULT_MIN_STREAK,
+  };
+}
+
+/**
  * Build a pure consequence & gate-status model for switching to a policy option.
  * @param {object} st
  * @param {string} slot
@@ -367,6 +409,9 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
   const synergyBadge = isCurrent || isCompleted
     ? null
     : buildSynergyBadge(gainedSynergies, lostSynergies);
+  const isVaultPolicyOption = (slot === 'budgetFocus' && optionId === 'tax_haven')
+    || (slot === 'diploStance' && optionId === 'neutral');
+  const worldVaultRamp = isVaultPolicyOption ? buildWorldVaultRampHint(nextState) : null;
 
   void opts;
 
@@ -397,6 +442,7 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
     gainedSynergies,
     lostSynergies,
     synergyBadge,
+    worldVaultRamp,
   };
 }
 
@@ -415,7 +461,10 @@ export function buildTechBriefModel(st, trackId) {
   const nextLevel = isMax ? maxLevel : level + 1;
   const minYear = Number(track?.minYear ?? 2000);
   const reqTech = isMax ? 0 : Number(track.minTechByLevel?.[level] ?? 0);
-  const treasuryCost = isMax ? 0 : Number(track.treasuryCostByLevel?.[level] ?? 0);
+  const baseTreasuryCost = isMax ? 0 : Number(track.treasuryCostByLevel?.[level] ?? 0);
+  const discount = isMax ? 0 : getTechCostDiscount(state);
+  const discountPct = discount > 0 ? Math.round(discount * 100) : 0;
+  const treasuryCost = isMax ? 0 : getTechUpgradeCost(state, trackId);
 
   let status = 'ready';
   if (isMax) {
@@ -453,6 +502,9 @@ export function buildTechBriefModel(st, trackId) {
     status,
     minYear,
     reqTech,
+    baseTreasuryCost,
+    discount,
+    discountPct,
     treasuryCost,
     passiveDeltas,
     gainedSynergies,
@@ -523,6 +575,14 @@ export function buildTechBriefBadge(st, techId) {
     labelKey = 'tech.badge.ready';
   }
 
+  const discountBadge = model.status !== 'max' && model.discountPct > 0
+    ? {
+        labelKey: 'policy.tech_discount_badge',
+        labelParams: { pct: model.discountPct },
+        pct: model.discountPct,
+      }
+    : null;
+
   return {
     trackId: techId,
     status: model.status,
@@ -537,6 +597,10 @@ export function buildTechBriefBadge(st, techId) {
     level: model.level,
     nextLevel: model.nextLevel,
     maxLevel: model.maxLevel,
+    baseTreasuryCost: model.baseTreasuryCost,
+    treasuryCost: model.treasuryCost,
+    discountPct: model.discountPct,
+    discountBadge,
     synergyBadge: model.synergyBadge,
     activeSynergies,
     unlocksProjects,

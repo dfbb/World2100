@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { createWorldState } from '../js/engine/world_sim.js';
+import { autoMaintainPolicies } from '../js/engine/auto_agent.js';
 import {
   createCountryState,
   switchPolicy,
@@ -24,6 +25,18 @@ import {
   restoreCountryState,
   updateRankTelemetry,
   recordHighlight,
+  WORLD_VAULT_MIN_STREAK,
+  TAX_HAVEN_FLIGHT_MIN_STREAK,
+  UBI_POLICY_COST,
+  canEnactUbi,
+  enactUbiPolicy,
+  RUSH_PROJECT_COST,
+  getRushCooldownRemaining,
+  canAccelerateSecretProject,
+  accelerateSecretProject,
+  getTechUpgradeCost,
+  getTechCostDiscount,
+  getTechTrackSum,
 } from '../js/engine/sim.js';
 
 function makeWorldCtx(overrides = {}) {
@@ -796,5 +809,193 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
     assert.ok(world.nations.USA.initProsperityRank >= 1 && world.nations.USA.initProsperityRank <= 193);
     assert.equal(world.nations.USA.initGdp, world.nations.USA.gdp);
     assert.equal(world.nations.USA.initPop, world.nations.USA.pop);
+  });
+
+  it('enforces tax_haven 2-year world_vault ramp and queues 2-year capital flight after >=3 years', () => {
+    const st = createCountryState('SGP', makeRng(301));
+    st.pc = 10;
+    st.prestige = 65;
+    st.cumulativeDebt = 10;
+    st.debtHighStreak = 0;
+    assert.equal(st.taxHavenStreak, 0);
+    assert.equal(WORLD_VAULT_MIN_STREAK, 2);
+    assert.equal(TAX_HAVEN_FLIGHT_MIN_STREAK, 3);
+
+    assert.equal(switchPolicy(st, 'budgetFocus', 'tax_haven').ok, true);
+    stepCountryYear(st, makeWorldCtx({ year: 2001 }));
+    assert.equal(st.activeSynergies.includes('world_vault'), false);
+    assert.equal(st.taxHavenStreak, 1);
+
+    stepCountryYear(st, makeWorldCtx({ year: 2002 }));
+    assert.equal(st.activeSynergies.includes('world_vault'), false);
+    assert.equal(st.taxHavenStreak, 2);
+
+    stepCountryYear(st, makeWorldCtx({ year: 2003 }));
+    assert.equal(st.activeSynergies.includes('world_vault'), true);
+    assert.equal(st.taxHavenStreak, 3);
+
+    // Switching away after 3 years queues 2-year capital flight inertia and resets streak
+    const beforeQueue = st.inertiaQueue.length;
+    assert.equal(switchPolicy(st, 'budgetFocus', 'tech_gamble').ok, true);
+    assert.equal(st.taxHavenStreak, 0);
+    const flightItems = st.inertiaQueue.slice(beforeQueue).filter((x) => x.originKey === 'inertia.capital_flight');
+    assert.equal(flightItems.length, 2);
+    assert.deepEqual(flightItems.map((x) => x.targetYear), [2004, 2005]);
+    assert.deepEqual(flightItems[0].deltas, { treasury: -2.0, economy: -0.5 });
+
+    // Switching away before 3 years triggers no capital flight
+    const stShort = createCountryState('SGP', makeRng(302));
+    stShort.pc = 10;
+    switchPolicy(stShort, 'budgetFocus', 'tax_haven');
+    stepCountryYear(stShort, makeWorldCtx({ year: 2001 }));
+    stepCountryYear(stShort, makeWorldCtx({ year: 2002 }));
+    assert.equal(stShort.taxHavenStreak, 2);
+    switchPolicy(stShort, 'budgetFocus', 'balanced');
+    assert.equal(stShort.inertiaQueue.filter((x) => x.originKey === 'inertia.capital_flight').length, 0);
+  });
+
+  it('supports player-enacted UBI legislation and 3-year welfare passive UBI grant', () => {
+    const st = createCountryState('KOR', makeRng(303));
+    st.year = 2040;
+    st.pc = 6;
+    st.treasury = 50;
+    assert.equal(canEnactUbi(st).ok, false);
+    assert.equal(canEnactUbi(st).reason, 'tech_locked');
+
+    st.techLevels.robotics = 2;
+    st.pc = 3;
+    assert.equal(canEnactUbi(st).reason, 'insufficient_pc');
+    st.pc = 6;
+    st.treasury = 20;
+    assert.equal(canEnactUbi(st).reason, 'insufficient_treasury');
+
+    st.treasury = 60;
+    const workersBefore = st.factions.workers;
+    const capBefore = st.factions.capitalists;
+    const res = enactUbiPolicy(st);
+    assert.equal(res.ok, true);
+    assert.equal(st.pc, 6 - UBI_POLICY_COST.pc);
+    assert.equal(st.treasury, 60 - UBI_POLICY_COST.treasury);
+    assert.equal(st.flags.has('ubi'), true);
+    assert.ok(st.factions.workers > workersBefore);
+    assert.ok(st.factions.capitalists < capBefore);
+    assert.ok(st.historyLog.some((h) => h.kind === 'policy_ubi' && h.year === 2040));
+    assert.equal(canEnactUbi(st).reason, 'already_enacted');
+
+    // Passive welfare route: 3 consecutive years with robotics>=2 & economy>=55
+    const wSt = createCountryState('SWE', makeRng(304));
+    wSt.year = 2040;
+    wSt.pc = 10;
+    wSt.treasury = 120;
+    wSt.economy = 70;
+    wSt.techLevels.robotics = 2;
+    switchPolicy(wSt, 'budgetFocus', 'welfare');
+    stepCountryYear(wSt, makeWorldCtx({ year: 2041 }));
+    assert.equal(wSt.flags.has('ubi'), false);
+    assert.equal(wSt.welfareUbiStreak, 1);
+    stepCountryYear(wSt, makeWorldCtx({ year: 2042 }));
+    assert.equal(wSt.flags.has('ubi'), false);
+    assert.equal(wSt.welfareUbiStreak, 2);
+    stepCountryYear(wSt, makeWorldCtx({ year: 2043 }));
+    assert.equal(wSt.flags.has('ubi'), true);
+    assert.ok(wSt.historyLog.some((h) => h.kind === 'policy_ubi' && h.via === 'welfare'));
+  });
+
+  it('accelerates active secret projects with cooldown and attaches project field on completion highlights', () => {
+    const st = createCountryState('USA', makeRng(305));
+    st.year = 2060;
+    st.pc = 10;
+    st.treasury = 150;
+    st.techLevels.interstellar = 3;
+    assert.equal(canAccelerateSecretProject(st).reason, 'no_active_project');
+
+    assert.equal(switchPolicy(st, 'secretProject', 'star_ark').ok, true);
+    st.pc = 10;
+    const rush1 = accelerateSecretProject(st);
+    assert.equal(rush1.ok, true);
+    assert.equal(rush1.completed, false);
+    assert.equal(st.pc, 10 - RUSH_PROJECT_COST.pc);
+    assert.equal(st.treasury, 150 - RUSH_PROJECT_COST.treasury);
+    assert.equal(st.secretProgress, 25); // 2/8 years = 25%
+    assert.equal(getRushCooldownRemaining(st), 2);
+    assert.equal(canAccelerateSecretProject(st).reason, 'rush_cooldown');
+
+    // Finish project via rush once off cooldown
+    st.year = 2062;
+    st.pc = 10;
+    st.secretProgress = 80;
+    const rush2 = accelerateSecretProject(st);
+    assert.equal(rush2.ok, true);
+    assert.equal(rush2.completed, true);
+    assert.equal(st.wonders.has('star_ark'), true);
+    assert.ok(st.historyLog.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark' && h.project === 'star_ark'));
+    assert.ok(st.highlights.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark' && h.project === 'star_ark'));
+
+    // Re-exported tech discount helpers & passive tech_gamble ceiling check
+    const tg = createCountryState('FRA', makeRng(306));
+    tg.year = 2035;
+    tg.tech = 92;
+    tg.policies.budgetFocus = 'tech_gamble';
+    tg.policies.diploStance = 'ally_bloc';
+    assert.equal(getTechCostDiscount(tg), 0.2);
+    assert.equal(getTechUpgradeCost(tg, 'ai'), Math.round(8 * 0.8));
+    assert.equal(getTechTrackSum(tg), 0);
+    const beforeTech = tg.tech;
+    stepCountryYear(tg, makeWorldCtx({ year: 2036 }));
+    assert.ok(tg.tech - beforeTech <= 0.6, `expected attenuated tech_gamble gain above soft ceiling, got ${tg.tech - beforeTech}`);
+    assert.equal(tg.allyBlocYears, 1);
+  });
+
+  it('defaults new balance streak fields when restoring legacy snapshots', () => {
+    const raw = serializeCountryState(createCountryState('JPN', makeRng(307)));
+    delete raw.taxHavenStreak;
+    delete raw.allyBlocYears;
+    delete raw.welfareUbiStreak;
+    delete raw.lastTechUpgradeYear;
+    delete raw.rushCooldownUntil;
+    delete raw.techTrackSum;
+    const restored = restoreCountryState(raw);
+    assert.equal(restored.taxHavenStreak, 0);
+    assert.equal(restored.allyBlocYears, 0);
+    assert.equal(restored.welfareUbiStreak, 0);
+    assert.equal(restored.lastTechUpgradeYear, 2026);
+    assert.equal(restored.rushCooldownUntil, 0);
+    assert.equal(restored.techTrackSum, 0);
+  });
+
+  it('aligns auto_agent with 8-swiss/+14 ultimatum relief, allied discount, UBI guard, and project rushing', () => {
+    const st = createCountryState('DEU', makeRng(308));
+    st.year = 2040;
+    st.tech = 90;
+    st.pc = 10;
+    st.treasury = 140;
+    st.swissFund = 12;
+    st.policies.budgetFocus = 'tech_gamble';
+    st.policies.diploStance = 'ally_bloc';
+    st.policies.secretProject = 'ai_overlord';
+    st.techLevels = { ai: 5, fusion: 5, biotech: 5, space: 5, robotics: 2, interstellar: 0 };
+    st.activeUltimatums = { workers: { issuedYear: 2039, deadlineYear: 2041 } };
+    st.factions.workers = 18;
+
+    autoMaintainPolicies(st, { year: 2040 }, 'tech', makeRng(309));
+    // Enacted UBI (+8 workers -> 26) before raising robotics to Lv.3
+    assert.equal(st.flags.has('ubi'), true);
+    assert.equal(st.techLevels.robotics, 3);
+    // Spent 8 swiss for +14 workers approval (26 -> 40) and cleared ultimatum at >= 30
+    assert.equal(st.swissFund, 4);
+    assert.equal(st.factions.workers, 40);
+    assert.equal(st.activeUltimatums.workers, undefined);
+    // Rushed secret project only when pc >= 8 after UBI; test explicit rush path when already holding UBI
+    const stRush = createCountryState('DEU', makeRng(310));
+    stRush.year = 2060;
+    stRush.pc = 9;
+    stRush.treasury = 120;
+    stRush.policies.budgetFocus = 'tech_gamble';
+    stRush.policies.diploStance = 'ally_bloc';
+    stRush.policies.regimeTrack = 'technocracy';
+    stRush.policies.secretProject = 'star_ark';
+    stRush.techLevels.interstellar = 2;
+    autoMaintainPolicies(stRush, { year: 2060 }, 'tech', makeRng(311));
+    assert.ok(stRush.secretProgress >= 25);
   });
 });

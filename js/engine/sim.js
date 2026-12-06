@@ -18,7 +18,21 @@ import {
   FACTION_ULTIMATUM_STREAK,
 } from '../data/factions.js';
 import { TECH_TRACK_IDS } from '../data/techs.js';
-import { compileCausalGraph } from '../data/causal_graph.js';
+import {
+  POLICY_CAUSAL_EFFECTS,
+  WORLD_VAULT_MIN_STREAK,
+  compileCausalGraph,
+  getTechTrackSum,
+  getTechCostDiscount,
+  getTechUpgradeCost,
+} from '../data/causal_graph.js';
+
+export {
+  WORLD_VAULT_MIN_STREAK,
+  getTechTrackSum,
+  getTechCostDiscount,
+  getTechUpgradeCost,
+};
 
 export const METRIC_KEYS = [
   'economy',
@@ -43,6 +57,25 @@ export const SCANDAL_LEAK_BASE_PENALTY = Object.freeze({
 });
 export const SCANDAL_LEAK_SCALE_STEP = 0.25;
 export const SCANDAL_LEAK_MAX_SCALE = 2.0;
+export const TAX_HAVEN_FLIGHT_MIN_STREAK = 3;
+export const TAX_HAVEN_FLIGHT_INERTIA = Object.freeze({
+  treasury: -2.0,
+  economy: -0.5,
+  years: 2,
+});
+export const UBI_POLICY_COST = Object.freeze({
+  pc: 4,
+  treasury: 32,
+  minRoboticsLevel: 2,
+});
+export const UBI_WELFARE_STREAK_YEARS = 3;
+export const UBI_WELFARE_MIN_ECONOMY = 55;
+export const RUSH_PROJECT_COST = Object.freeze({
+  pc: 4,
+  treasury: 28,
+  progressYears: 2,
+  cooldownYears: 2,
+});
 
 const SEA_LEVEL_SURVIVAL_FLAGS = [
   'cloud_nation',
@@ -304,10 +337,18 @@ export function applyEffects(st, effects = {}, factionDeltas = {}) {
     }
     if (effects.techTrack && typeof effects.techTrack === 'object') {
       if (!st.techLevels || typeof st.techLevels !== 'object') st.techLevels = {};
+      let upgraded = false;
       for (const [track, delta] of Object.entries(effects.techTrack)) {
         if (TECH_TRACK_IDS.includes(track) && Number.isFinite(delta)) {
-          st.techLevels[track] = clamp((st.techLevels[track] ?? 0) + delta, 0, 5);
+          const prev = Number(st.techLevels[track] ?? 0);
+          const next = clamp(prev + delta, 0, 5);
+          st.techLevels[track] = next;
+          if (next > prev) upgraded = true;
         }
+      }
+      st.techTrackSum = getTechTrackSum(st);
+      if (upgraded) {
+        st.lastTechUpgradeYear = year;
       }
     }
     const flagsToAdd = effects.addFlags || effects.flagsAdd;
@@ -414,6 +455,18 @@ export function getSwissCooldownRemaining(state) {
 }
 
 /**
+ * Return remaining cooldown years before accelerateSecretProject can succeed again.
+ * @param {object} state
+ * @returns {number}
+ */
+export function getRushCooldownRemaining(state) {
+  const until = Number(state?.rushCooldownUntil ?? 0);
+  const year = Number(state?.year ?? 0);
+  if (!Number.isFinite(until) || !Number.isFinite(year)) return 0;
+  return Math.max(0, until - year);
+}
+
+/**
  * Create an initial CountryState at year 2000 for any of the 193 UN member states.
  * @param {string} iso3
  * @param {object} [rng]
@@ -506,10 +559,13 @@ export function createCountryState(iso3, rng, opts = {}) {
     policies,
     diploCooldownUntil: 2000,
     swissCooldownUntil: 0,
+    rushCooldownUntil: 0,
     regimePainUntil: 2000,
     regimePainYearsRemaining: 0,
     secretProgress: 0,
     techLevels,
+    techTrackSum: 0,
+    lastTechUpgradeYear: 2026,
     factions: computeInitialFactions(init, policies),
     factionLowYears,
     activeUltimatums: {},
@@ -525,6 +581,9 @@ export function createCountryState(iso3, rng, opts = {}) {
     // Lifecycle & telemetry
     bankruptCount: 0,
     debtHighStreak: 0,
+    taxHavenStreak: 0,
+    allyBlocYears: 0,
+    welfareUbiStreak: 0,
     lowLibertyStreak: 0,
     zeroStabilityStreak: 0,
     rank1Streak: initPowerRank === 1 ? 1 : 0,
@@ -615,6 +674,29 @@ export function switchPolicy(st, slot, value) {
   st.pc -= pcCost;
   st.policies[slot] = value;
   st.policySwitchCount = Number(st.policySwitchCount ?? 0) + 1;
+  if (slot === 'budgetFocus' && prevValue !== value) {
+    if (prevValue === 'tax_haven') {
+      const streak = Number(st.taxHavenStreak ?? 0);
+      if (streak >= TAX_HAVEN_FLIGHT_MIN_STREAK) {
+        for (let offset = 1; offset <= TAX_HAVEN_FLIGHT_INERTIA.years; offset += 1) {
+          addInertia(st, {
+            targetYear: year + offset,
+            originYear: year,
+            originKey: 'inertia.capital_flight',
+            originTitle: 'inertia.capital_flight',
+            deltas: {
+              treasury: TAX_HAVEN_FLIGHT_INERTIA.treasury,
+              economy: TAX_HAVEN_FLIGHT_INERTIA.economy,
+            },
+          });
+        }
+      }
+      st.taxHavenStreak = 0;
+    }
+    if (prevValue === 'welfare') {
+      st.welfareUbiStreak = 0;
+    }
+  }
   if (slot === 'regimeTrack' && prevValue !== value) {
     st.regimeChanges.push({ year, from: prevValue, to: value });
     recordHighlight(st, { year, kind: 'regime_change', from: prevValue, to: value });
@@ -693,6 +775,167 @@ export function spendSwissFund(st, amount, reasonKey) {
   };
 }
 
+/**
+ * Check whether the player can enact Universal Basic Income (UBI) legislation to avert silicon_job_steal.
+ * @param {object} st
+ * @returns {{ ok: boolean, reason: string | null, pcCost: number, treasuryCost: number }}
+ */
+export function canEnactUbi(st) {
+  const pcCost = UBI_POLICY_COST.pc;
+  const treasuryCost = UBI_POLICY_COST.treasury;
+  if (!st || st.dead) {
+    return { ok: false, reason: 'dead_state', pcCost, treasuryCost };
+  }
+  if (hasSetEntry(st.flags, 'ubi')) {
+    return { ok: false, reason: 'already_enacted', pcCost, treasuryCost };
+  }
+  if (Number(st.techLevels?.robotics ?? 0) < UBI_POLICY_COST.minRoboticsLevel) {
+    return { ok: false, reason: 'tech_locked', pcCost, treasuryCost };
+  }
+  if (Number(st.pc ?? 0) < pcCost) {
+    return { ok: false, reason: 'insufficient_pc', pcCost, treasuryCost };
+  }
+  if (Number(st.treasury ?? 0) < treasuryCost) {
+    return { ok: false, reason: 'insufficient_treasury', pcCost, treasuryCost };
+  }
+  return { ok: true, reason: null, pcCost, treasuryCost };
+}
+
+/**
+ * Enact UBI legislation, consuming PC + treasury and granting the 'ubi' flag.
+ * @param {object} st
+ * @returns {{ ok: boolean, reason: string | null, pcCost: number, treasuryCost: number }}
+ */
+export function enactUbiPolicy(st) {
+  const check = canEnactUbi(st);
+  if (!check.ok) return check;
+  ensureStateCollections(st);
+  const year = Number(st.year ?? 2000);
+  st.pc = clamp(Math.round(Number(st.pc ?? 0) - check.pcCost), 0, 10);
+  st.treasury = Number(Math.max(0, Number(st.treasury ?? 0) - check.treasuryCost).toFixed(2));
+  st.flags.add('ubi');
+  applyEffects(
+    st,
+    { happiness: 4, stability: 3, economy: -1.5 },
+    { workers: 8, tradition: 3, capitalists: -6 },
+  );
+  st.historyLog.push({ year, kind: 'policy_ubi' });
+  return { ok: true, reason: null, pcCost: check.pcCost, treasuryCost: check.treasuryCost };
+}
+
+function completeSecretProject(st, projectId, evalYear) {
+  if (projectId === 'nuke') {
+    st.hasNukes = true;
+    st.nukeStatus = 'declared';
+    st.flags.add('nuke_complete');
+  } else {
+    st.wonders.add(projectId);
+    st.flags.add(`${projectId}_complete`);
+  }
+  st.policies.secretProject = 'none';
+  st.secretProgress = 0;
+  st.historyLog.push({
+    year: evalYear,
+    kind: 'secret_project_complete',
+    projectId,
+    project: projectId,
+  });
+  recordHighlight(st, {
+    year: evalYear,
+    kind: 'secret_project_complete',
+    projectId,
+    project: projectId,
+  });
+}
+
+/**
+ * Check whether the active secret project can be accelerated with PC + treasury.
+ * @param {object} st
+ * @returns {{ ok: boolean, reason: string | null, projectId?: string, pcCost: number, treasuryCost: number, progressGain?: number, cooldownRemaining: number, cooldownUntil?: number }}
+ */
+export function canAccelerateSecretProject(st) {
+  const pcCost = RUSH_PROJECT_COST.pc;
+  const treasuryCost = RUSH_PROJECT_COST.treasury;
+  if (!st || st.dead) {
+    return { ok: false, reason: 'dead_state', pcCost, treasuryCost, cooldownRemaining: 0 };
+  }
+  const projectId = st.policies?.secretProject;
+  const optDef = projectId ? POLICY_SLOTS.secretProject.options?.[projectId] : null;
+  if (!projectId || projectId === 'none' || !optDef?.durationYears) {
+    return { ok: false, reason: 'no_active_project', pcCost, treasuryCost, cooldownRemaining: 0 };
+  }
+  if ((projectId === 'nuke' && st.hasNukes) || (projectId !== 'nuke' && hasSetEntry(st.wonders, projectId))) {
+    return { ok: false, reason: 'already_completed', projectId, pcCost, treasuryCost, cooldownRemaining: 0 };
+  }
+  const cooldownRemaining = getRushCooldownRemaining(st);
+  if (cooldownRemaining > 0) {
+    return {
+      ok: false,
+      reason: 'rush_cooldown',
+      projectId,
+      pcCost,
+      treasuryCost,
+      cooldownRemaining,
+      cooldownUntil: Number(st.rushCooldownUntil ?? 0),
+    };
+  }
+  if (Number(st.pc ?? 0) < pcCost) {
+    return { ok: false, reason: 'insufficient_pc', projectId, pcCost, treasuryCost, cooldownRemaining: 0 };
+  }
+  if (Number(st.treasury ?? 0) < treasuryCost) {
+    return { ok: false, reason: 'insufficient_treasury', projectId, pcCost, treasuryCost, cooldownRemaining: 0 };
+  }
+  const progressGain = Number(((100 / optDef.durationYears) * RUSH_PROJECT_COST.progressYears).toFixed(4));
+  return {
+    ok: true,
+    reason: null,
+    projectId,
+    pcCost,
+    treasuryCost,
+    progressGain,
+    cooldownRemaining: 0,
+  };
+}
+
+/**
+ * Spend PC + treasury to advance the active secret project by 2 years of progress (2-year cooldown).
+ * @param {object} st
+ * @returns {{ ok: boolean, reason: string | null, projectId?: string, completed?: boolean, progress?: number, pcCost: number, treasuryCost: number, cooldownRemaining?: number, cooldownUntil?: number }}
+ */
+export function accelerateSecretProject(st) {
+  const check = canAccelerateSecretProject(st);
+  if (!check.ok) return check;
+  ensureStateCollections(st);
+  const year = Number(st.year ?? 2000);
+  const { projectId, pcCost, treasuryCost, progressGain } = check;
+  st.pc = clamp(Math.round(Number(st.pc ?? 0) - pcCost), 0, 10);
+  st.treasury = Number(Math.max(0, Number(st.treasury ?? 0) - treasuryCost).toFixed(2));
+  st.rushCooldownUntil = year + RUSH_PROJECT_COST.cooldownYears;
+  st.secretProgress = clamp(Number(st.secretProgress ?? 0) + progressGain, 0, 100);
+  st.historyLog.push({
+    year,
+    kind: 'project_rush',
+    projectId,
+    project: projectId,
+    progressAfter: Number(st.secretProgress.toFixed(1)),
+  });
+  let completed = false;
+  if (st.secretProgress >= 100) {
+    completeSecretProject(st, projectId, year);
+    completed = true;
+  }
+  return {
+    ok: true,
+    reason: null,
+    projectId,
+    completed,
+    progress: st.secretProgress,
+    pcCost,
+    treasuryCost,
+    cooldownUntil: st.rushCooldownUntil,
+  };
+}
+
 export function hasSeaLevelSurvival(st) {
   for (const flag of SEA_LEVEL_SURVIVAL_FLAGS) {
     if (hasSetEntry(st.flags, flag)) return true;
@@ -762,6 +1005,32 @@ function ensureStateCollections(st) {
   } else {
     st.swissCooldownUntil = Number(st.swissCooldownUntil);
   }
+  if (!Number.isFinite(Number(st.rushCooldownUntil))) {
+    st.rushCooldownUntil = 0;
+  } else {
+    st.rushCooldownUntil = Number(st.rushCooldownUntil);
+  }
+  if (!Number.isFinite(Number(st.taxHavenStreak))) {
+    st.taxHavenStreak = 0;
+  } else {
+    st.taxHavenStreak = Math.max(0, Math.round(Number(st.taxHavenStreak)));
+  }
+  if (!Number.isFinite(Number(st.allyBlocYears))) {
+    st.allyBlocYears = 0;
+  } else {
+    st.allyBlocYears = Math.max(0, Math.round(Number(st.allyBlocYears)));
+  }
+  if (!Number.isFinite(Number(st.welfareUbiStreak))) {
+    st.welfareUbiStreak = 0;
+  } else {
+    st.welfareUbiStreak = Math.max(0, Math.round(Number(st.welfareUbiStreak)));
+  }
+  if (!Number.isFinite(Number(st.lastTechUpgradeYear))) {
+    st.lastTechUpgradeYear = 2026;
+  } else {
+    st.lastTechUpgradeYear = Number(st.lastTechUpgradeYear);
+  }
+  st.techTrackSum = getTechTrackSum(st);
   if (!Number.isFinite(st.regimePainYearsRemaining)) {
     const painUntil = Number(st.regimePainUntil);
     st.regimePainYearsRemaining = Number.isFinite(painUntil) && painUntil > curYear
@@ -921,6 +1190,8 @@ function stepFiscalAndBankruptcy(st, evalYear, regimeDef, dagTreasuryDelta, syne
     st.cumulativeDebt = Math.min(85, Math.round(st.cumulativeDebt * 0.35));
     st.treasury = Math.max(20, st.treasury);
     st.policies.budgetFocus = 'balanced';
+    st.taxHavenStreak = 0;
+    st.welfareUbiStreak = 0;
     applyEffects(st, { prestige: -15, stability: -10, happiness: -8 });
     st.flags.add('imf_restructured');
     st.historyLog.push({
@@ -944,26 +1215,7 @@ function stepSecretProject(st, evalYear, projectSpeedBonus) {
   const rate = (100 / optDef.durationYears) * (1 + projectSpeedBonus);
   st.secretProgress = clamp(Number(st.secretProgress ?? 0) + rate, 0, 100);
   if (st.secretProgress >= 100) {
-    if (projectId === 'nuke') {
-      st.hasNukes = true;
-      st.nukeStatus = 'declared';
-      st.flags.add('nuke_complete');
-    } else {
-      st.wonders.add(projectId);
-      st.flags.add(`${projectId}_complete`);
-    }
-    st.policies.secretProject = 'none';
-    st.secretProgress = 0;
-    st.historyLog.push({
-      year: evalYear,
-      kind: 'secret_project_complete',
-      projectId,
-    });
-    recordHighlight(st, {
-      year: evalYear,
-      kind: 'secret_project_complete',
-      projectId,
-    });
+    completeSecretProject(st, projectId, evalYear);
   }
 }
 
@@ -1141,6 +1393,13 @@ export function stepCountryYear(st, worldCtx = {}) {
     metricDeltas[k] = (dagDeltas[k] ?? 0) + (synergyMetricDeltas[k] ?? 0);
   }
   metricDeltas.economy -= bureaucracyDrag * 1.5;
+  if (evalYear > 2026 && st.policies?.budgetFocus === 'tech_gamble') {
+    const techSoftCeiling = 75 + getTechTrackSum(st) * 10;
+    if (st.tech > techSoftCeiling && metricDeltas.tech > 0) {
+      const gamblePassiveTech = Number(POLICY_CAUSAL_EFFECTS.budgetFocus.tech_gamble?.tech ?? 1.8);
+      metricDeltas.tech = Math.max(0, metricDeltas.tech - gamblePassiveTech);
+    }
+  }
   if (nuclearWinter > 0) {
     metricDeltas.ecology -= nuclearWinter * 0.25;
     metricDeltas.happiness -= nuclearWinter * 0.15;
@@ -1198,6 +1457,13 @@ export function stepCountryYear(st, worldCtx = {}) {
       st.flags.add('underground_revolt_active');
       applyEffects(st, { stability: -0.4 });
     }
+    if (st.lowLibertyStreak > 20) {
+      const extraStab = -Math.min(1.0, Number(((st.lowLibertyStreak - 20) * 0.035).toFixed(4)));
+      const factionHit = st.lowLibertyStreak > 30 && st.lowLibertyStreak % 4 === 0
+        ? { scholars: -0.8, globalists: -0.8, workers: -0.6 }
+        : {};
+      applyEffects(st, { stability: extraStab }, factionHit);
+    }
   } else {
     st.lowLibertyStreak = 0;
     if (st.liberty >= 35) {
@@ -1233,6 +1499,32 @@ export function stepCountryYear(st, worldCtx = {}) {
     synergyTreasuryDelta,
     bureaucracyDrag,
   );
+
+  // 6b. Update annual policy streak counters & passive earned UBI legislation
+  if (st.policies?.budgetFocus === 'tax_haven') {
+    st.taxHavenStreak = Number(st.taxHavenStreak ?? 0) + 1;
+  } else {
+    st.taxHavenStreak = 0;
+  }
+  if (st.policies?.diploStance === 'ally_bloc') {
+    st.allyBlocYears = Number(st.allyBlocYears ?? 0) + 1;
+  }
+  if (!hasSetEntry(st.flags, 'ubi')) {
+    if (
+      st.policies?.budgetFocus === 'welfare'
+      && Number(st.techLevels?.robotics ?? 0) >= UBI_POLICY_COST.minRoboticsLevel
+      && Number(st.economy ?? 0) >= UBI_WELFARE_MIN_ECONOMY
+    ) {
+      st.welfareUbiStreak = Number(st.welfareUbiStreak ?? 0) + 1;
+      if (st.welfareUbiStreak >= UBI_WELFARE_STREAK_YEARS) {
+        st.flags.add('ubi');
+        st.historyLog.push({ year: evalYear, kind: 'policy_ubi', via: 'welfare' });
+      }
+    } else {
+      st.welfareUbiStreak = 0;
+    }
+  }
+  st.techTrackSum = getTechTrackSum(st);
 
   // 7. Black-money scandal leak evaluation
   let scandalLeaked = false;

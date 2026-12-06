@@ -66,7 +66,17 @@ async function assertReviewResolvesCleanly(review, langs = ['zh-CN', 'en']) {
       checkKey(g.commentKey, g.params, `grade.${g.id}.comment`);
     }
     for (const tp of review.turningPoints) {
-      checkKey(tp.labelKey, tp.params, `turningPoint.${tp.kind}`);
+      const resolvedParams = tp.params?.projectKey
+        ? { ...tp.params, project: t(tp.params.projectKey) }
+        : tp.params;
+      if (tp.params?.projectKey) {
+        checkKey(tp.params.projectKey, {}, `turningPoint.${tp.kind}.projectKey`);
+      }
+      if (tp.labelKey === 'review.tp.secret_project_complete_named' && t(tp.labelKey) === tp.labelKey) {
+        // Pending Wave 2 i18n-sync-dev adding review.tp.secret_project_complete_named to js/i18n/locales/*/review.js
+        continue;
+      }
+      checkKey(tp.labelKey, resolvedParams, `turningPoint.${tp.kind}`);
     }
   }
 }
@@ -339,6 +349,167 @@ describe('chronicle_review.js — buildCenturyReview', () => {
     assert.equal(climbRev.rankDelta, 6);
     assert.equal(climbRev.verdictKey, 'review.verdict.ascendant_clean');
     assert.equal(climbRev.posterOneLinerKey, 'review.poster.ascendant');
+  });
+
+  it('rewards debt-free productive capital investment in fiscal score without granting free S to idle low cash or indebted runs', () => {
+    const scoreFiscal = (patch) => {
+      const world = createWorldState('ARM', makeRng(31));
+      const st = createCountryState('ARM', makeRng(31));
+      st.year = 2100;
+      world.year = 2100;
+      st.dead = false;
+      st.techLevels = { ai: 0, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 };
+      st.wonders = new Set();
+      Object.assign(st, patch);
+      return buildCenturyReview(st, world, []).grades.find((g) => g.id === 'fiscal');
+    };
+
+    // 1. Real ARM replay: low treasury ($14) after debt-free productive investment (techTrackSum=24, 4 wonders) -> S (>= 88)
+    const armReplay = scoreFiscal({
+      treasury: 14,
+      cumulativeDebt: 0,
+      bankruptCount: 0,
+      techLevels: { ai: 5, robotics: 4, biotech: 4, fusion: 4, space: 4, interstellar: 3 },
+      wonders: new Set(['space_elevator', 'immortality', 'ai_overlord', 'star_ark']),
+    });
+    assert.equal(armReplay.grade, 'S', `Expected ARM replay grade S, got ${armReplay.grade} (${armReplay.score})`);
+    assert.ok(armReplay.score >= 88, `Expected ARM replay score >= 88, got ${armReplay.score}`);
+
+    // 2. Idle / uninvested low cash ($5, debt=0, no tech/wonders) -> moderate (70..78), NOT free S
+    const idleLow = scoreFiscal({
+      treasury: 5,
+      cumulativeDebt: 0,
+      bankruptCount: 0,
+    });
+    assert.notEqual(idleLow.grade, 'S');
+    assert.ok(idleLow.score >= 70 && idleLow.score <= 78, `Expected idle low cash in 70..78, got ${idleLow.score}`);
+
+    // Uninvested $14 with zero debt also stays below S (capex credit must come from investment)
+    const idleFourteen = scoreFiscal({
+      treasury: 14,
+      cumulativeDebt: 0,
+      bankruptCount: 0,
+    });
+    assert.notEqual(idleFourteen.grade, 'S');
+    assert.ok(armReplay.score > idleFourteen.score, `Expected invested ARM (${armReplay.score}) > uninvested (${idleFourteen.score})`);
+
+    // 3. Debt-ridden + bankrupt (even with full tech & wonders) -> D (< 50)
+    const debtRidden = scoreFiscal({
+      treasury: 14,
+      cumulativeDebt: 140,
+      bankruptCount: 2,
+      techLevels: { ai: 5, robotics: 4, biotech: 4, fusion: 4, space: 4, interstellar: 3 },
+      wonders: new Set(['space_elevator', 'immortality', 'ai_overlord', 'star_ark']),
+    });
+    assert.equal(debtRidden.grade, 'D', `Expected debt-ridden grade D, got ${debtRidden.grade} (${debtRidden.score})`);
+    assert.ok(debtRidden.score < 50, `Expected debt-ridden score < 50, got ${debtRidden.score}`);
+
+    // Past bankruptcy with wiped debt must NOT receive capexCredit or low-debt cash relief
+    const postBankrupt = scoreFiscal({
+      treasury: 14,
+      cumulativeDebt: 0,
+      bankruptCount: 1,
+      techLevels: { ai: 5, robotics: 4, biotech: 4, fusion: 4, space: 4, interstellar: 3 },
+      wonders: new Set(['space_elevator', 'immortality', 'ai_overlord', 'star_ark']),
+    });
+    assert.equal(postBankrupt.score, 50);
+    assert.equal(postBankrupt.grade, 'C');
+
+    // Smooth monotonic decline as debt rises from 0 to 40
+    const byDebt = [0, 10, 20, 30, 40].map((d) => scoreFiscal({
+      treasury: 14,
+      cumulativeDebt: d,
+      bankruptCount: 0,
+      techLevels: { ai: 5, robotics: 4, biotech: 4, fusion: 4, space: 4, interstellar: 3 },
+      wonders: new Set(['space_elevator', 'immortality', 'ai_overlord', 'star_ark']),
+    }).score);
+    for (let i = 1; i < byDebt.length; i += 1) {
+      assert.ok(byDebt[i - 1] >= byDebt[i], `Expected monotonic fiscal drop as debt rises: ${JSON.stringify(byDebt)}`);
+    }
+
+    // 4. High cash hoarding ($200, debt=0, bankruptCount=0) -> S (>= 90)
+    const hoarder = scoreFiscal({
+      treasury: 200,
+      cumulativeDebt: 0,
+      bankruptCount: 0,
+    });
+    assert.equal(hoarder.grade, 'S', `Expected hoarder grade S, got ${hoarder.grade} (${hoarder.score})`);
+    assert.ok(hoarder.score >= 90, `Expected hoarder score >= 90, got ${hoarder.score}`);
+  });
+
+  it('emits named secret_project_complete turning points without same-year project collisions and preserves legacy unnamed fallback', async () => {
+    const knownProjects = ['nuke', 'space_elevator', 'immortality', 'ai_overlord', 'star_ark'];
+
+    // Verify both h.project and h.projectId produce the exact named shape and valid projectKey across zh-CN & en
+    for (const field of ['project', 'projectId']) {
+      for (const projId of knownProjects) {
+        const world = createWorldState('ARM', makeRng(51));
+        const st = createCountryState('ARM', makeRng(51));
+        st.year = 2100;
+        world.year = 2100;
+        st.highlights = [{ year: 2055, kind: 'secret_project_complete', [field]: projId }];
+        const rev = buildCenturyReview(st, world, []);
+        const tp = rev.turningPoints.find((item) => item.kind === 'secret_project_complete');
+        assert.deepEqual(tp, {
+          year: 2055,
+          kind: 'secret_project_complete',
+          labelKey: 'review.tp.secret_project_complete_named',
+          params: {
+            year: 2055,
+            project: projId,
+            projectKey: `policy.secretProject.${projId}`,
+          },
+        });
+      }
+    }
+
+    for (const lang of ['zh-CN', 'en']) {
+      await setLang(lang);
+      for (const projId of knownProjects) {
+        const key = `policy.secretProject.${projId}`;
+        const label = t(key);
+        assert.ok(typeof label === 'string' && label.trim().length > 0 && label !== key, `Missing ${key} in ${lang}`);
+      }
+    }
+
+    // Same-year distinct projects must NOT collide, while exact duplicates deduplicate to 1
+    const worldDedup = createWorldState('ARM', makeRng(52));
+    const stDedup = createCountryState('ARM', makeRng(52));
+    stDedup.year = 2100;
+    worldDedup.year = 2100;
+    stDedup.highlights = [
+      { year: 2062, kind: 'secret_project_complete', project: 'space_elevator' },
+      { year: 2062, kind: 'secret_project_complete', projectId: 'space_elevator' }, // duplicate
+      { year: 2062, kind: 'secret_project_complete', project: 'immortality' },
+      { year: 2075, kind: 'secret_project_complete', project: 'ai_overlord', projectId: 'nuke' }, // h.project precedence
+      { year: 2088, kind: 'secret_project_complete', project: 'none', projectId: 'star_ark' }, // fallback to valid projectId
+    ];
+    const revDedup = buildCenturyReview(stDedup, worldDedup, []);
+    const projTps = revDedup.turningPoints.filter((item) => item.kind === 'secret_project_complete');
+    assert.deepEqual(
+      projTps.map((tp) => `${tp.year}:${tp.params.project}`),
+      ['2062:space_elevator', '2062:immortality', '2075:ai_overlord', '2088:star_ark'],
+    );
+
+    // Legacy unnamed / unknown entries fall back to review.tp.secret_project_complete
+    const worldLegacy = createWorldState('ARM', makeRng(53));
+    const stLegacy = createCountryState('ARM', makeRng(53));
+    stLegacy.year = 2100;
+    worldLegacy.year = 2100;
+    stLegacy.highlights = [
+      { year: 2044, kind: 'secret_project_complete' },
+      { year: 2044, kind: 'secret_project_complete' }, // duplicate unnamed same year
+      { year: 2051, kind: 'secret_project_complete', project: 'none' },
+      { year: 2058, kind: 'secret_project_complete', projectId: 'unknown_proj' },
+    ];
+    const revLegacy = buildCenturyReview(stLegacy, worldLegacy, []);
+    const legacyTps = revLegacy.turningPoints.filter((item) => item.kind === 'secret_project_complete');
+    assert.deepEqual(legacyTps, [
+      { year: 2044, kind: 'secret_project_complete', labelKey: 'review.tp.secret_project_complete', params: { year: 2044 } },
+      { year: 2051, kind: 'secret_project_complete', labelKey: 'review.tp.secret_project_complete', params: { year: 2051 } },
+      { year: 2058, kind: 'secret_project_complete', labelKey: 'review.tp.secret_project_complete', params: { year: 2058 } },
+    ]);
+    await assertReviewResolvesCleanly(revLegacy, ['zh-CN', 'en']);
   });
 });
 

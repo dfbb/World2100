@@ -21,6 +21,7 @@ import {
   computeProsperityScore,
   claimSingularityBonus,
   releaseSingularityIfHeld,
+  syncCountryStateIntoNation,
 } from '../js/engine/world_sim.js';
 import {
   createPeers,
@@ -41,7 +42,7 @@ describe('world_sim.js and peers.js 2000-2026 historical lock & zero annexation'
     assert.equal(Object.keys(world.nations).length, 193);
     assert.equal(world.powerRanks.length, 193);
     assert.equal(world.prosperityRanks.length, 193);
-    assert.deepEqual(world.singularityHolders, { agi: null, superhuman: null });
+    assert.deepEqual(world.singularityHolders, { agi: null, superhuman: null, starArk: null });
     assert.equal(world.annexationCount2000_2026, 0);
 
     const sgp = createCountryState('SGP', makeRng(42));
@@ -533,5 +534,25 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
       assert.ok(Number.isFinite(n.powerScore) && n.powerScore >= 0);
       assert.ok(Number.isFinite(n.prosperityScore) && n.prosperityScore >= 0);
     }
+  });
+
+  it('tracks exclusive first-holder starArk without altering PowerScore singularity multipliers', () => {
+    const world = createWorldState('KOR', makeRng(701));
+    world.year = 2064;
+    const kor = createCountryState('KOR', makeRng(702));
+    kor.year = 2064;
+    kor.wonders.add('star_ark');
+    const jpn = createCountryState('JPN', makeRng(703));
+    jpn.year = 2064;
+    jpn.wonders.add('star_ark');
+
+    syncCountryStateIntoNation(world, kor, world.nations.KOR, true);
+    assert.equal(world.singularityHolders.starArk, 'KOR');
+    assert.equal(world.nations.KOR.singularityTrack, null);
+    assert.equal(world.nations.KOR.singularityMult, 1);
+
+    // Second star_ark builder does not overwrite the first holder
+    syncCountryStateIntoNation(world, jpn, world.nations.JPN, true);
+    assert.equal(world.singularityHolders.starArk, 'KOR');
   });
 });

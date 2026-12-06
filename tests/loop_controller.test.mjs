@@ -20,6 +20,8 @@ import {
   experiencePeerWithLoop,
   isCrisisEvent,
   resolveSwissCooldownMessage,
+  resolveUbiActionMessage,
+  resolveRushActionMessage,
   BASE_YEAR_INTERVAL_MS,
 } from '../js/main.js';
 import {
@@ -2696,9 +2698,11 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
 
       // index.html cache-bust tag
       const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
-      assert.equal(indexHtml.includes('20261206a'), false);
-      assert.ok(indexHtml.includes('css/main.css?v=20261206b'));
-      assert.ok(indexHtml.includes('js/main.js?v=20261206b'));
+      assert.equal(indexHtml.includes('20261206b'), false);
+      assert.ok(indexHtml.includes('css/main.css?v=20261206c'));
+      assert.ok(indexHtml.includes('css/dq-theme.css?v=20261206c'));
+      assert.ok(indexHtml.includes('css/newspaper.css?v=20261206c'));
+      assert.ok(indexHtml.includes('js/main.js?v=20261206c'));
     } finally {
       resetAudioContext();
       resetSfxState();
@@ -2859,6 +2863,9 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
       st.pc = 12;
       st.policies.budgetFocus = 'balanced';
       st.policies.diploStance = 'neutral';
+      st.taxHavenStreak = 2;
+      st.cumulativeDebt = 0;
+      st.debtHighStreak = 0;
       const world = createWorldState('USA', 202655);
 
       const html2026 = renderScreenHtml('game', { st, world, speed: 1, paused: false });
@@ -2866,6 +2873,11 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
       assert.match(html2026, /data-quick-policy-value="balanced"[^>]*>[\s\S]*?<span class="quick-chip__meta" data-chip-meta="balanced"><\/span>/);
       // Non-active tax_haven chip shows inline positive synergy preview (world_vault with neutral) + net deltas
       assert.match(html2026, /data-quick-policy-value="tax_haven"[^>]*>[\s\S]*?data-synergy-badge="gain_pos" data-synergy-tone="pos"[\s\S]*?\+4<\/bdi>/);
+      // When taxHavenStreak < 2, tax_haven chip shows compact world_vault ramp hint instead of active synergy
+      st.taxHavenStreak = 1;
+      const htmlRamp = renderScreenHtml('game', { st, world, speed: 1, paused: false });
+      assert.match(htmlRamp, /data-quick-policy-value="tax_haven"[^>]*>[\s\S]*?data-world-vault-ramp="1\/2"/);
+      st.taxHavenStreak = 2;
       // Under isolation, tax_haven shows inline negative synergy preview (offshore_empty_city)
       st.policies.diploStance = 'isolation';
       const htmlIso = renderScreenHtml('game', { st, world, speed: 1, paused: false });
@@ -3084,6 +3096,251 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
       assert.equal(html.includes('advisor.dissent.'), false);
       assert.equal(html.includes('policy.synergy_badge.'), false);
       assert.equal(html.includes('tech.badge.'), false);
+      resetHudFx(mockApp);
+    } finally {
+      await setLang('zh-CN');
+    }
+  });
+
+  it('6. wires allied_rd_pact tech discount, UBI legislation, secret project rush, named wonder turning points, and stale Swiss hover guard', async () => {
+    await initI18n('en');
+    const { TECH_TRACKS } = await import('../js/data/techs.js');
+    const { UBI_POLICY_COST, RUSH_PROJECT_COST, getTechUpgradeCost } = await import('../js/engine/sim.js');
+    try {
+      const ctrl = new GameController({
+        timerApi: createFakeTimers().api,
+        storage: createMemStorage(),
+        rngSeed: 202688,
+      });
+      ctrl.startGame('USA');
+      ctrl.stopLoop();
+      ctrl.st.year = 2040;
+      ctrl.world.year = 2040;
+      ctrl.st.tech = 140;
+      ctrl.st.pc = 10;
+
+      // 1) allied_rd_pact -20% tech cost discount in GameController.upgradeTechTrack & rendered HTML
+      ctrl.st.policies.diploStance = 'ally_bloc';
+      ctrl.st.policies.budgetFocus = 'tech_gamble';
+      ctrl.st.techLevels.fusion = 1;
+      const baseCost = TECH_TRACKS.fusion.treasuryCostByLevel[1];
+      const discCost = getTechUpgradeCost(ctrl.st, 'fusion');
+      assert.equal(discCost, Math.max(1, Math.round(baseCost * 0.8)));
+      assert.ok(discCost < baseCost);
+      ctrl.st.treasury = discCost;
+      const esc = (s) => String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+      const discHtml = renderScreenHtml('game', ctrl.getViewModel());
+      assert.ok(discHtml.includes('data-tech-discount="20"'));
+      assert.ok(discHtml.includes(esc(t('policy.tech_discount_badge', { pct: 20 }))));
+      const upgRes = ctrl.upgradeTechTrack('fusion');
+      assert.equal(upgRes.ok, true);
+      assert.equal(upgRes.cost, discCost);
+      assert.equal(ctrl.st.treasury, 0);
+
+      // 2) UBI legislation controller + popover HTML (hidden before robotics Lv.2, visible at Lv.2, enacted after)
+      ctrl.st.techLevels.robotics = 1;
+      ctrl.st.treasury = 100;
+      ctrl.st.pc = 10;
+      const ubiLockedRes = ctrl.enactUbi();
+      assert.equal(ubiLockedRes.ok, false);
+      assert.equal(ubiLockedRes.reason, 'tech_locked');
+      assert.match(renderScreenHtml('game', ctrl.getViewModel()), /data-hud="ubi-action-row" hidden/);
+
+      ctrl.st.techLevels.robotics = 2;
+      ctrl.st.welfareUbiStreak = 1;
+      const ubiReadyHtml = renderScreenHtml('game', ctrl.getViewModel());
+      assert.ok(ubiReadyHtml.includes('data-action="enact-ubi"'));
+      assert.ok(ubiReadyHtml.includes(esc(t('policy.action.enact_ubi'))));
+      assert.ok(ubiReadyHtml.includes(esc(t('policy.action.cost_pc_treasury', { pc: UBI_POLICY_COST.pc, treasury: UBI_POLICY_COST.treasury }))));
+      assert.ok(ubiReadyHtml.includes(esc(t('policy.action.ubi_welfare_hint', { cur: 1, need: 3 }))));
+
+      const ubiOk = ctrl.enactUbi();
+      assert.equal(ubiOk.ok, true);
+      assert.equal(ctrl.st.flags.has('ubi'), true);
+      assert.equal(ctrl.st.pc, 10 - UBI_POLICY_COST.pc);
+      assert.equal(ctrl.st.treasury, 100 - UBI_POLICY_COST.treasury);
+      assert.equal(ctrl.lastActionMeta.toastKey, 'policy.action.ubi_done_toast');
+      assert.equal(resolveUbiActionMessage(ubiOk, ctrl.st), t('policy.action.ubi_done_toast'));
+
+      const ubiDup = ctrl.enactUbi();
+      assert.equal(ubiDup.ok, false);
+      assert.equal(ubiDup.reason, 'already_enacted');
+      assert.equal(ctrl.lastActionMeta.reasonKey, 'hud.reason_already_enacted');
+      assert.equal(resolveUbiActionMessage(ubiDup, ctrl.st), t('hud.reason_already_enacted'));
+      const ubiDoneHtml = renderScreenHtml('game', ctrl.getViewModel());
+      assert.match(ubiDoneHtml, /data-action="enact-ubi"[^>]*data-ubi-enacted="true"[^>]*aria-disabled="true"/);
+      assert.ok(ubiDoneHtml.includes(esc(t('policy.action.ubi_enacted'))));
+
+      // 3) Secret project acceleration controller + cooldown badge + completion
+      ctrl.st.policies.secretProject = 'none';
+      const noProjRes = ctrl.accelerateSecretProject();
+      assert.equal(noProjRes.ok, false);
+      assert.equal(noProjRes.reason, 'no_active_project');
+      assert.equal(ctrl.lastActionMeta.reasonKey, 'hud.reason_no_active_project');
+      assert.equal(resolveRushActionMessage(noProjRes, ctrl.st), t('hud.reason_no_active_project'));
+
+      ctrl.st.policies.secretProject = 'space_elevator';
+      ctrl.st.secretProgress = 20;
+      ctrl.st.pc = 10;
+      ctrl.st.treasury = 120;
+      const rushReadyHtml = renderScreenHtml('game', ctrl.getViewModel());
+      assert.ok(rushReadyHtml.includes('data-action="rush-project"'));
+      assert.ok(rushReadyHtml.includes(esc(t('policy.action.rush_project', { years: RUSH_PROJECT_COST.progressYears }))));
+      assert.ok(rushReadyHtml.includes(esc(t('policy.action.cost_pc_treasury', { pc: RUSH_PROJECT_COST.pc, treasury: RUSH_PROJECT_COST.treasury }))));
+
+      const rushOk = ctrl.accelerateSecretProject();
+      assert.equal(rushOk.ok, true);
+      assert.equal(rushOk.completed, false);
+      assert.ok(ctrl.st.secretProgress > 20);
+      assert.equal(ctrl.st.rushCooldownUntil, 2042);
+      assert.equal(ctrl.lastActionMeta.toastKey, 'policy.action.rush_done_toast');
+      assert.equal(resolveRushActionMessage(rushOk, ctrl.st), t('policy.action.rush_done_toast', { years: RUSH_PROJECT_COST.progressYears }));
+
+      const rushCd = ctrl.accelerateSecretProject();
+      assert.equal(rushCd.ok, false);
+      assert.equal(rushCd.reason, 'rush_cooldown');
+      assert.equal(rushCd.cooldownRemaining, 2);
+      assert.equal(ctrl.lastActionMeta.reasonKey, 'hud.reason_rush_cooldown');
+      assert.equal(resolveRushActionMessage(rushCd, ctrl.st), t('hud.reason_rush_cooldown', { years: 2 }));
+      const rushCdHtml = renderScreenHtml('game', ctrl.getViewModel());
+      assert.match(rushCdHtml, /data-action="rush-project"[^>]*aria-disabled="true" data-block-reason="rush_cooldown"/);
+      assert.ok(rushCdHtml.includes(esc(t('policy.action.rush_cooldown_badge', { years: 2 }))));
+
+      // Complete project on rush past 100%
+      ctrl.st.year = 2042;
+      ctrl.world.year = 2042;
+      ctrl.st.secretProgress = 95;
+      ctrl.st.pc = 10;
+      ctrl.st.treasury = 100;
+      const rushFinish = ctrl.accelerateSecretProject();
+      assert.equal(rushFinish.ok, true);
+      assert.equal(rushFinish.completed, true);
+      assert.equal(ctrl.st.wonders.has('space_elevator'), true);
+      assert.equal(ctrl.st.policies.secretProject, 'none');
+
+      // 4) Named wonder turning point renders localized project name via projectKey on end screen
+      const endHtml = renderScreenHtml('end', {
+        st: { ...ctrl.st, year: 2100 },
+        world: ctrl.world,
+        ending: evaluateEnding({ ...ctrl.st, year: 2100 }, ctrl.world),
+        peers: [],
+      });
+      assert.ok(endHtml.includes('data-tp-kind="secret_project_complete"'));
+      assert.ok(
+        endHtml.includes(esc(t('review.tp.secret_project_complete_named', {
+          year: 2042,
+          project: t('policy.secretProject.space_elevator'),
+        }))),
+      );
+
+      // 5) Live patchQuickPolicyPanel syncs UBI + rush rows & stale Swiss hover guard skips overwritten target
+      const attrsOf = (map = {}) => ({
+        _attrs: { ...map },
+        dataset: {},
+        className: '',
+        textContent: '',
+        innerHTML: '',
+        hidden: false,
+        style: { setProperty() {}, getPropertyValue: () => '' },
+        classList: {
+          _s: new Set(),
+          toggle(c, force) {
+            if (force === undefined) {
+              if (this._s.has(c)) this._s.delete(c);
+              else this._s.add(c);
+            } else if (force) this._s.add(c);
+            else this._s.delete(c);
+          },
+          add(c) { this._s.add(c); },
+          remove(c) { this._s.delete(c); },
+          contains(c) { return this._s.has(c); },
+        },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
+        setAttribute(k, v) { this._attrs[k] = String(v); },
+        removeAttribute(k) { delete this._attrs[k]; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest() { return null; },
+        contains() { return false; },
+      });
+      const screenGameNode = attrsOf({ class: 'screen-game' });
+      const ubiRowNode = attrsOf({ 'data-hud': 'ubi-action-row' });
+      const rushRowNode = attrsOf({ 'data-hud': 'secret-rush-row' });
+      const swissBtnNode = attrsOf({ 'data-action': 'spend-swiss', 'aria-disabled': 'true' });
+      swissBtnNode.closest = (sel) => (sel.includes('spend-swiss') ? swissBtnNode : null);
+      const otherBtnNode = attrsOf({ 'data-upgrade-tech': 'ai', 'aria-disabled': 'true' });
+      otherBtnNode.dataset.upgradeTech = 'ai';
+      otherBtnNode.closest = (sel) => (sel.includes('data-upgrade-tech') ? otherBtnNode : null);
+      const reasonNode = attrsOf({ class: 'official-bubble__reason' });
+      reasonNode.textContent = 'OTHER_REASON';
+      const hudFxRoot = attrsOf({ id: 'hud-fx-root' });
+      hudFxRoot.querySelector = (sel) => (sel === '.official-bubble__reason' ? reasonNode : null);
+      const listeners = new Map();
+      const mockDoc = {
+        body: attrsOf({}),
+        createElement: (tag) => attrsOf({ tag }),
+        getElementById: (id) => (id === 'hud-fx-root' ? hudFxRoot : null),
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      const mockApp = {
+        ownerDocument: mockDoc,
+        _html: '',
+        set innerHTML(v) {
+          this._html = String(v);
+          const m = this._html.match(/data-run-key="([^"]+)"/);
+          if (m) screenGameNode.setAttribute('data-run-key', m[1]);
+        },
+        get innerHTML() { return this._html; },
+        addEventListener(type, fn) { listeners.set(type, fn); },
+        removeEventListener(type) { listeners.delete(type); },
+        querySelector(sel) {
+          if (sel === '.screen-game') return screenGameNode.getAttribute('data-run-key') ? screenGameNode : null;
+          if (sel === '[data-hud="ubi-action-row"]') return ubiRowNode;
+          if (sel === '[data-hud="secret-rush-row"]') return rushRowNode;
+          return null;
+        },
+        querySelectorAll() { return []; },
+      };
+
+      ctrl.st.swissCooldownUntil = 2044;
+      ctrl.st.policies.secretProject = 'ai_overlord';
+      ctrl.st.secretProgress = 40;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), {});
+      // Trigger live patch pass
+      ctrl.st.rushCooldownUntil = 2043;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), {});
+      assert.equal(ubiRowNode.hidden, false);
+      assert.ok(ubiRowNode.innerHTML.includes('data-ubi-enacted="true"'));
+      assert.ok(rushRowNode.innerHTML.includes('data-action="rush-project"'));
+      assert.ok(rushRowNode.innerHTML.includes(esc(t('policy.action.rush_cooldown_badge', { years: 1 }))));
+
+      // Hover disabled Swiss button, then immediately hover a different disabled control before 95ms fires
+      const overHandler = listeners.get('pointerover');
+      assert.equal(typeof overHandler, 'function');
+      const prevSetTimeout = globalThis.setTimeout;
+      const queued = [];
+      globalThis.setTimeout = (fn, ms) => {
+        const id = queued.length + 1;
+        queued.push({ id, fn, ms });
+        return id;
+      };
+      try {
+        overHandler({ target: swissBtnNode, pointerType: 'mouse' });
+        overHandler({ target: otherBtnNode, pointerType: 'mouse' });
+        for (const item of queued) {
+          if (item.ms === 95) item.fn();
+        }
+      } finally {
+        globalThis.setTimeout = prevSetTimeout;
+      }
+      assert.equal(reasonNode.textContent, 'OTHER_REASON', 'Stale 95ms Swiss patch must not overwrite another control reason');
+
       resetHudFx(mockApp);
     } finally {
       await setLang('zh-CN');

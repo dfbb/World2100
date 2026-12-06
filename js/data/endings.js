@@ -105,6 +105,16 @@ function hasExclusiveSingularity(st, world, track) {
   return hasWonder(st, wonderId) && mult >= 3;
 }
 
+function qualifiesStarPioneer(st, world) {
+  const holders = world?.singularityHolders;
+  if (holders && Object.hasOwn(holders, 'starArk')) {
+    const holder = holders.starArk;
+    return typeof holder === 'string' && holder.length > 0 && holder === st?.iso3;
+  }
+  return hasWonder(st, 'star_ark')
+    || (getTechLevel(st, 'interstellar') >= 4 && Number(st.tech ?? 0) >= 170);
+}
+
 function makeEnding(id, tier, priority, match) {
   const keywords = [
     `ending.${id}.kw1`,
@@ -136,7 +146,7 @@ export const ENDINGS = [
     'star_pioneer',
     'singularity',
     5,
-    (st) => hasWonder(st, 'star_ark') || (getTechLevel(st, 'interstellar') >= 4 && Number(st.tech ?? 0) >= 130),
+    (st, ctx) => qualifiesStarPioneer(st, ctx.world),
   ),
   makeEnding(
     'superhuman_island',
@@ -212,10 +222,11 @@ export const ENDINGS = [
     'hegemon',
     14,
     (st) =>
-      Number(st.prestige ?? 0) >= 78
+      Number(st.prestige ?? 0) >= 80
       && Number(st.warsFought ?? 0) === 0
       && !hasFlag(st, 'ever_at_war')
-      && Number(st.stability ?? 0) >= 60,
+      && Number(st.stability ?? 0) >= 65
+      && (Number(st.allyBlocYears ?? 0) >= 10 || Number(st.policySwitchCount ?? 0) >= 4),
   ),
   makeEnding(
     'green_ark_guardian',

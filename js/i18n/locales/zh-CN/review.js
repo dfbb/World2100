@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year} 年：点亮全球独占基因超人奇点。',
   'review.tp.wonder': '{year} 年：世纪奇观工程正式竣工，史书专章记载。',
   'review.tp.secret_project_complete': '{year} 年：绝密国家大工程验收交付。',
+  'review.tp.secret_project_complete_named': '{year} 年：绝密工程「{project}」验收交付。',
   'review.tp.war': '{year} 年：卷入重大军事冲突，军费账单陡增。',
   'review.tp.nuke': '{year} 年：核威慑警报拉响，防空洞客流激增。',
   'review.tp.crisis': '{year} 年：化解重大派系或危机通牒，惊险过关。',

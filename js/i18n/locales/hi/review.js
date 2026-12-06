@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}: वैश्विक अनन्य जैव-महामानव विलक्षणता हासिल की।',
   'review.tp.wonder': '{year}: एक विशिष्ट शताब्दी अजूबा पूर्ण किया।',
   'review.tp.secret_project_complete': '{year}: गोपनीय राष्ट्रीय महापरियोजना पूरी की।',
+  'review.tp.secret_project_complete_named': '{year}: गोपनीय महापरियोजना पूर्ण — {project}।',
   'review.tp.war': '{year}: बड़े सशस्त्र संघर्ष में उलझे।',
   'review.tp.nuke': '{year}: परमाणु चेतावनी से देश भर के आश्रय काँप उठे।',
   'review.tp.crisis': '{year}: बड़े गुट के अल्टीमेटम या संकट को टाला।',

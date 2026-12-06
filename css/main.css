@@ -897,6 +897,77 @@ button {
   color: var(--warn);
 }
 
+.inline-tech-badge.is-discount {
+  border-color: rgba(2, 132, 199, 0.45);
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
+}
+
+.inline-tech-badge.is-ramp {
+  border-color: rgba(179, 116, 12, 0.45);
+  background: rgba(179, 116, 12, 0.12);
+  color: var(--warn);
+}
+
+.tech-ubi-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 5px;
+  padding-inline: 8px;
+  margin-block-end: 2px;
+  border-radius: var(--radius-sm);
+  border-inline-start: 2px solid var(--era-accent);
+  background: var(--era-badge-bg);
+}
+
+.tech-ubi-row[hidden],
+.secret-rush-row[hidden],
+.rush-cooldown-badge[hidden] {
+  display: none;
+}
+
+.secret-rush-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 2px;
+}
+
+.secret-rush-row:empty {
+  display: none;
+}
+
+.policy-action-btn {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  padding-block: 3px;
+  padding-inline: 8px;
+}
+
+.policy-action-btn.is-enacted {
+  border-color: rgba(22, 101, 52, 0.45);
+  background: rgba(22, 101, 52, 0.14);
+  color: #166534;
+}
+
+.policy-action-cost {
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+.policy-action-hint {
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
 .faction-alert-banner {
   padding: var(--space-2);
   border-radius: var(--radius-sm);
@@ -4010,20 +4081,37 @@ button {
 
 :root[data-era="era-2"] .inline-syn-badge.is-mixed,
 :root[data-era="era-2"] .inline-tech-badge.is-locked,
+:root[data-era="era-2"] .inline-tech-badge.is-ramp,
 :root[data-era="era-2"] .advisor-rec__stance.is-bold,
 :root[data-era="era-2"] .advisor-tradeoff-chip.is-warn,
 :root[data-era="era-2"] .advisor-tradeoff-chip.is-cost,
 :root[data-era="era-3"] .inline-syn-badge.is-mixed,
 :root[data-era="era-3"] .inline-tech-badge.is-locked,
+:root[data-era="era-3"] .inline-tech-badge.is-ramp,
 :root[data-era="era-3"] .advisor-rec__stance.is-bold,
 :root[data-era="era-3"] .advisor-tradeoff-chip.is-warn,
 :root[data-era="era-3"] .advisor-tradeoff-chip.is-cost,
 :root[data-era="era-nuclear"] .inline-syn-badge.is-mixed,
 :root[data-era="era-nuclear"] .inline-tech-badge.is-locked,
+:root[data-era="era-nuclear"] .inline-tech-badge.is-ramp,
 :root[data-era="era-nuclear"] .advisor-rec__stance.is-bold,
 :root[data-era="era-nuclear"] .advisor-tradeoff-chip.is-warn,
 :root[data-era="era-nuclear"] .advisor-tradeoff-chip.is-cost {
   color: #ffd175;
+}
+
+:root[data-era="era-2"] .inline-tech-badge.is-discount,
+:root[data-era="era-3"] .inline-tech-badge.is-discount,
+:root[data-era="era-nuclear"] .inline-tech-badge.is-discount {
+  border-color: rgba(125, 211, 252, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+:root[data-era="era-2"] .policy-action-btn.is-enacted,
+:root[data-era="era-3"] .policy-action-btn.is-enacted,
+:root[data-era="era-nuclear"] .policy-action-btn.is-enacted {
+  color: #82e0a8;
 }
 
 :root[data-era="era-2"] .advisor-rec__stance.is-cautious,

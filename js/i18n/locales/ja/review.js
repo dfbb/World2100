@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}年：世界独占の生体超人特異点を達成。',
   'review.tp.wonder': '{year}年：世紀を象徴する国家奇観を竣工。',
   'review.tp.secret_project_complete': '{year}年：極秘国家プロジェクトを完遂。',
+  'review.tp.secret_project_complete_named': '{year}年：極秘プロジェクト「{project}」を完遂。',
   'review.tp.war': '{year}年：大規模武力紛争に巻き込まれる。',
   'review.tp.nuke': '{year}年：核警報が全土の避難壕を震撼させた。',
   'review.tp.crisis': '{year}年：派閥の最後通牒・重大危機を回避。',

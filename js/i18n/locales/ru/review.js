@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}: взята единственная в мире био-сингулярность.',
   'review.tp.wonder': '{year}: завершено знаковое чудо столетия.',
   'review.tp.secret_project_complete': '{year}: сдан засекреченный национальный мегапроект.',
+  'review.tp.secret_project_complete_named': '{year}: сдан засекреченный мегапроект — {project}.',
   'review.tp.war': '{year}: втягивание в крупный вооружённый конфликт.',
   'review.tp.nuke': '{year}: ядерная тревога встряхнула убежища по всей стране.',
   'review.tp.crisis': '{year}: разряжен острый ультиматум или кризис фракций.',

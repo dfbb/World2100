@@ -8,9 +8,14 @@ import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from './data/countries_193.js';
 import { TECH_TRACKS, isTechTrackUnlocked } from './data/techs.js';
 import { evaluateEnding } from './data/endings.js';
 import {
+  UBI_POLICY_COST,
+  RUSH_PROJECT_COST,
+  getTechUpgradeCost,
   createCountryState,
   stepCountryYear,
   switchPolicy as simSwitchPolicy,
+  enactUbiPolicy,
+  accelerateSecretProject as simAccelerateSecretProject,
   spendSwissFund,
   applyEffects,
   updateRankTelemetry,
@@ -132,6 +137,101 @@ export function resolveSwissCooldownMessage(res) {
   if (res?.reason !== 'swiss_cooldown') return '';
   const years = Math.max(0, Number(res.cooldownRemaining ?? 0));
   return t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
+}
+
+function buildUbiFeedbackMeta(res, st) {
+  if (res?.ok) {
+    return { toastKey: 'policy.action.ubi_done_toast', toastParams: {} };
+  }
+  const reason = res?.reason;
+  if (reason === 'already_enacted') {
+    return { reasonKey: 'hud.reason_already_enacted', reasonParams: {} };
+  }
+  if (reason === 'tech_locked') {
+    const reqs = `${t('tech.track.robotics')} Lv.${UBI_POLICY_COST.minRoboticsLevel}`;
+    return { reasonKey: 'hud.reason_tech_locked', reasonParams: { reqs } };
+  }
+  if (reason === 'insufficient_pc') {
+    return {
+      reasonKey: 'hud.reason_insufficient_pc',
+      reasonParams: {
+        need: res?.pcCost ?? UBI_POLICY_COST.pc,
+        have: Math.max(0, Math.round(Number(st?.pc ?? 0))),
+      },
+    };
+  }
+  if (reason === 'insufficient_treasury') {
+    return {
+      reasonKey: 'hud.reason_insufficient_treasury',
+      reasonParams: { need: res?.treasuryCost ?? UBI_POLICY_COST.treasury },
+    };
+  }
+  return {};
+}
+
+function buildRushFeedbackMeta(res, st) {
+  if (res?.ok) {
+    return {
+      toastKey: 'policy.action.rush_done_toast',
+      toastParams: { years: RUSH_PROJECT_COST.progressYears },
+    };
+  }
+  const reason = res?.reason;
+  if (reason === 'rush_cooldown') {
+    const years = Math.max(0, Number(res?.cooldownRemaining ?? 0));
+    return {
+      reasonKey: 'hud.reason_rush_cooldown',
+      reasonParams: { years: Number.isFinite(years) ? years : 0 },
+    };
+  }
+  if (reason === 'no_active_project') {
+    return { reasonKey: 'hud.reason_no_active_project', reasonParams: {} };
+  }
+  if (reason === 'already_completed') {
+    return { reasonKey: 'hud.reason_already_completed', reasonParams: {} };
+  }
+  if (reason === 'insufficient_pc') {
+    return {
+      reasonKey: 'hud.reason_insufficient_pc',
+      reasonParams: {
+        need: res?.pcCost ?? RUSH_PROJECT_COST.pc,
+        have: Math.max(0, Math.round(Number(st?.pc ?? 0))),
+      },
+    };
+  }
+  if (reason === 'insufficient_treasury') {
+    return {
+      reasonKey: 'hud.reason_insufficient_treasury',
+      reasonParams: { need: res?.treasuryCost ?? RUSH_PROJECT_COST.treasury },
+    };
+  }
+  return {};
+}
+
+/**
+ * Format localized toast or warning message for UBI legislation action responses.
+ * @param {object|null|undefined} res
+ * @param {object|null|undefined} [st]
+ * @returns {string}
+ */
+export function resolveUbiActionMessage(res, st = null) {
+  const meta = buildUbiFeedbackMeta(res, st);
+  if (meta.toastKey) return t(meta.toastKey, meta.toastParams);
+  if (meta.reasonKey) return t(meta.reasonKey, meta.reasonParams);
+  return '';
+}
+
+/**
+ * Format localized toast or warning message for secret-project acceleration action responses.
+ * @param {object|null|undefined} res
+ * @param {object|null|undefined} [st]
+ * @returns {string}
+ */
+export function resolveRushActionMessage(res, st = null) {
+  const meta = buildRushFeedbackMeta(res, st);
+  if (meta.toastKey) return t(meta.toastKey, meta.toastParams);
+  if (meta.reasonKey) return t(meta.reasonKey, meta.reasonParams);
+  return '';
 }
 
 function parseStoredBoolDefaultTrue(raw) {
@@ -790,7 +890,7 @@ export class GameController {
       return { ok: false, reason: 'max_level' };
     }
     const reqTech = track.minTechByLevel[lvl];
-    const cost = track.treasuryCostByLevel[lvl];
+    const cost = getTechUpgradeCost(this.st, trackId);
     if (Number(this.st.tech ?? 0) < reqTech) {
       this._setLastAction({ kind: 'tech_fail', trackId, reason: 'tech_low' });
       return { ok: false, reason: 'tech_low' };
@@ -801,13 +901,93 @@ export class GameController {
     }
 
     applyEffects(this.st, { treasury: -cost, techTrack: { [trackId]: 1 } });
-    this._setLastAction({ kind: 'tech', trackId });
+    this._setLastAction({ kind: 'tech', trackId, cost });
     this.st.historyLog.push({ year, kind: 'tech_upgrade', trackId, level: lvl + 1 });
     if (this.world?.nations?.[this.st.iso3]) {
       syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
     }
     this._emitRender();
-    return { ok: true, level: lvl + 1 };
+    return { ok: true, level: lvl + 1, cost };
+  }
+
+  enactUbi() {
+    if (!this.st || this.st.dead) {
+      this._setLastAction({ kind: 'ubi_fail', reason: 'dead_state' });
+      return {
+        ok: false,
+        reason: 'dead_state',
+        pcCost: UBI_POLICY_COST.pc,
+        treasuryCost: UBI_POLICY_COST.treasury,
+      };
+    }
+    const res = enactUbiPolicy(this.st);
+    const feedback = buildUbiFeedbackMeta(res, this.st);
+    const message = resolveUbiActionMessage(res, this.st);
+    if (!res.ok) {
+      this._setLastAction({
+        kind: 'ubi_fail',
+        reason: res.reason,
+        ...feedback,
+      });
+      return { ...res, ...feedback, ...(message ? { message } : {}) };
+    }
+    this._setLastAction({
+      kind: 'ubi',
+      pcCost: res.pcCost ?? UBI_POLICY_COST.pc,
+      treasuryCost: res.treasuryCost ?? UBI_POLICY_COST.treasury,
+      ...feedback,
+    });
+    if (this.world?.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+    }
+    this._emitRender();
+    return { ...res, ...feedback, ...(message ? { message } : {}) };
+  }
+
+  accelerateSecretProject() {
+    if (!this.st || this.st.dead) {
+      this._setLastAction({ kind: 'rush_fail', reason: 'dead_state' });
+      return {
+        ok: false,
+        reason: 'dead_state',
+        pcCost: RUSH_PROJECT_COST.pc,
+        treasuryCost: RUSH_PROJECT_COST.treasury,
+        cooldownRemaining: 0,
+      };
+    }
+    const res = simAccelerateSecretProject(this.st);
+    const feedback = buildRushFeedbackMeta(res, this.st);
+    const message = resolveRushActionMessage(res, this.st);
+    if (!res.ok) {
+      this._setLastAction({
+        kind: 'rush_fail',
+        ...(res.projectId ? { projectId: res.projectId } : {}),
+        reason: res.reason,
+        ...(res.reason === 'rush_cooldown'
+          ? {
+              cooldownRemaining: res.cooldownRemaining ?? 0,
+              cooldownUntil: res.cooldownUntil ?? 0,
+            }
+          : {}),
+        ...feedback,
+      });
+      return { ...res, ...feedback, ...(message ? { message } : {}) };
+    }
+    this._setLastAction({
+      kind: 'rush_project',
+      projectId: res.projectId,
+      completed: Boolean(res.completed),
+      progress: res.progress,
+      pcCost: res.pcCost ?? RUSH_PROJECT_COST.pc,
+      treasuryCost: res.treasuryCost ?? RUSH_PROJECT_COST.treasury,
+      cooldownUntil: res.cooldownUntil ?? 0,
+      ...feedback,
+    });
+    if (this.world?.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+    }
+    this._emitRender();
+    return { ...res, ...feedback, ...(message ? { message } : {}) };
   }
 
   spendBlackMoney(amount = 8, reasonKey = 'secret.appease', factionId = null) {
@@ -1691,6 +1871,51 @@ export async function bootstrapWorld2100() {
     return res;
   };
 
+  const emitUbiResultFeedback = (res) => {
+    const msg = res?.message || resolveUbiActionMessage(res, ctrl.st);
+    if (res?.ok) {
+      playSfx('policy_stamp');
+      if (msg) {
+        emitAnchorWarnFloat(appEl, modalRoot, '[data-action="enact-ubi"], [data-policy-menu="tech"]', msg, getLang());
+      }
+    } else if (msg) {
+      const sel = res?.reason === 'insufficient_pc'
+        ? '[data-num-key="pc"]'
+        : (res?.reason === 'insufficient_treasury'
+            ? '[data-num-key="treasury"]'
+            : '[data-action="enact-ubi"], [data-policy-menu="tech"]');
+      emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
+    }
+    return res;
+  };
+
+  const emitRushResultFeedback = (res, targetRect = null) => {
+    const msg = res?.message || resolveRushActionMessage(res, ctrl.st);
+    if (res?.ok) {
+      if (res.completed) {
+        playFx('explosions/firework-burst', targetRect);
+        playSfx('milestone_fanfare');
+      } else {
+        playFx('explosions/plasma-explosion', targetRect);
+        playSfx('tech_upgrade');
+      }
+      if (msg) {
+        const sel = res.completed
+          ? '[data-policy-menu="secretProject"]'
+          : '[data-action="rush-project"], [data-policy-menu="secretProject"]';
+        emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
+      }
+    } else if (msg) {
+      const sel = res?.reason === 'insufficient_pc'
+        ? '[data-num-key="pc"]'
+        : (res?.reason === 'insufficient_treasury'
+            ? '[data-num-key="treasury"]'
+            : '[data-action="rush-project"], [data-policy-menu="secretProject"]');
+      emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
+    }
+    return res;
+  };
+
   const renderNow = () => {
     renderApp(appEl, modalRoot, fxRoot, ctrl.getViewModel(), {
       getRegionFilter: () => ctrl.regionFilter,
@@ -1753,6 +1978,8 @@ export async function bootstrapWorld2100() {
         }
         return res;
       },
+      onEnactUbi: () => emitUbiResultFeedback(ctrl.enactUbi()),
+      onRushProject: (targetRect) => emitRushResultFeedback(ctrl.accelerateSecretProject(), targetRect),
       onSpendSwiss: () => emitSwissResultFeedback(ctrl.spendBlackMoney(8, 'secret.cabinet_soothe')),
       onAppeaseFaction: (fid) => emitSwissResultFeedback(ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid)),
       onOpenWorldMap: () => {

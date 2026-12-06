@@ -12,7 +12,15 @@ import {
   SMALL_NATION_POP_THRESHOLD,
 } from '../js/data/factions.js';
 import { TECH_TRACKS, SINGULARITY_WONDERS, isTechTrackUnlocked, meetsWonderRequirements } from '../js/data/techs.js';
-import { POLICY_CAUSAL_EFFECTS, SYNERGY_RULES, compileCausalGraph } from '../js/data/causal_graph.js';
+import {
+  POLICY_CAUSAL_EFFECTS,
+  SYNERGY_RULES,
+  WORLD_VAULT_MIN_STREAK,
+  compileCausalGraph,
+  getTechTrackSum,
+  getTechCostDiscount,
+  getTechUpgradeCost,
+} from '../js/data/causal_graph.js';
 import { ENDINGS, BOTTOM_50_POP_ISO3, evaluateEnding, isBottom50Pop } from '../js/data/endings.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,6 +38,10 @@ const EXPECTED_SYNERGIES = [
   { id: 'cyber_smog_bill', positive: false },
   { id: 'orbital_infra_boom', positive: true },
   { id: 'nuke_ledger_leak_sanctions', positive: false },
+  { id: 'green_industrial_export', positive: true },
+  { id: 'allied_rd_pact', positive: true },
+  { id: 'cooperative_five_year', positive: true },
+  { id: 'research_bubble', positive: false },
 ];
 
 function makeBaseState(overrides = {}) {
@@ -236,6 +248,9 @@ describe('techs and singularity wonders', () => {
       meetsWonderRequirements('agi_dominance', makeBaseState({ year: 2050, tech: 120, techLevels: { ai: 5, fusion: 3 } })),
       true,
     );
+    assert.equal(TECH_TRACKS.ai.passiveDeltasPerLevel.treasury, 0.25);
+    assert.equal(TECH_TRACKS.robotics.passiveDeltasPerLevel.treasury, 0.25);
+    assert.equal(TECH_TRACKS.fusion.passiveDeltasPerLevel.treasury, 0.35);
     assert.equal(
       meetsWonderRequirements('agi_dominance', makeBaseState({ year: 2050, tech: 120, techLevels: { ai: 4, fusion: 3 } })),
       false,
@@ -243,7 +258,7 @@ describe('techs and singularity wonders', () => {
   });
 });
 
-describe('causal_graph and 12 cross-slot synergies', () => {
+describe('causal_graph and 16 cross-slot synergies', () => {
   it('never uses eval or new Function and evaluates minimal partial states safely', () => {
     const src = fs.readFileSync(path.join(ROOT_DIR, 'js/data/causal_graph.js'), 'utf8');
     assert.equal(/\beval\s*\(/.test(src), false);
@@ -259,8 +274,9 @@ describe('causal_graph and 12 cross-slot synergies', () => {
     assert.deepEqual(graph.evalSynergies({ flags: ['ubi'], techLevels: { robotics: 4 } }), []);
   });
 
-  it('triggers every one of the 12 cross-slot synergies with valid non-exclusive states', () => {
-    assert.equal(SYNERGY_RULES.length, 12);
+  it('triggers every one of the 16 cross-slot synergies with valid non-exclusive states', () => {
+    assert.equal(SYNERGY_RULES.length, 16);
+    assert.equal(WORLD_VAULT_MIN_STREAK, 2);
     const graph = compileCausalGraph();
 
     const triggerStates = {
@@ -284,6 +300,10 @@ describe('causal_graph and 12 cross-slot synergies', () => {
       }),
       world_vault: makeBaseState({
         policies: { budgetFocus: 'tax_haven', diploStance: 'neutral', regimeTrack: 'monarchy', secretProject: 'none' },
+        taxHavenStreak: 2,
+        prestige: 50,
+        cumulativeDebt: 20,
+        debtHighStreak: 0,
       }),
       guns_over_butter_crash: makeBaseState({
         policies: { budgetFocus: 'military', diploStance: 'wolf_diplomacy', regimeTrack: 'strongman', secretProject: 'none' },
@@ -306,6 +326,24 @@ describe('causal_graph and 12 cross-slot synergies', () => {
         policies: { budgetFocus: 'balanced', diploStance: 'ally_bloc', regimeTrack: 'parliament', secretProject: 'none' },
         secretLedger: [{ year: 2024, type: 'nuke', amount: 25, reasonKey: 'secret.nuke_test' }],
       }),
+      green_industrial_export: makeBaseState({
+        policies: { budgetFocus: 'industry', diploStance: 'neutral', regimeTrack: 'parliament', secretProject: 'none' },
+        techLevels: { ai: 0, robotics: 0, biotech: 0, fusion: 1, space: 0, interstellar: 0 },
+        ecology: 48,
+      }),
+      allied_rd_pact: makeBaseState({
+        policies: { budgetFocus: 'tech_gamble', diploStance: 'ally_bloc', regimeTrack: 'parliament', secretProject: 'none' },
+      }),
+      cooperative_five_year: makeBaseState({
+        policies: { budgetFocus: 'industry', diploStance: 'neutral', regimeTrack: 'commune', secretProject: 'none' },
+        stability: 58,
+      }),
+      research_bubble: makeBaseState({
+        year: 2036,
+        tech: 85,
+        policies: { budgetFocus: 'tech_gamble', diploStance: 'neutral', regimeTrack: 'parliament', secretProject: 'none' },
+        techLevels: { ai: 1, robotics: 0, biotech: 0, fusion: 0, space: 0, interstellar: 0 },
+      }),
     };
 
     for (const expected of EXPECTED_SYNERGIES) {
@@ -318,6 +356,47 @@ describe('causal_graph and 12 cross-slot synergies', () => {
       assert.ok(hit.deltas && Object.keys(hit.deltas).length > 0);
       assert.ok(hit.factionDeltas && Object.keys(hit.factionDeltas).length > 0);
     }
+
+    // world_vault negative guards: streak < 2, prestige < 35, cumulativeDebt >= 60, debtHighStreak > 0
+    const vaultBase = triggerStates.world_vault;
+    assert.equal(graph.evalSynergies({ ...vaultBase, taxHavenStreak: 1 }).some((s) => s.id === 'world_vault'), false);
+    assert.equal(graph.evalSynergies({ ...vaultBase, prestige: 34 }).some((s) => s.id === 'world_vault'), false);
+    assert.equal(graph.evalSynergies({ ...vaultBase, cumulativeDebt: 60 }).some((s) => s.id === 'world_vault'), false);
+    assert.equal(graph.evalSynergies({ ...vaultBase, debtHighStreak: 1 }).some((s) => s.id === 'world_vault'), false);
+
+    // infinite_compute_dividend grants treasury commercialization dividend
+    const infSyn = graph.evalSynergies(triggerStates.infinite_compute_dividend).find((s) => s.id === 'infinite_compute_dividend');
+    assert.equal(infSyn?.deltas?.treasury, 2.5);
+
+    // allied_rd_pact discount flows cleanly through getTechCostDiscount & getTechUpgradeCost
+    const alliedSt = triggerStates.allied_rd_pact;
+    const neutralSt = makeBaseState({
+      policies: { budgetFocus: 'tech_gamble', diploStance: 'neutral', regimeTrack: 'parliament', secretProject: 'none' },
+    });
+    assert.equal(getTechCostDiscount(neutralSt), 0);
+    assert.equal(getTechCostDiscount(alliedSt), 0.2);
+    assert.equal(getTechUpgradeCost(neutralSt, 'fusion'), 10);
+    assert.equal(getTechUpgradeCost(alliedSt, 'fusion'), 8);
+    assert.equal(getTechUpgradeCost(alliedSt, 'interstellar'), Math.round(16 * 0.8));
+    assert.equal(getTechTrackSum(triggerStates.infinite_compute_dividend), 3);
+
+    // research_bubble clears once enough tech tracks are upgraded, and re-triggers at 2042+ tech>=105 sum<4
+    assert.equal(
+      graph.evalSynergies({
+        ...triggerStates.research_bubble,
+        techLevels: { ai: 1, robotics: 0, biotech: 0, fusion: 1, space: 0, interstellar: 0 },
+      }).some((s) => s.id === 'research_bubble'),
+      false,
+    );
+    assert.equal(
+      graph.evalSynergies({
+        ...triggerStates.research_bubble,
+        year: 2045,
+        tech: 112,
+        techLevels: { ai: 2, robotics: 0, biotech: 0, fusion: 1, space: 0, interstellar: 0 },
+      }).some((s) => s.id === 'research_bubble'),
+      true,
+    );
 
     // Also verify alternate conditions: universal_welfare flag + tax_haven, and secretProject:'nuke' + ally_bloc, and array flags
     const altBlackHole = graph.evalSynergies(makeBaseState({
@@ -637,7 +716,7 @@ describe('waterfall endings', () => {
       ],
       [
         'diplomatic_grand_mediator',
-        makeBaseState({ prestige: 84, stability: 72, warsFought: 0 }),
+        makeBaseState({ prestige: 84, stability: 72, warsFought: 0, allyBlocYears: 12 }),
         { powerRank: 25, prosperityRank: 35 },
       ],
       [
@@ -846,6 +925,31 @@ describe('waterfall endings', () => {
     );
     assert.equal(peacefulHawk.id, 'nuclear_deterrence_empire');
     assert.equal(peacefulHawk.subBadges.some((b) => b.id === 'diplomatic_grand_mediator'), false);
+
+    // star_pioneer enforces first-holder exclusivity when world.singularityHolders.starArk is tracked
+    const starExclusiveWinner = evaluateEnding(
+      makeBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 165, stability: 75 }),
+      { powerRank: 1, singularityHolders: { agi: null, superhuman: null, starArk: 'FRA' } },
+    );
+    assert.equal(starExclusiveWinner.id, 'star_pioneer');
+    const starRunnerUp = evaluateEnding(
+      makeBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 195, stability: 75, techLevels: { ai: 4, robotics: 2, biotech: 4, fusion: 4, space: 4, interstellar: 5 } }),
+      { powerRank: 1, singularityHolders: { agi: null, superhuman: null, starArk: 'USA' } },
+    );
+    assert.equal(starRunnerUp.id, 'century_superpower');
+    assert.equal(starRunnerUp.subBadges.some((b) => b.id === 'star_pioneer'), false);
+
+    // Passive no-input state with high prestige cannot win diplomatic_grand_mediator without ally_bloc years or active policy shifts
+    const passiveMediator = evaluateEnding(
+      makeBaseState({ prestige: 90, stability: 80, warsFought: 0, allyBlocYears: 0, policySwitchCount: 0, tech: 90 }),
+      { powerRank: 40, prosperityRank: 40 },
+    );
+    assert.notEqual(passiveMediator.id, 'diplomatic_grand_mediator');
+    const activeSwitchMediator = evaluateEnding(
+      makeBaseState({ prestige: 82, stability: 68, warsFought: 0, allyBlocYears: 0, policySwitchCount: 4, tech: 90 }),
+      { powerRank: 40, prosperityRank: 40 },
+    );
+    assert.equal(activeSwitchMediator.id, 'diplomatic_grand_mediator');
 
     // Pure ordinary_century yields empty subBadges
     const ordinary = evaluateEnding(

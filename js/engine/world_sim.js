@@ -287,7 +287,7 @@ export function claimSingularityBonus(world, iso3, track, mult = 4) {
     return false;
   }
   if (!world.singularityHolders) {
-    world.singularityHolders = { agi: null, superhuman: null };
+    world.singularityHolders = { agi: null, superhuman: null, starArk: null };
   }
 
   const currentHolderIso = world.singularityHolders[track];
@@ -337,7 +337,7 @@ export function getWorldCtx(world, iso3) {
     prosperityRank: world?.prosperityRankMap?.[iso3] ?? (n?.prosperityRank > 0 ? n.prosperityRank : 193),
     powerRanks: world?.powerRanks || [],
     prosperityRanks: world?.prosperityRanks || [],
-    singularityHolders: world?.singularityHolders || { agi: null, superhuman: null },
+    singularityHolders: world?.singularityHolders || { agi: null, superhuman: null, starArk: null },
     annexed: Boolean(year > 2026 && n?.status === 'fallen'),
     nuked: Boolean(n?.status === 'nuked'),
     worldStatus: n?.status ?? 'active',
@@ -449,7 +449,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
     prosperityRanks: [],
     powerRankMap: {},
     prosperityRankMap: {},
-    singularityHolders: { agi: null, superhuman: null },
+    singularityHolders: { agi: null, superhuman: null, starArk: null },
     nuclearWinter: 0,
     doomsdayClock: 15,
     globalWars: [],
@@ -633,6 +633,13 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
   }
   n.wonders = Array.from(mergedWonders);
 
+  if (!world.singularityHolders) {
+    world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+  }
+  if (evalYear >= 2060 && hasEntry(st.wonders, 'star_ark') && world.singularityHolders.starArk == null) {
+    world.singularityHolders.starArk = n.iso3;
+  }
+
   if (allowSingularityClaim && evalYear >= 2026) {
     if (hasEntry(st.wonders, 'agi_dominance') || (st.singularityTrack === 'agi' && Number(st.singularityMult ?? 1) >= 3)) {
       if (world.singularityHolders.agi == null) {
@@ -763,7 +770,7 @@ function stepAiNationMetricsAndMacro(n, evalYear, era, frontierPerCapita, nuclea
   if (n.tech >= 100 && !n.wonders.includes('ai_overlord') && rng.chance(0.02)) {
     n.wonders.push('ai_overlord');
   }
-  if (evalYear >= 2060 && n.tech >= 145 && !n.wonders.includes('star_ark') && rng.chance(0.03)) {
+  if (evalYear >= 2066 && n.tech >= 145 && !n.wonders.includes('star_ark') && rng.chance(0.03)) {
     n.wonders.push('star_ark');
   }
 
@@ -813,7 +820,7 @@ function tryAiSingularityRace(world, nationList, evalYear, rng) {
         best = n;
       }
     }
-    if (best && rng.chance(0.08)) {
+    if (best && rng.chance(0.12)) {
       if (claimSingularityBonus(world, best.iso3, track, rng.int(3, 6))) {
         pushWorldLogEntry(world, {
           year: evalYear,
@@ -822,6 +829,28 @@ function tryAiSingularityRace(world, nationList, evalYear, rng) {
           track,
           isPeer: Boolean(best.isPeer),
         });
+      }
+    }
+  }
+  // Era 3 first Star Ark global race (exclusive milestone holder for star_pioneer; no PowerScore mult)
+  if (evalYear >= 2066 && world.singularityHolders && world.singularityHolders.starArk == null) {
+    let bestArk = null;
+    let bestArkScore = -1;
+    for (let i = 0; i < nationList.length; i++) {
+      const n = nationList[i];
+      if (!isActiveNation(n) || n.isPlayer || n.isPeer) continue;
+      if (n.tech < 120) continue;
+      const score = n.tech + n.econ * 0.25 + (n.regime === 'technocracy' ? 10 : 0);
+      if (score > bestArkScore) {
+        bestArkScore = score;
+        bestArk = n;
+      }
+    }
+    if (bestArk && rng.chance(0.22)) {
+      world.singularityHolders.starArk = bestArk.iso3;
+      if (!Array.isArray(bestArk.wonders)) bestArk.wonders = toWonderArray(bestArk.wonders);
+      if (!bestArk.wonders.includes('star_ark')) {
+        bestArk.wonders.push('star_ark');
       }
     }
   }
@@ -1221,6 +1250,9 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
         continue;
       }
       stepAiNationMetricsAndMacro(n, evalYear, world.era, world.frontierPerCapita, world.nuclearWinter, stepRng);
+      if (evalYear >= 2060 && world.singularityHolders && world.singularityHolders.starArk == null && n.wonders.includes('star_ark')) {
+        world.singularityHolders.starArk = n.iso3;
+      }
     }
 
     tryAiSingularityRace(world, nationList, evalYear, stepRng);

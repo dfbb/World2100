@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}: إحراز التفرّد الحيوي الفائق الحصري عالميًا.',
   'review.tp.wonder': '{year}: إنجاز أعجوبة قرن فارقة.',
   'review.tp.secret_project_complete': '{year}: تسليم مشروع وطني سري ضخم.',
+  'review.tp.secret_project_complete_named': '{year}: تسليم المشروع السري الضخم — {project}.',
   'review.tp.war': '{year}: الانجرار إلى نزاع مسلح كبير.',
   'review.tp.nuke': '{year}: إنذار نووي هزّ الملاجئ في أرجاء البلاد.',
   'review.tp.crisis': '{year}: نزع فتيل إنذار فصائلي أو أزمة كبرى.',

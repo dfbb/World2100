@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}: Meraih Bio-Singularitas Manusia Super eksklusif global.',
   'review.tp.wonder': '{year}: Menuntaskan keajaiban abad yang ikonik.',
   'review.tp.secret_project_complete': '{year}: Merampungkan megaproyek nasional rahasia.',
+  'review.tp.secret_project_complete_named': '{year}: Merampungkan megaproyek rahasia — {project}.',
   'review.tp.war': '{year}: Terseret konflik bersenjata besar.',
   'review.tp.nuke': '{year}: Peringatan nuklir mengguncang bungker senasional.',
   'review.tp.crisis': '{year}: Menjinakkan ultimatum faksi atau krisis besar.',

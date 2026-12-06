@@ -92,6 +92,7 @@ export const REVIEW_COPY = {
   'review.tp.singularity_superhuman': '{year}: Claimed global exclusive Bio-Superhuman Singularity.',
   'review.tp.wonder': '{year}: Completed a signature century wonder.',
   'review.tp.secret_project_complete': '{year}: Delivered a classified national megaproject.',
+  'review.tp.secret_project_complete_named': '{year}: Completed classified megaproject — {project}.',
   'review.tp.war': '{year}: Drawn into major armed conflict.',
   'review.tp.nuke': '{year}: Nuclear alert rattled shelters nationwide.',
   'review.tp.crisis': '{year}: Defused a major faction ultimatum or crisis.',

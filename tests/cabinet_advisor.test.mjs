@@ -1383,8 +1383,11 @@ describe('10. Ideological tension: tradeoffs, opposing minister dissent, stance 
     // 3) Lost positive synergy: finance recommending balanced while inside world_vault
     const vaultSt = createCountryState('FRA', makeRng(1003));
     vaultSt.year = 2020;
-    vaultSt.cumulativeDebt = 210;
-    vaultSt.debtHighStreak = 1;
+    vaultSt.taxHavenStreak = 2;
+    vaultSt.prestige = 65;
+    vaultSt.cumulativeDebt = 0;
+    vaultSt.debtHighStreak = 0;
+    vaultSt.policies.regimeTrack = 'commune';
     vaultSt.policies.budgetFocus = 'tax_haven';
     vaultSt.policies.diploStance = 'neutral';
     const balRec = buildMinisterAdvice(vaultSt, { year: 2020 }, 'finance').recommendations
@@ -1612,5 +1615,312 @@ describe('10. Ideological tension: tradeoffs, opposing minister dissent, stance 
     const restrainAdv = buildMinisterAdvice(restrainSt, { year: 2025 }, 'broker');
     assert.equal(restrainAdv.holdKey, 'advisor.hold.broker_restraint');
     assert.deepEqual(restrainAdv.recommendations, []);
+  });
+
+  it('recommends eligible unbuilt wonders for tech minister when secretProject is none and treasury >= 55', () => {
+    const makeCalm = (iso, seed, year) => {
+      const st = createCountryState(iso, makeRng(seed));
+      st.year = year;
+      st.treasury = 80;
+      st.pc = 10;
+      st.tech = 140;
+      st.ecology = 70;
+      st.stability = 75;
+      st.happiness = 75;
+      st.liberty = 70;
+      st.cumulativeDebt = 0;
+      st.policies.secretProject = 'none';
+      st.policies.regimeTrack = 'parliament';
+      return st;
+    };
+
+    // star_ark (>= 2060, interstellar >= 2)
+    const arkSt = makeCalm('CHE', 2001, 2064);
+    arkSt.techLevels.interstellar = 2;
+    arkSt.techLevels.space = 2;
+    const arkRec = buildMinisterAdvice(arkSt, { year: 2064 }, 'tech').recommendations[0];
+    assert.equal(arkRec?.kind, 'policy');
+    assert.equal(arkRec?.slot, 'secretProject');
+    assert.equal(arkRec?.optionId, 'star_ark');
+
+    // space_elevator (>= 2034, space >= 2) even on non-singularity baseline
+    const elevSt = makeCalm('CRI', 2002, 2038);
+    elevSt.tech = 70;
+    elevSt.techLevels.space = 2;
+    const elevRec = buildMinisterAdvice(elevSt, { year: 2038 }, 'tech').recommendations[0];
+    assert.equal(elevRec?.kind, 'policy');
+    assert.equal(elevRec?.slot, 'secretProject');
+    assert.equal(elevRec?.optionId, 'space_elevator');
+
+    // ai_overlord (>= 2026, ai >= 3)
+    const aiSt = makeCalm('CRI', 2003, 2030);
+    aiSt.tech = 70;
+    aiSt.techLevels.ai = 3;
+    const aiRec = buildMinisterAdvice(aiSt, { year: 2030 }, 'tech').recommendations[0];
+    assert.equal(aiRec?.optionId, 'ai_overlord');
+
+    // immortality (>= 2026, biotech >= 2, regime !== oligarchy)
+    const immSt = makeCalm('CRI', 2004, 2030);
+    immSt.tech = 70;
+    immSt.techLevels.biotech = 2;
+    const immRec = buildMinisterAdvice(immSt, { year: 2030 }, 'tech').recommendations[0];
+    assert.equal(immRec?.optionId, 'immortality');
+
+    // Skipped under oligarchy (avoids immortal_class_riot)
+    immSt.policies.regimeTrack = 'oligarchy';
+    const oligRecs = buildMinisterAdvice(immSt, { year: 2030 }, 'tech').recommendations;
+    assert.equal(oligRecs.some((r) => r.optionId === 'immortality'), false);
+
+    // Skipped when treasury < 55, already built, or another project is active
+    elevSt.treasury = 54;
+    assert.equal(
+      buildMinisterAdvice(elevSt, { year: 2038 }, 'tech').recommendations.some((r) => r.optionId === 'space_elevator'),
+      false,
+    );
+    elevSt.treasury = 80;
+    elevSt.wonders.add('space_elevator');
+    assert.equal(
+      buildMinisterAdvice(elevSt, { year: 2038 }, 'tech').recommendations.some((r) => r.optionId === 'space_elevator'),
+      false,
+    );
+    elevSt.wonders.delete('space_elevator');
+    elevSt.policies.secretProject = 'nuke';
+    elevSt.secretProgress = 10;
+    assert.equal(
+      buildMinisterAdvice(elevSt, { year: 2038 }, 'tech').recommendations.some((r) => r.optionId === 'space_elevator'),
+      false,
+    );
+  });
+
+  it('surfaces green_industrial_export, allied_rd_pact, cooperative_five_year, research_bubble with disjoint pools and dissent.role !== advisor.role', () => {
+    const fixtures = [
+      () => {
+        // green_industrial_export via finance -> industry
+        const st = createCountryState('DEU', makeRng(2101));
+        st.year = 2035;
+        st.ecology = 65;
+        st.economy = 75;
+        st.treasury = 80;
+        st.techLevels.fusion = 1;
+        st.policies.budgetFocus = 'balanced';
+        st.policies.diploStance = 'open_trade';
+        return st;
+      },
+      () => {
+        // allied_rd_pact via diplomacy -> ally_bloc, plus discounted tech cost tradeoff
+        const st = createCountryState('FRA', makeRng(2102));
+        st.year = 2035;
+        st.tech = 90;
+        st.treasury = 80;
+        st.techLevels.ai = 2;
+        st.policies.budgetFocus = 'tech_gamble';
+        st.policies.diploStance = 'neutral';
+        return st;
+      },
+      () => {
+        // cooperative_five_year via finance -> industry & interior -> welfare (disjoint)
+        const st = createCountryState('BRA', makeRng(2103));
+        st.year = 2030;
+        st.stability = 70;
+        st.ecology = 60;
+        st.economy = 70;
+        st.treasury = 90;
+        st.policies.regimeTrack = 'commune';
+        st.policies.budgetFocus = 'balanced';
+        return st;
+      },
+      () => {
+        // research_bubble active -> finance clears it via industry/balanced
+        const st = createCountryState('USA', makeRng(2104));
+        st.year = 2036;
+        st.tech = 90;
+        st.ecology = 55;
+        st.treasury = 80;
+        st.techLevels = { ai: 1, fusion: 0, biotech: 0, space: 0, robotics: 0, interstellar: 0 };
+        st.policies.budgetFocus = 'tech_gamble';
+        st.policies.diploStance = 'ally_bloc';
+        return st;
+      },
+    ];
+
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    for (const make of fixtures) {
+      const st = make();
+      const res = buildAllCabinetAdvice(st, { year: st.year });
+      const seenActions = new Set();
+      for (const role of ADVISOR_ROLES) {
+        const adv = res.byRole[role];
+        assert.ok(keySet.has(adv.diagnosisKey), `unlisted diagnosisKey: ${adv.diagnosisKey}`);
+        if (adv.holdKey) assert.ok(keySet.has(adv.holdKey), `unlisted holdKey: ${adv.holdKey}`);
+        for (const rec of adv.recommendations) {
+          const actionId = rec.kind === 'policy'
+            ? `policy:${rec.slot}:${rec.optionId}`
+            : (rec.kind === 'tech' ? `tech:${rec.trackId}` : `swiss:${rec.factionId ?? 'auto'}`);
+          assert.equal(seenActions.has(actionId), false, `duplicate action across ministers: ${actionId}`);
+          seenActions.add(actionId);
+          if (rec.dissent) {
+            assert.notEqual(rec.dissent.role, role, `${role} must not dissent against itself`);
+          }
+        }
+      }
+    }
+
+    // Specific synergy checks
+    const greenSt = fixtures[0]();
+    const finGreen = buildMinisterAdvice(greenSt, { year: greenSt.year }, 'finance').recommendations;
+    assert.ok(finGreen.some((r) => r.optionId === 'industry' && r.briefModel.gainedSynergies.some((s) => s.id === 'green_industrial_export')));
+
+    const alliedSt = fixtures[1]();
+    const dipAllied = buildMinisterAdvice(alliedSt, { year: alliedSt.year }, 'diplomacy').recommendations;
+    assert.ok(dipAllied.some((r) => r.optionId === 'ally_bloc' && r.briefModel.gainedSynergies.some((s) => s.id === 'allied_rd_pact')));
+
+    const coopSt = fixtures[2]();
+    const finCoop = buildMinisterAdvice(coopSt, { year: coopSt.year }, 'finance').recommendations;
+    assert.ok(finCoop.some((r) => r.optionId === 'industry' && r.briefModel.gainedSynergies.some((s) => s.id === 'cooperative_five_year')));
+
+    const bubbleSt = fixtures[3]();
+    const finBubble = buildMinisterAdvice(bubbleSt, { year: bubbleSt.year }, 'finance').recommendations;
+    assert.ok(finBubble.some((r) => r.briefModel.lostSynergies.some((s) => s.id === 'research_bubble')));
+    // Also verify allied_rd_pact discounted tech cost appears on tech advice
+    const techAllied = buildMinisterAdvice(bubbleSt, { year: bubbleSt.year }, 'tech').recommendations.find((r) => r.kind === 'tech');
+    assert.ok(techAllied);
+    const expectedDisc = Math.max(1, Math.round(TECH_TRACKS[techAllied.trackId].treasuryCostByLevel[techAllied.briefModel.level] * 0.8));
+    assert.equal(techAllied.briefModel.treasuryCost, expectedDisc);
+    assert.equal(techAllied.briefModel.discountPct, 20);
+  });
+
+  it('prevents finance tax_haven <-> industry ping-pong, protects healthy tech_gamble, and enforces world_vault credit thresholds', () => {
+    // Repro 1: MYS@2050 base_prosperity_hub with fusion=1 must not flip tax_haven -> industry
+    const mys = createCountryState('MYS', makeRng(2201));
+    mys.year = 2050;
+    mys.prosperityRank = 25;
+    mys.powerRank = 40;
+    mys.policies.diploStance = 'neutral';
+    mys.policies.budgetFocus = 'industry';
+    mys.prestige = 60;
+    mys.ecology = 60;
+    mys.treasury = 500;
+    mys.cumulativeDebt = 0;
+    mys.debtHighStreak = 0;
+    mys.techLevels.fusion = 1;
+    const mysFromInd = buildMinisterAdvice(mys, { year: 2050 }, 'finance').recommendations;
+    assert.deepEqual(mysFromInd.map((r) => r.optionId), ['tax_haven']);
+
+    // Once switched into tax_haven (even during 0/2 or 1/2 ramp), finance holds instead of flipping back to industry
+    mys.policies.budgetFocus = 'tax_haven';
+    mys.taxHavenStreak = 0;
+    const mysFromVault0 = buildMinisterAdvice(mys, { year: 2050 }, 'finance');
+    assert.deepEqual(mysFromVault0.recommendations, []);
+    assert.equal(mysFromVault0.holdKey, 'advisor.hold.finance');
+
+    mys.taxHavenStreak = 2;
+    assert.deepEqual(buildMinisterAdvice(mys, { year: 2050 }, 'finance').recommendations, []);
+
+    // Repro 2: DEU@2048 healthy synergized tech_gamble must not be pulled into industry
+    const deu = createCountryState('DEU', makeRng(2202));
+    deu.year = 2048;
+    deu.policies.diploStance = 'ally_bloc';
+    deu.policies.budgetFocus = 'tech_gamble';
+    deu.techLevels.fusion = 2;
+    deu.techLevels.ai = 2;
+    deu.ecology = 60;
+    deu.treasury = 250;
+    deu.cumulativeDebt = 0;
+    assert.deepEqual(buildMinisterAdvice(deu, { year: 2048 }, 'finance').recommendations, []);
+
+    // Repro 3: tax_haven baseline threshold matches WORLD_VAULT_MIN_PRESTIGE (35) and WORLD_VAULT_MAX_DEBT (60)
+    const lowPrest = createCountryState('MYS', makeRng(2203));
+    lowPrest.year = 2030;
+    lowPrest.prosperityRank = 25;
+    lowPrest.powerRank = 40;
+    lowPrest.policies.diploStance = 'neutral';
+    lowPrest.policies.budgetFocus = 'balanced';
+    lowPrest.prestige = 34;
+    lowPrest.cumulativeDebt = 0;
+    lowPrest.debtHighStreak = 0;
+    assert.equal(
+      buildMinisterAdvice(lowPrest, { year: 2030 }, 'finance').recommendations.some((r) => r.optionId === 'tax_haven'),
+      false,
+    );
+    lowPrest.prestige = 50;
+    lowPrest.cumulativeDebt = 60;
+    assert.equal(
+      buildMinisterAdvice(lowPrest, { year: 2030 }, 'finance').recommendations.some((r) => r.optionId === 'tax_haven'),
+      false,
+    );
+    lowPrest.cumulativeDebt = 20;
+    lowPrest.debtHighStreak = 0;
+    assert.equal(
+      buildMinisterAdvice(lowPrest, { year: 2030 }, 'finance').recommendations.some((r) => r.optionId === 'tax_haven'),
+      true,
+    );
+
+    // Repro 4: IND deficit_watch holds tax_haven during world_vault 0/2 trust ramp instead of flipping to industry
+    const indRamp = createCountryState('IND', makeRng(2205));
+    indRamp.year = 2001;
+    indRamp.policies.diploStance = 'neutral';
+    indRamp.policies.budgetFocus = 'tax_haven';
+    indRamp.taxHavenStreak = 0;
+    indRamp.prestige = 55;
+    indRamp.ecology = 64;
+    indRamp.economy = 38;
+    indRamp.treasury = 90;
+    indRamp.cumulativeDebt = 25;
+    indRamp.debtHighStreak = 0;
+    assert.deepEqual(buildMinisterAdvice(indRamp, { year: 2001 }, 'finance').recommendations, []);
+  });
+
+  it('unblocks tech wonders and space/interstellar tracks under persistent silicon_job_steal and post-singularity states', () => {
+    // Repro A: USA@2075 under tech:silicon_job_steal (robotics=2, !ubi) with ai/biotech/fusion maxed
+    const usa = createCountryState('USA', makeRng(2204));
+    usa.year = 2075;
+    usa.tech = 180;
+    usa.treasury = 490;
+    usa.pc = 10;
+    usa.ecology = 70;
+    usa.stability = 75;
+    usa.happiness = 75;
+    usa.liberty = 70;
+    usa.cumulativeDebt = 0;
+    usa.techLevels = { ai: 5, biotech: 5, fusion: 5, robotics: 2, space: 0, interstellar: 0 };
+    usa.flags.delete('ubi');
+    usa.wonders.add('ai_overlord');
+    usa.policies.secretProject = 'none';
+    usa.policies.regimeTrack = 'parliament';
+    const usaAdv = buildMinisterAdvice(usa, { year: 2075 }, 'tech');
+    assert.equal(usaAdv.alert?.alertKey, 'tech:silicon_job_steal');
+    assert.equal(usaAdv.recommendations.length, 2);
+    assert.equal(usaAdv.recommendations[0].slot, 'secretProject');
+    assert.equal(usaAdv.recommendations[0].optionId, 'immortality');
+    assert.equal(usaAdv.recommendations[1].kind, 'tech');
+    assert.equal(usaAdv.recommendations[1].trackId, 'interstellar');
+
+    // Verify all 6 ministers stay strictly disjoint and dissent.role !== advisor.role
+    const allAdv = buildAllCabinetAdvice(usa, { year: 2075 });
+    const seen = new Set();
+    for (const role of ADVISOR_ROLES) {
+      for (const rec of allAdv.byRole[role].recommendations) {
+        const id = rec.kind === 'policy'
+          ? `p:${rec.slot}:${rec.optionId}`
+          : (rec.kind === 'tech' ? `t:${rec.trackId}` : `s:${rec.factionId ?? 'auto'}`);
+        assert.equal(seen.has(id), false, `duplicate action ${id}`);
+        seen.add(id);
+        if (rec.dissent) assert.notEqual(rec.dissent.role, role);
+      }
+    }
+
+    // Repro B: base_great_power after agi & superhuman are claimed falls back to interstellar & space
+    usa.flags.add('ubi');
+    usa.wonders.add('immortality');
+    const postSing = buildMinisterAdvice(
+      usa,
+      { year: 2075, singularityHolders: { agi: 'CHN', superhuman: 'IND', starArk: null } },
+      'tech',
+    );
+    assert.equal(postSing.alert, null);
+    assert.deepEqual(
+      postSing.recommendations.map((r) => r.trackId),
+      ['interstellar', 'space'],
+    );
   });
 });

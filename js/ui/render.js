@@ -9,7 +9,16 @@ import { TECH_TRACKS, TECH_TRACK_IDS, SINGULARITY_WONDERS, isTechTrackUnlocked }
 import { compileCausalGraph } from '../data/causal_graph.js';
 import { evaluateEnding } from '../data/endings.js';
 import { EVENTS_BY_ID } from '../data/events/index.js';
-import { METRIC_KEYS, ANNUAL_REVENUE_BASE, getPendingInertiaHints } from '../engine/sim.js';
+import {
+  METRIC_KEYS,
+  ANNUAL_REVENUE_BASE,
+  UBI_POLICY_COST,
+  UBI_WELFARE_STREAK_YEARS,
+  RUSH_PROJECT_COST,
+  canEnactUbi,
+  canAccelerateSecretProject,
+  getPendingInertiaHints,
+} from '../engine/sim.js';
 import {
   buildCenturyReview,
   buildDetailedRankings,
@@ -39,6 +48,7 @@ import { renderSceneBannerSVG } from './scene_banner.js';
 import { renderNationWheelSVG } from './nation_wheel.js';
 import {
   computePolicyPcCost,
+  buildWorldVaultRampHint,
   buildPolicyBriefModel,
   buildTechBriefModel,
   buildTechBriefBadge,
@@ -581,8 +591,24 @@ function renderInlineSynergyBadgeHtml(badge) {
   );
 }
 
+function hasFlagEntry(collection, item) {
+  if (!collection) return false;
+  if (typeof collection.has === 'function') return Boolean(collection.has(item));
+  if (Array.isArray(collection)) return collection.includes(item);
+  if (typeof collection === 'object') return Boolean(collection[item]);
+  return false;
+}
+
+function renderWorldVaultRampBadgeHtml(ramp) {
+  if (!ramp || !ramp.labelKey) return '';
+  return `<span class="inline-tech-badge is-ramp" data-world-vault-ramp="${escapeHtml(`${ramp.cur}/${ramp.need}`)}">${escapeHtml(t(ramp.labelKey, ramp.labelParams || { cur: ramp.cur, need: ramp.need }))}</span>`;
+}
+
 function renderPolicyChipMetaHtml(model, isActive) {
-  if (isActive || !model) return '';
+  if (!model) return '';
+  if (isActive) {
+    return model.worldVaultRamp ? renderWorldVaultRampBadgeHtml(model.worldVaultRamp) : '';
+  }
   const parts = [];
   const minYear = Number(model.minYear ?? 0);
   if (model.status === 'era_locked' && Number.isFinite(minYear) && minYear > 0) {
@@ -593,26 +619,91 @@ function renderPolicyChipMetaHtml(model, isActive) {
   if (model.synergyBadge) {
     parts.push(renderInlineSynergyBadgeHtml(model.synergyBadge));
   }
+  if (model.worldVaultRamp) {
+    parts.push(renderWorldVaultRampBadgeHtml(model.worldVaultRamp));
+  }
   return parts.join('');
 }
 
 function renderTechInlineBadgeHtml(st, trackId) {
   const badge = buildTechBriefBadge(st, trackId);
-  if (!badge || !badge.labelKey) return '';
-  if (badge.kind === 'era_locked') {
-    const waveAttr = badge.eraWave ? ` data-era-wave="${escapeHtml(badge.eraWave)}"` : '';
-    return `<span class="inline-tech-badge is-locked" data-tech-badge="era_locked" data-min-year="${escapeHtml(badge.minYear)}"${waveAttr}>${escapeHtml(t(badge.labelKey, badge.labelParams || { year: badge.minYear }))}</span>`;
+  if (!badge) return '';
+  const parts = [];
+  if (badge.labelKey) {
+    if (badge.kind === 'era_locked') {
+      const waveAttr = badge.eraWave ? ` data-era-wave="${escapeHtml(badge.eraWave)}"` : '';
+      parts.push(`<span class="inline-tech-badge is-locked" data-tech-badge="era_locked" data-min-year="${escapeHtml(badge.minYear)}"${waveAttr}>${escapeHtml(t(badge.labelKey, badge.labelParams || { year: badge.minYear }))}</span>`);
+    } else if (badge.synergyBadge && badge.kind === badge.synergyBadge.kind) {
+      parts.push(renderInlineSynergyBadgeHtml(badge.synergyBadge));
+    } else if (badge.kind === 'ready') {
+      parts.push(`<span class="inline-tech-badge is-ready" data-tech-badge="ready">${escapeHtml(t(badge.labelKey, badge.labelParams || {}))}</span>`);
+    }
   }
-  if (badge.synergyBadge && badge.kind === badge.synergyBadge.kind) {
-    return renderInlineSynergyBadgeHtml(badge.synergyBadge);
+  if (badge.discountBadge && badge.status !== 'max') {
+    parts.push(
+      `<span class="inline-tech-badge is-discount" data-tech-discount="${escapeHtml(badge.discountBadge.pct)}">${escapeHtml(t(badge.discountBadge.labelKey, badge.discountBadge.labelParams || { pct: badge.discountBadge.pct }))}</span>`,
+    );
   }
-  if (badge.kind === 'ready') {
-    return `<span class="inline-tech-badge is-ready" data-tech-badge="ready">${escapeHtml(t(badge.labelKey, badge.labelParams || {}))}</span>`;
+  return parts.join('');
+}
+
+function shouldShowUbiActionRow(st) {
+  return hasFlagEntry(st?.flags, 'ubi')
+    || Number(st?.techLevels?.robotics ?? 0) >= UBI_POLICY_COST.minRoboticsLevel;
+}
+
+function renderUbiActionRowInnerHtml(st) {
+  if (!shouldShowUbiActionRow(st)) return '';
+  const enacted = hasFlagEntry(st?.flags, 'ubi');
+  if (enacted) {
+    return (
+      `<button type="button" class="dq-btn dq-btn--ghost policy-action-btn is-disabled is-enacted" data-action="enact-ubi" data-ubi-enacted="true" aria-disabled="true" data-block-reason="already_enacted">`
+      + `<span class="policy-action-btn__label">${escapeHtml(t('policy.action.ubi_enacted'))}</span>`
+      + '</button>'
+    );
   }
-  return '';
+  const check = canEnactUbi(st);
+  const blocked = !check.ok;
+  const ariaDis = blocked ? ` aria-disabled="true" data-block-reason="${escapeHtml(check.reason || '')}"` : '';
+  const curStreak = Math.min(
+    UBI_WELFARE_STREAK_YEARS,
+    Math.max(0, Math.floor(Number(st?.welfareUbiStreak ?? 0))),
+  );
+  const costText = t('policy.action.cost_pc_treasury', {
+    pc: UBI_POLICY_COST.pc,
+    treasury: UBI_POLICY_COST.treasury,
+  });
+  return (
+    `<button type="button" class="dq-btn dq-btn--ghost policy-action-btn${blocked ? ' is-disabled' : ''}" data-action="enact-ubi"${ariaDis}>`
+    + `<span class="policy-action-btn__label">${escapeHtml(t('policy.action.enact_ubi'))}</span>`
+    + `<span class="policy-action-cost"><bdi>${escapeHtml(costText)}</bdi></span>`
+    + '</button>'
+    + `<small class="policy-action-hint muted-text" data-hud="ubi-welfare-hint">${escapeHtml(t('policy.action.ubi_welfare_hint', { cur: curStreak, need: UBI_WELFARE_STREAK_YEARS }))}</small>`
+  );
+}
+
+function renderSecretRushRowInnerHtml(st) {
+  const curProj = st?.policies?.secretProject || 'none';
+  if (!curProj || curProj === 'none') return '';
+  const check = canAccelerateSecretProject(st);
+  const blocked = !check.ok;
+  const cdYears = Math.max(0, Math.round(Number(check.cooldownRemaining ?? 0)));
+  const ariaDis = blocked ? ` aria-disabled="true" data-block-reason="${escapeHtml(check.reason || '')}"` : '';
+  const costText = t('policy.action.cost_pc_treasury', {
+    pc: RUSH_PROJECT_COST.pc,
+    treasury: RUSH_PROJECT_COST.treasury,
+  });
+  return (
+    `<button type="button" class="dq-btn dq-btn--ghost policy-action-btn${blocked ? ' is-disabled' : ''}" data-action="rush-project"${ariaDis}>`
+    + `<span class="policy-action-btn__label">${escapeHtml(t('policy.action.rush_project', { years: RUSH_PROJECT_COST.progressYears }))}</span>`
+    + `<span class="policy-action-cost"><bdi>${escapeHtml(costText)}</bdi></span>`
+    + '</button>'
+    + `<span class="pill-badge pill-badge--warn rush-cooldown-badge" data-hud="rush-cooldown-badge"${cdYears > 0 ? '' : ' hidden'}>${cdYears > 0 ? escapeHtml(t('policy.action.rush_cooldown_badge', { years: cdYears })) : ''}</span>`
+  );
 }
 
 function renderTechTracksHtml(st, year) {
+  const showUbi = shouldShowUbiActionRow(st);
   return TECH_TRACK_IDS.map((trackId) => {
     const track = TECH_TRACKS[trackId];
     const lvl = Number(st.techLevels?.[trackId] ?? 0);
@@ -622,11 +713,15 @@ function renderTechTracksHtml(st, year) {
       { __LVL__: `<bdi dir="ltr" data-num-key="techLevel:${escapeHtml(trackId)}" data-num-fmt="int">${lvl}</bdi>` },
     );
     const badgeHtml = renderTechInlineBadgeHtml(st, trackId);
+    const ubiRowHtml = trackId === 'robotics'
+      ? `<div class="tech-ubi-row" data-hud="ubi-action-row"${showUbi ? '' : ' hidden'}>${renderUbiActionRowInnerHtml(st)}</div>`
+      : '';
     return (
       `<div class="tech-track-row" data-tech-row="${escapeHtml(trackId)}">`
       + `<span class="tech-track-info">${renderSpriteHtml('icons_tech_status', trackId, 16)} <span>${escapeHtml(t(track.labelKey))}</span> <strong>${levelHtml}</strong><span class="tech-badge-slot" data-tech-badge-slot="${escapeHtml(trackId)}">${badgeHtml}</span></span>`
       + `<span class="tech-action-slot" data-tech-action-slot="${escapeHtml(trackId)}">${renderTechRowActionHtml(st, trackId, year)}</span>`
       + '</div>'
+      + ubiRowHtml
     );
   }).join('');
 }
@@ -673,6 +768,7 @@ function renderPolicyPopoverSlotHtml(st, slot) {
       `<div class="secret-progress-wrap" data-hud="secret-progress-wrap"${showBar ? '' : ' hidden'}>`
       + `<div class="dq-bar"><div class="dq-bar__fill" data-bar-key="secretProgress" style="--bar-pct:${projPct}%;"></div></div>`
       + `<small><bdi dir="ltr" data-num-key="secretProgress" data-num-fmt="project_progress">${escapeHtml(t('game.project_progress', { pct: projPct }))}</bdi> · ${escapeHtml(t('game.project_reset_warn'))}</small>`
+      + `<div class="secret-rush-row" data-hud="secret-rush-row">${showBar ? renderSecretRushRowInnerHtml(st) : ''}</div>`
       + '</div>'
     );
   }
@@ -797,12 +893,32 @@ function buildInertiaArrowHtml(key, hints, country, year) {
   return `<span class="inertia-arrow ${up ? 'inertia-arrow--up' : 'inertia-arrow--down'}" title="${escapeHtml(tipLines)}">${up ? '▲' : '▼'}</span>`;
 }
 
-function renderSynergyStripHtml(st) {
+function buildSynergyStripPayload(st) {
   const liveSynergies = CAUSAL_GRAPH.evalSynergies(st);
-  if (liveSynergies.length === 0) return '';
-  const sig = liveSynergies.map((s) => s.id).join(',');
-  const listStr = liveSynergies.map((s) => t(`synergy.${s.id}`)).join(' · ');
-  return `<div class="synergy-strip" data-hud="synergy-strip" data-synergy-sig="${escapeHtml(sig)}">${escapeHtml(t('game.synergies', { list: listStr }))}</div>`;
+  const ramp = buildWorldVaultRampHint(st);
+  if (liveSynergies.length === 0 && !ramp) return null;
+  const sigParts = [];
+  if (liveSynergies.length > 0) sigParts.push(liveSynergies.map((s) => s.id).join(','));
+  if (ramp) sigParts.push(`ramp:${ramp.cur}/${ramp.need}`);
+  const parts = liveSynergies.map((s) => t(`synergy.${s.id}`));
+  if (ramp) parts.push(t(ramp.labelKey, ramp.labelParams));
+  const text = liveSynergies.length > 0
+    ? t('game.synergies', { list: parts.join(' · ') })
+    : t(ramp.labelKey, ramp.labelParams);
+  return {
+    sig: sigParts.join('|'),
+    text,
+    ramp,
+    isRampOnly: liveSynergies.length === 0 && Boolean(ramp),
+  };
+}
+
+function renderSynergyStripHtml(st) {
+  const payload = buildSynergyStripPayload(st);
+  if (!payload) return '';
+  const cls = `synergy-strip${payload.isRampOnly ? ' is-ramp' : ''}`;
+  const rampAttr = payload.ramp ? ` data-world-vault-ramp="${escapeHtml(`${payload.ramp.cur}/${payload.ramp.need}`)}"` : '';
+  return `<div class="${cls}" data-hud="synergy-strip" data-synergy-sig="${escapeHtml(payload.sig)}"${rampAttr}>${escapeHtml(payload.text)}</div>`;
 }
 
 function renderMetricsBlock(st) {
@@ -1251,6 +1367,27 @@ function formatChronicleItem(item, country, lang, entrySig = '', extraClass = ''
       extraClass,
       metaHtml: `${yearBadge}<span class="pill-badge">${escapeHtml(t('game.tech_tag'))}</span>`,
       bodyHtml: `<p class="chronicle-text">${escapeHtml(t(`tech.track.${item.trackId}`))} ${biDiNum(`Lv.${item.level}`)}</p>`,
+    });
+  }
+  if (item.kind === 'policy_ubi') {
+    return buildChronicleCardHtml({
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="pill-badge">${escapeHtml(t('game.policy_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t('policy.action.ubi_enacted'))}</p>`,
+    });
+  }
+  if (item.kind === 'project_rush') {
+    const pid = item.projectId || item.project || '';
+    const prefix = pid && pid !== 'none' ? `${t(`policy.secretProject.${pid}`)} · ` : '';
+    const rushText = t('policy.action.rush_done_toast', { years: RUSH_PROJECT_COST.progressYears });
+    return buildChronicleCardHtml({
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="pill-badge">${escapeHtml(t('game.drawer_tab_project'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(`${prefix}${rushText}`)}</p>`,
     });
   }
   return buildChronicleCardHtml({
@@ -1754,7 +1891,10 @@ function renderAdvisorRecCardHtml(rec, idx) {
     const trackLabel = t(model.labelKey || `tech.track.${rec.trackId}`);
     const nextLvl = Number(model.nextLevel ?? (Number(model.level ?? 0) + 1));
     titleLabel = `${trackLabel} Lv.${nextLvl}`;
-    costHtml = `<span class="advisor-rec__cost">${biDiNum(`${model.treasuryCost ?? 0} $`)}</span>`;
+    const discountHtml = Number(model.discountPct ?? 0) > 0
+      ? ` <span class="inline-tech-badge is-discount" data-tech-discount="${escapeHtml(model.discountPct)}">${escapeHtml(t('policy.tech_discount_badge', { pct: model.discountPct }))}</span>`
+      : '';
+    costHtml = `<span class="advisor-rec__cost">${biDiNum(`${model.treasuryCost ?? 0} $`)}${discountHtml}</span>`;
     execLabel = t('advisor.exec_tech', { label: titleLabel });
     execAttrs += ` data-exec-kind="tech" data-exec-track="${escapeHtml(rec.trackId)}"`;
   } else if (rec.kind === 'swiss') {
@@ -2188,7 +2328,13 @@ function renderEndReviewPanel(review) {
 
   const tpItems = Array.isArray(review.turningPoints) ? review.turningPoints : [];
   const tpListHtml = tpItems.length > 0
-    ? `<ul class="review-tp-list">${tpItems.map((tp) => `<li class="review-tp-item" data-tp-kind="${escapeHtml(tp.kind)}"><span class="review-tp-year">${biDiNum(tp.year)}</span><span class="review-tp-text">${escapeHtml(t(tp.labelKey, tp.params || {}))}</span></li>`).join('')}</ul>`
+    ? `<ul class="review-tp-list">${tpItems.map((tp) => {
+        const rawParams = tp?.params && typeof tp.params === 'object' ? tp.params : {};
+        const tpParams = typeof rawParams.projectKey === 'string' && rawParams.projectKey
+          ? { ...rawParams, project: t(rawParams.projectKey) }
+          : rawParams;
+        return `<li class="review-tp-item" data-tp-kind="${escapeHtml(tp.kind)}"><span class="review-tp-year">${biDiNum(tp.year)}</span><span class="review-tp-text">${escapeHtml(t(tp.labelKey, tpParams))}</span></li>`;
+      }).join('')}</ul>`
     : `<p class="muted-text">${escapeHtml(t('end.review_turning_points_empty'))}</p>`;
 
   const ps = review.peerSummary || { total: 0, survived: 0, aheadCount: 0, avgRankDelta: 0 };
@@ -3061,16 +3207,46 @@ function patchSwissCooldownBubbleReason(appEl, modalRoot, msg) {
   if (reasonEl) reasonEl.textContent = msg;
 }
 
-function scheduleSwissCooldownBubblePatch(appEl, uiState, model) {
+function scheduleSwissCooldownBubblePatch(appEl, uiState, model, targetEl = null) {
   if (!model || model.kind !== 'swiss' || model.status !== 'cooldown') return;
   const years = Math.max(0, Number(model.cooldownRemaining ?? 0));
   const msg = t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
   if (typeof setTimeout !== 'function') return;
+  const expectedTarget = targetEl ?? uiState.hoveredTarget ?? null;
   const tid = setTimeout(() => {
     uiState.animTimers?.delete(tid);
+    if (expectedTarget && uiState.hoveredTarget !== expectedTarget) return;
     patchSwissCooldownBubbleReason(appEl, uiState.modalRootRef.current, msg);
   }, 95);
   uiState.animTimers?.add(tid);
+}
+
+function resolveInlineSpecialActionError(kind, check, st) {
+  const reason = check?.reason;
+  if (!reason) return '';
+  if (reason === 'already_enacted') return t('hud.reason_already_enacted');
+  if (reason === 'rush_cooldown') {
+    const years = Math.max(0, Number(check?.cooldownRemaining ?? 0));
+    return t('hud.reason_rush_cooldown', { years: Number.isFinite(years) ? years : 0 });
+  }
+  if (reason === 'no_active_project') return t('hud.reason_no_active_project');
+  if (reason === 'already_completed') return t('hud.reason_already_completed');
+  if (reason === 'tech_locked' && kind === 'ubi') {
+    const reqs = `${t('tech.track.robotics')} Lv.${UBI_POLICY_COST.minRoboticsLevel}`;
+    return t('hud.reason_tech_locked', { reqs });
+  }
+  if (reason === 'insufficient_pc') {
+    const fallbackPc = kind === 'rush' ? RUSH_PROJECT_COST.pc : UBI_POLICY_COST.pc;
+    return t('hud.reason_insufficient_pc', {
+      need: check?.pcCost ?? fallbackPc,
+      have: Math.max(0, Math.round(Number(st?.pc ?? 0))),
+    });
+  }
+  if (reason === 'insufficient_treasury') {
+    const fallbackTreasury = kind === 'rush' ? RUSH_PROJECT_COST.treasury : UBI_POLICY_COST.treasury;
+    return t('hud.reason_insufficient_treasury', { need: check?.treasuryCost ?? fallbackTreasury });
+  }
+  return '';
 }
 
 function handleActionFailureFeedback(appEl, uiState, btn, model, resReason = null, resObj = null) {
@@ -3139,7 +3315,7 @@ function bindGameScreenDelegation(appEl, uiState) {
     uiState.hoveredTarget = ctrl.el;
     const model = ctrl.buildModel(vm.st);
     schedulePreviewBubble(appEl, uiState.modalRootRef.current, model, ctrl.el, vm, false);
-    scheduleSwissCooldownBubblePatch(appEl, uiState, model);
+    scheduleSwissCooldownBubblePatch(appEl, uiState, model, ctrl.el);
   };
 
   const onAppPointerOut = (evt) => {
@@ -3446,6 +3622,56 @@ function bindGameScreenDelegation(appEl, uiState) {
       actions.onStepToChoice?.();
     } else if (act === 'toggle-auto') actions.onToggleAuto?.();
     else if (act === 'exit-experience') actions.onExitExperience?.();
+    else if (act === 'enact-ubi' && vm?.st) {
+      const check = canEnactUbi(vm.st);
+      const isAriaDisabled = actionEl.getAttribute?.('aria-disabled') === 'true';
+      if (isAriaDisabled || !check.ok) {
+        triggerAnimClass(uiState, actionEl, 'anim-shake-x', 420);
+        const msg = resolveInlineSpecialActionError('ubi', check, vm.st);
+        if (msg) {
+          const sel = check.reason === 'insufficient_pc'
+            ? '[data-num-key="pc"]'
+            : (check.reason === 'insufficient_treasury'
+                ? '[data-num-key="treasury"]'
+                : '[data-action="enact-ubi"], [data-policy-menu="tech"]');
+          emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
+        }
+        return;
+      }
+      const res = actions.onEnactUbi?.();
+      const liveBtn = appEl.querySelector?.('[data-action="enact-ubi"]') || actionEl;
+      if (res && res.ok === false) {
+        triggerAnimClass(uiState, liveBtn, 'anim-shake-x', 420);
+        return;
+      }
+      triggerAnimClass(uiState, liveBtn, 'anim-pop', 320);
+    } else if (act === 'rush-project' && vm?.st) {
+      const check = canAccelerateSecretProject(vm.st);
+      const isAriaDisabled = actionEl.getAttribute?.('aria-disabled') === 'true';
+      if (isAriaDisabled || !check.ok) {
+        triggerAnimClass(uiState, actionEl, 'anim-shake-x', 420);
+        const msg = resolveInlineSpecialActionError('rush', check, vm.st);
+        if (msg) {
+          const sel = check.reason === 'insufficient_pc'
+            ? '[data-num-key="pc"]'
+            : (check.reason === 'insufficient_treasury'
+                ? '[data-num-key="treasury"]'
+                : '[data-action="rush-project"], [data-policy-menu="secretProject"]');
+          emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
+        }
+        return;
+      }
+      const rect = typeof actionEl.getBoundingClientRect === 'function' ? actionEl.getBoundingClientRect() : null;
+      const res = actions.onRushProject?.(rect);
+      const liveAnchor = res?.completed
+        ? (appEl.querySelector?.('[data-policy-menu="secretProject"]') || actionEl)
+        : (appEl.querySelector?.('[data-action="rush-project"]') || actionEl);
+      if (res && res.ok === false) {
+        triggerAnimClass(uiState, liveAnchor, 'anim-shake-x', 420);
+        return;
+      }
+      triggerAnimClass(uiState, liveAnchor, 'anim-pop', 320);
+    }
   };
 
   const onDocClick = (evt) => {
@@ -3737,10 +3963,16 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
     }
 
     if (slotId === 'secretProject') {
+      const showSecret = Boolean(curProj && curProj !== 'none');
       const wrap = appEl.querySelector?.('[data-hud="secret-progress-wrap"]');
-      if (wrap) setElHidden(wrap, !curProj || curProj === 'none');
+      if (wrap) setElHidden(wrap, !showSecret);
       const barFill = appEl.querySelector?.('[data-bar-key="secretProgress"]');
       if (barFill) barFill.style?.setProperty?.('--bar-pct', `${Math.round(st.secretProgress || 0)}%`);
+      const rushRow = appEl.querySelector?.('[data-hud="secret-rush-row"]');
+      if (rushRow) {
+        const nextRushHtml = showSecret ? renderSecretRushRowInnerHtml(st) : '';
+        if (rushRow.innerHTML !== nextRushHtml) rushRow.innerHTML = nextRushHtml;
+      }
     }
   }
 
@@ -3773,6 +4005,14 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
     } else {
       actionSlot.innerHTML = renderTechRowActionHtml(st, trackId, year);
     }
+  }
+
+  const ubiRow = appEl.querySelector?.('[data-hud="ubi-action-row"]');
+  if (ubiRow) {
+    const showUbi = shouldShowUbiActionRow(st);
+    setElHidden(ubiRow, !showUbi);
+    const nextUbiHtml = showUbi ? renderUbiActionRowInnerHtml(st) : '';
+    if (ubiRow.innerHTML !== nextUbiHtml) ubiRow.innerHTML = nextUbiHtml;
   }
 }
 
@@ -4087,11 +4327,10 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
 
   const metricsPanel = appEl.querySelector?.('[data-hud="metrics-panel"]');
   if (metricsPanel) {
-    const liveSynergies = CAUSAL_GRAPH.evalSynergies(st);
-    const nextSig = liveSynergies.map((s) => s.id).join(',');
+    const payload = buildSynergyStripPayload(st);
     const curStrip = metricsPanel.querySelector?.('[data-hud="synergy-strip"]');
     const prevSig = curStrip?.getAttribute?.('data-synergy-sig') || '';
-    if (liveSynergies.length === 0) {
+    if (!payload) {
       if (curStrip) curStrip.remove?.();
     } else if (!curStrip) {
       const nodes = parseHtmlNodes(doc, renderSynergyStripHtml(st));
@@ -4099,9 +4338,15 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
         metricsPanel.appendChild?.(nodes[0]);
         if (!reduced) triggerAnimClass(uiState, nodes[0], 'is-synergy-pulse', 450);
       }
-    } else if (prevSig !== nextSig) {
-      curStrip.setAttribute?.('data-synergy-sig', nextSig);
-      curStrip.textContent = t('game.synergies', { list: liveSynergies.map((s) => t(`synergy.${s.id}`)).join(' · ') });
+    } else if (prevSig !== payload.sig) {
+      curStrip.setAttribute?.('data-synergy-sig', payload.sig);
+      curStrip.classList?.toggle('is-ramp', payload.isRampOnly);
+      if (payload.ramp) {
+        curStrip.setAttribute?.('data-world-vault-ramp', `${payload.ramp.cur}/${payload.ramp.need}`);
+      } else {
+        curStrip.removeAttribute?.('data-world-vault-ramp');
+      }
+      curStrip.textContent = payload.text;
       if (!reduced) triggerAnimClass(uiState, curStrip, 'is-synergy-pulse', 450);
     }
   }
@@ -4444,6 +4689,22 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
       swissBtn.onclick = () => {
         if (swissBtn.getAttribute?.('aria-disabled') === 'true') return;
         actions.onSpendSwiss?.();
+      };
+    }
+    const ubiBtn = appEl.querySelector('[data-action="enact-ubi"]');
+    if (ubiBtn) {
+      ubiBtn.onclick = () => {
+        if (ubiBtn.getAttribute?.('aria-disabled') === 'true') return;
+        actions.onEnactUbi?.();
+      };
+    }
+    const rushBtn = appEl.querySelector('[data-action="rush-project"]');
+    if (rushBtn) {
+      rushBtn.onclick = () => {
+        if (rushBtn.getAttribute?.('aria-disabled') === 'true') return;
+        actions.onRushProject?.(
+          typeof rushBtn.getBoundingClientRect === 'function' ? rushBtn.getBoundingClientRect() : null,
+        );
       };
     }
     for (const qBtn of appEl.querySelectorAll('[data-quick-policy-slot]')) {

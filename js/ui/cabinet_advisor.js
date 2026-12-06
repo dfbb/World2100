@@ -26,7 +26,11 @@ import {
   TECH_TRACK_IDS,
   SINGULARITY_WONDERS,
 } from '../data/techs.js';
-import { compileCausalGraph } from '../data/causal_graph.js';
+import {
+  WORLD_VAULT_MIN_PRESTIGE,
+  WORLD_VAULT_MAX_DEBT,
+  compileCausalGraph,
+} from '../data/causal_graph.js';
 import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import {
   buildPolicyBriefModel,
@@ -281,6 +285,10 @@ const SYNERGY_DISSENT_ROLES = Object.freeze({
   regime_schizophrenia: ['interior', 'diplomacy', 'broker'],
   immortal_class_riot: ['interior', 'broker', 'diplomacy'],
   cyber_need_distribution: ['interior', 'tech', 'diplomacy'],
+  green_industrial_export: ['finance', 'tech', 'interior'],
+  allied_rd_pact: ['diplomacy', 'tech', 'finance'],
+  cooperative_five_year: ['finance', 'interior', 'tech'],
+  research_bubble: ['finance', 'interior', 'tech'],
 });
 
 const FACTION_DISSENT_ROLES = Object.freeze({
@@ -1772,6 +1780,21 @@ function buildFinanceAdvice(ctx, goal, alert) {
   const { recommendations, addPolicy } = createActionCollector(ctx);
   const taxHavenBad = ['fiscal_black_hole', 'offshore_empty_city'];
   const isNeutral = ctx.policies.diploStance === 'neutral';
+  const worldVaultEligible = isNeutral
+    && ctx.prestige >= WORLD_VAULT_MIN_PRESTIGE
+    && ctx.cumulativeDebt < WORLD_VAULT_MAX_DEBT
+    && ctx.debtHighStreak === 0;
+  const keepTaxHaven = ctx.policies.budgetFocus === 'tax_haven'
+    && (ctx.activeSynIds.has('world_vault') || worldVaultEligible);
+  const keepTechGamble = ctx.policies.budgetFocus === 'tech_gamble'
+    && !ctx.activeSynIds.has('research_bubble')
+    && (
+      ctx.activeSynIds.has('infinite_compute_dividend')
+      || ctx.activeSynIds.has('allied_rd_pact')
+      || (ctx.netFiscal >= 0 && ctx.treasury >= 60)
+    );
+  const keepWelfare = ctx.policies.budgetFocus === 'welfare'
+    && (ctx.activeSynIds.has('cooperative_five_year') || ctx.happiness < 55);
   const currentSecret = ctx.policies.secretProject || 'none';
   const canAbortLow = currentSecret !== 'none' && ctx.secretProgress < SECRET_PROTECT_PROGRESS;
   const canAbortExtreme = currentSecret !== 'none'
@@ -1815,21 +1838,38 @@ function buildFinanceAdvice(ctx, goal, alert) {
       default:
         break;
     }
-  } else if (ctx.netFiscal < 0) {
-    diagnosisKey = 'advisor.base.finance.deficit_watch';
-    diagnosisParams = { val: round1(ctx.netFiscal) };
-    if (isNeutral && ctx.prestige >= 30) {
-      addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
-    }
-    if (ctx.ecology >= 45 && ctx.economy < 65) {
+  } else if (ctx.activeSynIds.has('research_bubble')) {
+    if (ctx.ecology >= 40) {
       addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
     }
     addPolicy('budgetFocus', 'balanced');
+    if (recommendations.length > 0) {
+      diagnosisKey = 'advisor.base.finance.growth_push';
+    }
+  } else if (ctx.netFiscal < 0) {
+    diagnosisKey = 'advisor.base.finance.deficit_watch';
+    diagnosisParams = { val: round1(ctx.netFiscal) };
+    const greenExportReady = (num(ctx.techLevels.fusion, 0) >= 1 || num(ctx.techLevels.robotics, 0) >= 1)
+      && ctx.ecology >= 40;
+    const communeCoopReady = ctx.policies.regimeTrack === 'commune'
+      && ctx.stability >= 50
+      && ctx.ecology >= 36;
+    if (!keepTaxHaven) {
+      if (worldVaultEligible) {
+        addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+      }
+      if ((ctx.ecology >= 45 && ctx.economy < 65) || greenExportReady || communeCoopReady) {
+        addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
+      }
+      if (ctx.policies.budgetFocus !== 'tax_haven' && ctx.policies.budgetFocus !== 'industry') {
+        addPolicy('budgetFocus', 'balanced');
+      }
+    }
   } else if (
     goal.baselineGoalId === 'base_island_haven'
     || goal.baselineGoalId === 'base_prosperity_hub'
   ) {
-    if (isNeutral && ctx.prestige >= 30) {
+    if (worldVaultEligible && !keepTechGamble) {
       if (addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad })) {
         diagnosisKey = 'advisor.base.finance.growth_push';
       }
@@ -1838,13 +1878,37 @@ function buildFinanceAdvice(ctx, goal, alert) {
     goal.baselineGoalId === 'base_developing_catchup'
     || goal.baselineGoalId === 'base_resource_transition'
   ) {
-    if (ctx.ecology >= 45 && ctx.economy < 65) {
+    if (ctx.ecology >= 45 && ctx.economy < 65 && !keepTaxHaven && !keepTechGamble) {
       if (addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] })) {
         diagnosisKey = 'advisor.base.finance.growth_push';
       }
     }
-  } else if (ctx.economy < 60 && ctx.ecology >= 45) {
+  } else if (ctx.economy < 60 && ctx.ecology >= 45 && !keepTaxHaven && !keepTechGamble) {
     if (addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] })) {
+      diagnosisKey = 'advisor.base.finance.growth_push';
+    }
+  }
+
+  if (!alert && recommendations.length === 0) {
+    const isHavenGoalWithVault = worldVaultEligible
+      && (goal.baselineGoalId === 'base_island_haven' || goal.baselineGoalId === 'base_prosperity_hub');
+    const canCommuneIndustry = ctx.policies.regimeTrack === 'commune'
+      && ctx.stability >= 50
+      && ctx.policies.budgetFocus !== 'industry'
+      && ctx.policies.budgetFocus !== 'welfare'
+      && !keepTechGamble
+      && ctx.ecology >= 36;
+    const canGreenExport = ctx.policies.budgetFocus !== 'industry'
+      && !keepTaxHaven
+      && !keepTechGamble
+      && !keepWelfare
+      && !isHavenGoalWithVault
+      && (num(ctx.techLevels.fusion, 0) >= 1 || num(ctx.techLevels.robotics, 0) >= 1)
+      && ctx.ecology >= 40;
+    if (
+      (canCommuneIndustry || canGreenExport)
+      && addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] })
+    ) {
       diagnosisKey = 'advisor.base.finance.growth_push';
     }
   }
@@ -1943,6 +2007,45 @@ function buildMilitaryAdvice(ctx, goal, alert) {
   };
 }
 
+function recommendEligibleTechWonder(ctx, addPolicy) {
+  if ((ctx.policies.secretProject || 'none') !== 'none') return false;
+  if (ctx.treasury < 55 || ctx.bankrupt) return false;
+  const interstellarLvl = num(ctx.techLevels.interstellar, 0);
+  const spaceLvl = num(ctx.techLevels.space, 0);
+  const aiLvl = num(ctx.techLevels.ai, 0);
+  const biotechLvl = num(ctx.techLevels.biotech, 0);
+  const starMinYear = Math.max(2060, num(POLICY_SLOTS.secretProject?.options?.star_ark?.minYear, 2060));
+  const spaceMinYear = Math.max(2034, num(POLICY_SLOTS.secretProject?.options?.space_elevator?.minYear, 2034));
+  const aiMinYear = Math.max(2026, num(POLICY_SLOTS.secretProject?.options?.ai_overlord?.minYear, 2026));
+  const immMinYear = Math.max(2026, num(POLICY_SLOTS.secretProject?.options?.immortality?.minYear, 2026));
+
+  if (ctx.year >= starMinYear && interstellarLvl >= 2 && !hasEntry(ctx.st.wonders, 'star_ark')) {
+    if (addPolicy('secretProject', 'star_ark', { allowEraLocked: false })) return true;
+  }
+  if (ctx.year >= spaceMinYear && spaceLvl >= 2 && !hasEntry(ctx.st.wonders, 'space_elevator')) {
+    if (addPolicy('secretProject', 'space_elevator', { allowEraLocked: false })) return true;
+  }
+  if (ctx.year >= aiMinYear && aiLvl >= 3 && !hasEntry(ctx.st.wonders, 'ai_overlord')) {
+    if (addPolicy('secretProject', 'ai_overlord', { allowEraLocked: false })) return true;
+  }
+  if (
+    ctx.year >= immMinYear
+    && biotechLvl >= 2
+    && ctx.policies.regimeTrack !== 'oligarchy'
+    && !hasEntry(ctx.st.wonders, 'immortality')
+  ) {
+    if (
+      addPolicy('secretProject', 'immortality', {
+        allowEraLocked: false,
+        avoidNegativeSynergies: ['immortal_class_riot'],
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildTechAdvice(ctx, goal, alert) {
   const { recommendations, addPolicy, addTech } = createActionCollector(ctx);
   const canSecret = canSwitchSecretProject(ctx, goal, false);
@@ -1962,26 +2065,34 @@ function buildTechAdvice(ctx, goal, alert) {
         if (canSecret) addPolicy('secretProject', 'space_elevator');
         if (ctx.year >= 2060 && interstellarLvl < 2) addTech('interstellar');
         if (ctx.year >= 2060 && canSecret) addPolicy('secretProject', 'star_ark');
-        if (canTechGamble) addPolicy('budgetFocus', 'tech_gamble');
+        if (canTechGamble) addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
         break;
       case 'tech:sea_level_early':
         if (spaceLvl < 2) addTech('space');
         if (canSecret) addPolicy('secretProject', 'space_elevator');
         addTech('fusion');
-        if (canTechGamble && ctx.treasury > 30) addPolicy('budgetFocus', 'tech_gamble');
+        if (canTechGamble && ctx.treasury > 30) {
+          addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
+        }
         break;
       case 'tech:ecology_cliff':
         if (ctx.year >= 2026) {
           addTech('fusion');
           addTech('biotech');
         } else if (canTechGamble && ctx.treasury > 35 && ctx.tech < 65) {
-          addPolicy('budgetFocus', 'tech_gamble');
+          addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
         }
         break;
       case 'tech:silicon_job_steal':
         if (ctx.year >= 2026) {
+          recommendEligibleTechWonder(ctx, addPolicy);
           addTech('biotech');
           addTech('fusion');
+          if (ctx.year >= 2060 && interstellarLvl < 2) addTech('interstellar');
+          if (spaceLvl < 2) addTech('space');
+          addTech('ai');
+          addTech('space');
+          if (ctx.year >= 2060) addTech('interstellar');
         }
         break;
       default:
@@ -1990,25 +2101,28 @@ function buildTechAdvice(ctx, goal, alert) {
   } else if (ctx.pandemicRecent) {
     diagnosisKey = 'advisor.base.tech.research_push';
     if (ctx.year >= 2026) addTech('biotech');
-    if (canTechGamble && ctx.treasury > 25) addPolicy('budgetFocus', 'tech_gamble');
+    if (canTechGamble && ctx.treasury > 25) {
+      addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
+    }
   } else if (
     ctx.year >= 2026
     && (goal.baselineGoalId === 'base_singularity_sprint' || goal.baselineGoalId === 'base_great_power')
   ) {
+    recommendEligibleTechWonder(ctx, addPolicy);
     const agiReqs = SINGULARITY_WONDERS.agi_dominance.requiredTechLevels;
     const superReqs = SINGULARITY_WONDERS.superhuman_legion.requiredTechLevels;
     if (ctx.agiOpen) {
       if (aiLvl < agiReqs.ai) addTech('ai');
       if (fusionLvl < agiReqs.fusion) addTech('fusion');
       if (fusionLvl >= 2 && canTechGamble && ctx.treasury > 30) {
-        addPolicy('budgetFocus', 'tech_gamble');
+        addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
       }
     } else if (ctx.superhumanOpen) {
       if (num(ctx.techLevels.biotech, 0) < superReqs.biotech) addTech('biotech');
       addTech('fusion');
       addTech('ai');
     }
-    if (canSecret) {
+    if (canSecret && recommendations.length < 2) {
       if (ctx.policies.regimeTrack === 'technocracy' && spaceLvl >= 2) {
         addPolicy('secretProject', 'space_elevator');
       } else if (ctx.policies.regimeTrack === 'commune' && ctx.liberty >= 35 && aiLvl >= 3) {
@@ -2024,17 +2138,44 @@ function buildTechAdvice(ctx, goal, alert) {
         addPolicy('secretProject', 'immortality', { avoidNegativeSynergies: ['immortal_class_riot'] });
       }
     }
+    if (recommendations.length < 2) {
+      const fallbackTracks = [];
+      if (ctx.year >= 2060 && interstellarLvl < 2) fallbackTracks.push('interstellar');
+      if (spaceLvl < 2) fallbackTracks.push('space');
+      if (num(ctx.techLevels.biotech, 0) < 2 && ctx.policies.regimeTrack !== 'oligarchy') {
+        fallbackTracks.push('biotech');
+      }
+      fallbackTracks.push('ai', 'fusion', 'biotech', 'space');
+      if (ctx.year >= 2060) fallbackTracks.push('interstellar');
+      for (const trackId of fallbackTracks) {
+        if (TECH_MINISTER_TRACKS.includes(trackId)) addTech(trackId);
+      }
+    }
+    if (recommendations.length < 2 && ctx.policies.diploStance === 'ally_bloc' && canTechGamble && ctx.treasury >= 35) {
+      addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
+    }
     if (recommendations.length > 0) {
       diagnosisKey = 'advisor.base.tech.singularity_push';
     }
   } else if (ctx.year >= 2026) {
+    recommendEligibleTechWonder(ctx, addPolicy);
     const ordered = [];
     if (ctx.ecology < 55 || goal.baselineGoalId === 'base_resource_transition') ordered.push('fusion');
     if (ctx.happiness < 55) ordered.push('biotech');
+    if (fusionLvl < 2 && ctx.policies.budgetFocus === 'tech_gamble') ordered.push('fusion');
+    if (fusionLvl < 1 && ctx.policies.budgetFocus === 'industry') ordered.push('fusion');
+    if (ctx.year >= 2060 && interstellarLvl < 2) ordered.push('interstellar');
+    if (spaceLvl < 2) ordered.push('space');
+    if (num(ctx.techLevels.biotech, 0) < 2 && ctx.policies.regimeTrack !== 'oligarchy') {
+      ordered.push('biotech');
+    }
     ordered.push('ai', 'fusion', 'space', 'biotech');
     if (ctx.year >= 2060) ordered.push('interstellar');
     for (const trackId of ordered) {
       if (TECH_MINISTER_TRACKS.includes(trackId)) addTech(trackId);
+    }
+    if (recommendations.length < 2 && ctx.policies.diploStance === 'ally_bloc' && canTechGamble && ctx.treasury >= 35) {
+      addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
     }
     if (recommendations.length > 0) {
       diagnosisKey = 'advisor.base.tech.research_push';
@@ -2044,9 +2185,13 @@ function buildTechAdvice(ctx, goal, alert) {
     && ctx.treasury >= 60
     && ctx.netFiscal >= 1.5
     && ctx.tech < 85
-    && (goal.baselineGoalId === 'base_prosperity_hub' || goal.baselineGoalId === 'base_great_power')
+    && (
+      goal.baselineGoalId === 'base_prosperity_hub'
+      || goal.baselineGoalId === 'base_great_power'
+      || ctx.policies.diploStance === 'ally_bloc'
+    )
   ) {
-    if (addPolicy('budgetFocus', 'tech_gamble')) {
+    if (addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] })) {
       diagnosisKey = 'advisor.base.tech.research_push';
     }
   }
@@ -2100,6 +2245,10 @@ function buildDiplomacyAdvice(ctx, goal, alert) {
     if (recommendations.length > 0) diagnosisKey = 'advisor.base.diplomacy.align_shift';
   } else if (ctx.policies.budgetFocus === 'tax_haven' && ctx.policies.diploStance !== 'neutral') {
     if (addPolicy('diploStance', 'neutral')) diagnosisKey = 'advisor.base.diplomacy.align_shift';
+  } else if (ctx.policies.budgetFocus === 'tech_gamble' && ctx.policies.diploStance !== 'ally_bloc') {
+    if (addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad })) {
+      diagnosisKey = 'advisor.base.diplomacy.align_shift';
+    }
   } else if (ctx.year >= 2024 && ctx.military < 30 && ctx.policies.diploStance !== 'ally_bloc') {
     if (addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad })) {
       diagnosisKey = 'advisor.base.diplomacy.align_shift';
@@ -2205,6 +2354,18 @@ function buildInteriorAdvice(ctx, goal, alert) {
       diagnosisKey = 'advisor.base.interior.reform_fit';
     }
   } else if (ctx.happiness < 50 && !ctx.bankrupt && ctx.treasury >= 45 && ctx.netFiscal >= 1) {
+    if (addPolicy('budgetFocus', 'welfare')) {
+      diagnosisKey = 'advisor.base.interior.welfare_push';
+    }
+  } else if (
+    ctx.policies.regimeTrack === 'commune'
+    && ctx.stability >= 50
+    && ctx.policies.budgetFocus !== 'industry'
+    && ctx.policies.budgetFocus !== 'welfare'
+    && !ctx.bankrupt
+    && ctx.treasury >= 45
+    && ctx.netFiscal >= 1
+  ) {
     if (addPolicy('budgetFocus', 'welfare')) {
       diagnosisKey = 'advisor.base.interior.welfare_push';
     }
