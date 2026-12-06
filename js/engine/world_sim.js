@@ -345,6 +345,24 @@ export function getWorldCtx(world, iso3) {
   };
 }
 
+export const WORLD_LOG_LIMIT = 240;
+
+/**
+ * Append a plain serializable event entry to world.worldLog and cap length at WORLD_LOG_LIMIT.
+ * @param {object} world
+ * @param {object} entry
+ */
+export function pushWorldLogEntry(world, entry) {
+  if (!world || !entry || typeof entry !== 'object') return;
+  if (!Array.isArray(world.worldLog)) {
+    world.worldLog = [];
+  }
+  world.worldLog.push({ ...entry });
+  if (world.worldLog.length > WORLD_LOG_LIMIT) {
+    world.worldLog.splice(0, world.worldLog.length - WORLD_LOG_LIMIT);
+  }
+}
+
 /**
  * Initialize a 193-nation WorldState at year 2000.
  * @param {string|null} [playerIso3]
@@ -438,6 +456,12 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
     frontierPerCapita: computeFrontierPerCapita(nationList, 2000, 0),
     annexationCount2000_2026: 0,
     classroomMode: Boolean(opts.classroomMode),
+    worldLog: [],
+    _alertFlags: {
+      doomsday50: false,
+      doomsday75: false,
+      nuclearWinter20: false,
+    },
   };
 
   Object.defineProperty(world, '_nationList', {
@@ -790,7 +814,15 @@ function tryAiSingularityRace(world, nationList, evalYear, rng) {
       }
     }
     if (best && rng.chance(0.08)) {
-      claimSingularityBonus(world, best.iso3, track, rng.int(3, 6));
+      if (claimSingularityBonus(world, best.iso3, track, rng.int(3, 6))) {
+        pushWorldLogEntry(world, {
+          year: evalYear,
+          kind: 'singularity',
+          iso3: best.iso3,
+          track,
+          isPeer: Boolean(best.isPeer),
+        });
+      }
     }
   }
 }
@@ -799,6 +831,9 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
   let newWars = 0;
   let endedWars = 0;
   let annexations = 0;
+  let routineWarLogCount = 0;
+  const isPeerNation = (n) => Boolean(n && (n.isPeer || peerByIso3.has(n.iso3)));
+  const isPlayerNation = (n) => Boolean(n && (n.isPlayer || n.iso3 === world.playerIso3));
 
   // 1. Resolve ongoing wars
   for (let i = 0; i < world.globalWars.length; i++) {
@@ -840,6 +875,14 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       war.status = 'nuclear_end';
       war.endYear = evalYear;
       war.victor = victorSide.iso3;
+      pushWorldLogEntry(world, {
+        year: evalYear,
+        kind: 'war_nuke',
+        victor: victorSide.iso3,
+        target: nukedSide.iso3,
+        winter: Number(world.nuclearWinter.toFixed(1)),
+        involvesPeer: isPeerNation(victorSide) || isPeerNation(nukedSide),
+      });
       releaseSingularityIfHeld(world, nukedSide.iso3);
       if (peerByIso3.has(nukedSide.iso3)) {
         markPeerDeadFromWorld(peerByIso3.get(nukedSide.iso3), evalYear, 'nuked', null);
@@ -907,6 +950,13 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       }
       war.outcome = 'annexation';
       annexations += 1;
+      pushWorldLogEntry(world, {
+        year: evalYear,
+        kind: 'war_annex',
+        victor: victor.iso3,
+        loser: loser.iso3,
+        involvesPeer: isPeerNation(victor) || isPeerNation(loser),
+      });
     } else {
       // Reparations / stalemate settlement
       const transfer = Math.round(loser.gdp * 0.03);
@@ -932,6 +982,18 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
         warsFoughtDelta: 1,
       });
       war.outcome = 'treaty';
+      const involvesPeer = isPeerNation(victor) || isPeerNation(loser);
+      const involvesPlayer = isPlayerNation(victor) || isPlayerNation(loser);
+      if (involvesPeer || involvesPlayer || routineWarLogCount < 3) {
+        if (!involvesPeer && !involvesPlayer) routineWarLogCount += 1;
+        pushWorldLogEntry(world, {
+          year: evalYear,
+          kind: 'war_treaty',
+          victor: victor.iso3,
+          loser: loser.iso3,
+          involvesPeer,
+        });
+      }
     }
 
     victor.atWarWith = null;
@@ -1011,6 +1073,18 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
         });
         ongoingCount += 1;
         newWars += 1;
+        const involvesPeer = isPeerNation(att) || isPeerNation(bestTarget);
+        const involvesPlayer = isPlayerNation(att) || isPlayerNation(bestTarget);
+        if (involvesPeer || involvesPlayer || routineWarLogCount < 3) {
+          if (!involvesPeer && !involvesPlayer) routineWarLogCount += 1;
+          pushWorldLogEntry(world, {
+            year: evalYear,
+            kind: 'war_start',
+            attacker: att.iso3,
+            defender: bestTarget.iso3,
+            involvesPeer,
+          });
+        }
       }
     }
   }
@@ -1024,6 +1098,12 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
       n.status = 'submerged';
       n.atWarWith = null;
       releaseSingularityIfHeld(world, n.iso3);
+      pushWorldLogEntry(world, {
+        year: evalYear,
+        kind: 'nation_submerged',
+        iso3: n.iso3,
+        isPeer: isPeerNation(n),
+      });
       continue;
     }
 
@@ -1033,6 +1113,12 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
         n.status = 'dissolved';
         n.atWarWith = null;
         releaseSingularityIfHeld(world, n.iso3);
+        pushWorldLogEntry(world, {
+          year: evalYear,
+          kind: 'nation_dissolved',
+          iso3: n.iso3,
+          isPeer: isPeerNation(n),
+        });
       }
     } else {
       n._lowStabStreak = 0;
@@ -1053,6 +1139,16 @@ function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng)
 export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null) {
   if (!world || !world.nations) {
     throw new Error('WorldState is required');
+  }
+  if (!Array.isArray(world.worldLog)) {
+    world.worldLog = [];
+  }
+  if (!world._alertFlags || typeof world._alertFlags !== 'object') {
+    world._alertFlags = {
+      doomsday50: false,
+      doomsday75: false,
+      nuclearWinter20: false,
+    };
   }
   const nationList = getNationList(world);
   world.year = Number(world.year ?? 2000) + 1;
@@ -1164,6 +1260,35 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
   avgEco = activeCount > 0 ? avgEco / activeCount : 50;
   const ecoRisk = avgEco < 45 ? (45 - avgEco) * 0.6 : 0;
   world.doomsdayClock = Number(clamp(12 + ongoingCount * 5 + world.nuclearWinter * 0.75 + ecoRisk, 5, 100).toFixed(1));
+
+  const alertFlags = world._alertFlags;
+  if (world.doomsdayClock >= 50 && !alertFlags.doomsday50) {
+    alertFlags.doomsday50 = true;
+    pushWorldLogEntry(world, {
+      year: evalYear,
+      kind: 'global_alert',
+      alertKind: 'doomsday_50',
+      value: world.doomsdayClock,
+    });
+  }
+  if (world.doomsdayClock >= 75 && !alertFlags.doomsday75) {
+    alertFlags.doomsday75 = true;
+    pushWorldLogEntry(world, {
+      year: evalYear,
+      kind: 'global_alert',
+      alertKind: 'doomsday_75',
+      value: world.doomsdayClock,
+    });
+  }
+  if (world.nuclearWinter >= 20 && !alertFlags.nuclearWinter20) {
+    alertFlags.nuclearWinter20 = true;
+    pushWorldLogEntry(world, {
+      year: evalYear,
+      kind: 'global_alert',
+      alertKind: 'nuclear_winter_20',
+      value: Number(world.nuclearWinter.toFixed(1)),
+    });
+  }
 
   return {
     year: evalYear,

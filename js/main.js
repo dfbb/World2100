@@ -25,6 +25,7 @@ import {
   applyPendingPeerSync,
   refreshRankings,
   getWorldCtx,
+  pushWorldLogEntry,
 } from './engine/world_sim.js';
 import {
   createPeers,
@@ -132,6 +133,12 @@ function restorePeersSnapshot(serializedPeers, excludeIso3, rngSeed) {
 
 function restoreWorldSnapshot(snap, playerIso3, rngSeed) {
   const w = structuredClone(snap);
+  if (!Array.isArray(w.worldLog)) {
+    w.worldLog = [];
+  }
+  if (!w._alertFlags || typeof w._alertFlags !== 'object') {
+    w._alertFlags = { doomsday50: false, doomsday75: false, nuclearWinter20: false };
+  }
   const nationList = COUNTRIES_193.map((c) => w.nations[c.iso3]).filter(Boolean);
   for (const n of nationList) {
     n.isPlayer = false;
@@ -164,6 +171,11 @@ function restoreWorldSnapshot(snap, playerIso3, rngSeed) {
 export class GameController {
   constructor(options = {}) {
     this._timerApi = options.timerApi || getDefaultTimerApi();
+    this._nowFn = typeof options.nowFn === 'function'
+      ? options.nowFn
+      : () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now());
     this._storage = options.storage !== undefined ? options.storage : getDefaultStorage();
     const rawSeed = options.rngSeed;
     const hasSeed = rawSeed !== undefined
@@ -204,6 +216,13 @@ export class GameController {
     this._timerKind = null;
     this._stepTimerId = null;
     this._stepToken = 0;
+    this._stepping = false;
+    this.runToken = 0;
+    this._actionSeq = 0;
+    this.lastActionMeta = Object.freeze({ kind: 'init', seq: 0 });
+    this._yearBaseProgress = 0;
+    this._yearTickStartedAt = null;
+    this._yearTickDurationMs = BASE_YEAR_INTERVAL_MS;
     this.pendingMedia = {
       eventId: null,
       keys: {
@@ -231,6 +250,60 @@ export class GameController {
     } catch {
       // Ignore storage errors
     }
+  }
+
+  _now() {
+    const val = Number(this._nowFn());
+    return Number.isFinite(val) ? val : Date.now();
+  }
+
+  _getTickDurationMs(speed = this.speed) {
+    return Math.max(40, Math.round(BASE_YEAR_INTERVAL_MS / Math.max(1, Number(speed) || 1)));
+  }
+
+  _setLastAction(meta) {
+    this._actionSeq += 1;
+    this.lastActionMeta = Object.freeze({
+      ...meta,
+      seq: this._actionSeq,
+    });
+    return this.lastActionMeta;
+  }
+
+  _resetYearClockProgress(startedAt = null) {
+    this._yearBaseProgress = 0;
+    this._yearTickStartedAt = startedAt;
+  }
+
+  _getYearClock() {
+    const year = Number(this.st?.year ?? 2000);
+    const ended = Boolean(this.st && (this.screen === 'end' || this.st.dead || year >= 2100));
+    const stepping = Boolean(!ended && this._stepping);
+    const waiting = Boolean(!ended && (this.awaitChoice || this.pendingEvent !== null || this.pendingReflectYear !== null));
+    const running = Boolean(
+      !ended
+      && !this.paused
+      && !waiting
+      && !stepping
+      && this.screen === 'game'
+      && this.timer !== null
+      && this._timerKind === 'interval',
+    );
+    const durationMs = running && Number.isFinite(this._yearTickDurationMs)
+      ? this._yearTickDurationMs
+      : this._getTickDurationMs(this.speed);
+    return {
+      year,
+      running,
+      paused: Boolean(this.paused),
+      waiting,
+      stepping,
+      ended,
+      speed: this.speed,
+      baseProgress: Number(this._yearBaseProgress || 0),
+      startedAt: running ? this._yearTickStartedAt : null,
+      durationMs,
+    };
   }
 
   _emitRender() {
@@ -261,11 +334,18 @@ export class GameController {
       reducedMotion: isReducedMotion(),
       selfStack: this.selfStack,
       pendingMedia: this.pendingMedia,
+      runToken: this.runToken,
+      lastActionMeta: this.lastActionMeta,
+      yearClock: this._getYearClock(),
     };
   }
 
   goHome() {
     this.stopLoop();
+    this.runToken += 1;
+    this._resetYearClockProgress(null);
+    this._yearTickDurationMs = this._getTickDurationMs(this.speed);
+    this._setLastAction({ kind: 'home' });
     stopAllFx();
     closeNewspaperModal();
     closeSimpleModal();
@@ -290,6 +370,7 @@ export class GameController {
   openDossier(iso3) {
     if (!COUNTRIES_BY_ISO3[iso3]) return { ok: false, reason: 'invalid_iso3' };
     this.stopLoop();
+    this._resetYearClockProgress(null);
     this.selectedIso3 = iso3;
     this.screen = 'dossier';
     applyEraTheme(2000, 0);
@@ -321,6 +402,10 @@ export class GameController {
   startGame(iso3 = this.selectedIso3) {
     const targetIso = COUNTRIES_BY_ISO3[iso3] ? iso3 : COUNTRIES_193[0].iso3;
     this.stopLoop();
+    this.runToken += 1;
+    this._resetYearClockProgress(null);
+    this._yearTickDurationMs = this._getTickDurationMs(this.speed);
+    this._setLastAction({ kind: 'start', iso3: targetIso });
     stopAllFx();
     this.selfStack.length = 0;
     this.worldSnapshots.clear();
@@ -355,8 +440,8 @@ export class GameController {
     };
 
     applyEraTheme(this.st.year, this.world.nuclearWinter);
-    this._emitRender();
     this.startLoop();
+    this._emitRender();
     return { ok: true, iso3: targetIso };
   }
 
@@ -371,6 +456,21 @@ export class GameController {
 
   stopLoop() {
     this._stepToken += 1;
+    this._stepping = false;
+    if (
+      this.timer !== null
+      && this._timerKind === 'interval'
+      && this._yearTickStartedAt !== null
+      && this._yearTickDurationMs > 0
+    ) {
+      const elapsedFrac = Math.max(
+        0,
+        Math.min(0.99, (this._now() - this._yearTickStartedAt) / this._yearTickDurationMs),
+      );
+      const base = Math.max(0, Math.min(0.99, Number(this._yearBaseProgress) || 0));
+      this._yearBaseProgress = Math.max(0, Math.min(0.99, base + (1 - base) * elapsedFrac));
+    }
+    this._yearTickStartedAt = null;
     if (this.timer !== null) {
       if (this._timerKind === 'timeout') {
         this._timerApi.clearTimeout(this.timer);
@@ -400,7 +500,9 @@ export class GameController {
     ) {
       return false;
     }
-    const ms = Math.max(40, Math.round(BASE_YEAR_INTERVAL_MS / Math.max(1, Number(this.speed) || 1)));
+    const ms = this._getTickDurationMs(this.speed);
+    this._yearTickDurationMs = ms;
+    this._yearTickStartedAt = this._now();
     this._timerKind = 'interval';
     this.timer = this._timerApi.setInterval(() => this.tickYear(), ms);
     return true;
@@ -417,6 +519,7 @@ export class GameController {
       return;
     }
     this.speed = valid;
+    this._setLastAction({ kind: 'speed', speed: valid });
     if (
       this.screen === 'game'
       && !this.awaitChoice
@@ -427,6 +530,8 @@ export class GameController {
     ) {
       this.paused = false;
       this.startLoop();
+    } else {
+      this._yearTickDurationMs = this._getTickDurationMs(valid);
     }
     this._emitRender();
   }
@@ -434,12 +539,14 @@ export class GameController {
   pause() {
     this.paused = true;
     this.stopLoop();
+    this._setLastAction({ kind: 'pause' });
     this._emitRender();
   }
 
   resume() {
     this.paused = false;
     this.startLoop();
+    this._setLastAction({ kind: 'resume' });
     this._emitRender();
   }
 
@@ -469,32 +576,67 @@ export class GameController {
   }
 
   switchPolicy(slot, value) {
-    if (!this.st || this.st.dead) return { ok: false, reason: 'invalid_state' };
+    if (!this.st || this.st.dead) {
+      this._setLastAction({ kind: 'policy_fail', slot, value, reason: 'invalid_state' });
+      return { ok: false, reason: 'invalid_state' };
+    }
+    const prevSecretProgress = slot === 'secretProject' ? Number(this.st.secretProgress ?? 0) : 0;
     const res = simSwitchPolicy(this.st, slot, value);
     if (res.ok) {
+      const meta = {
+        kind: 'policy',
+        slot,
+        value,
+        pcCost: res.pcCost ?? 0,
+      };
+      if (slot === 'secretProject' && prevSecretProgress > 0) {
+        meta.secretResetFrom = prevSecretProgress;
+      }
+      this._setLastAction(meta);
       this.st.historyLog.push({ year: this.st.year, kind: 'policy', slot, value });
       if (this.world?.nations?.[this.st.iso3]) {
         syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
       }
       this._emitRender();
+    } else {
+      this._setLastAction({ kind: 'policy_fail', slot, value, reason: res.reason });
     }
     return res;
   }
 
   upgradeTechTrack(trackId) {
-    if (!this.st || this.st.dead) return { ok: false, reason: 'invalid_state' };
+    if (!this.st || this.st.dead) {
+      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'invalid_state' });
+      return { ok: false, reason: 'invalid_state' };
+    }
     const track = TECH_TRACKS[trackId];
-    if (!track) return { ok: false, reason: 'invalid_track' };
+    if (!track) {
+      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'invalid_track' });
+      return { ok: false, reason: 'invalid_track' };
+    }
     const year = Number(this.st.year ?? 2000);
-    if (!isTechTrackUnlocked(trackId, year)) return { ok: false, reason: 'era_locked' };
+    if (!isTechTrackUnlocked(trackId, year)) {
+      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'era_locked' });
+      return { ok: false, reason: 'era_locked' };
+    }
     const lvl = Number(this.st.techLevels?.[trackId] ?? 0);
-    if (lvl >= track.maxLevel) return { ok: false, reason: 'max_level' };
+    if (lvl >= track.maxLevel) {
+      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'max_level' });
+      return { ok: false, reason: 'max_level' };
+    }
     const reqTech = track.minTechByLevel[lvl];
     const cost = track.treasuryCostByLevel[lvl];
-    if (Number(this.st.tech ?? 0) < reqTech) return { ok: false, reason: 'tech_low' };
-    if (Number(this.st.treasury ?? 0) < cost) return { ok: false, reason: 'treasury_low' };
+    if (Number(this.st.tech ?? 0) < reqTech) {
+      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'tech_low' });
+      return { ok: false, reason: 'tech_low' };
+    }
+    if (Number(this.st.treasury ?? 0) < cost) {
+      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'treasury_low' });
+      return { ok: false, reason: 'treasury_low' };
+    }
 
     applyEffects(this.st, { treasury: -cost, techTrack: { [trackId]: 1 } });
+    this._setLastAction({ kind: 'tech', trackId });
     this.st.historyLog.push({ year, kind: 'tech_upgrade', trackId, level: lvl + 1 });
     if (this.world?.nations?.[this.st.iso3]) {
       syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
@@ -504,9 +646,23 @@ export class GameController {
   }
 
   spendBlackMoney(amount = 8, reasonKey = 'secret.appease', factionId = null) {
-    if (!this.st || this.st.dead) return { ok: false, reason: 'invalid_state' };
+    if (!this.st || this.st.dead) {
+      this._setLastAction({
+        kind: 'swiss_fail',
+        ...(factionId ? { factionId } : {}),
+        reason: 'invalid_state',
+      });
+      return { ok: false, reason: 'invalid_state' };
+    }
     const res = spendSwissFund(this.st, amount, reasonKey);
-    if (!res.ok) return res;
+    if (!res.ok) {
+      this._setLastAction({
+        kind: 'swiss_fail',
+        ...(factionId ? { factionId } : {}),
+        reason: res.reason,
+      });
+      return res;
+    }
 
     if (factionId && this.st.factions && factionId in this.st.factions) {
       applyEffects(this.st, {}, { [factionId]: 14 });
@@ -519,6 +675,10 @@ export class GameController {
         applyEffects(this.st, { stability: 2 }, { [lowest]: 10 });
       }
     }
+    this._setLastAction({
+      kind: 'swiss',
+      ...(factionId ? { factionId } : {}),
+    });
     this._emitRender();
     return res;
   }
@@ -563,16 +723,17 @@ export class GameController {
     const res = this._applyEventResolution(ev, optionKey);
     this.pendingEvent = null;
     this.awaitChoice = false;
+    this._setLastAction({ kind: 'choice' });
 
     if (this.st.dead || Number(this.st.year) >= 2100) {
       this._enterEnd();
       return { ...res, ended: true };
     }
 
-    this._emitRender();
     if (!this.paused) {
       this.startLoop();
     }
+    this._emitRender();
     return res;
   }
 
@@ -597,6 +758,8 @@ export class GameController {
       }
     }
 
+    this._setLastAction({ kind: 'reflect' });
+
     if (this._deferredEvent) {
       const ev = this._deferredEvent;
       this._deferredEvent = null;
@@ -609,11 +772,132 @@ export class GameController {
     }
 
     this.awaitChoice = false;
-    this._emitRender();
     if (!this.paused && this.screen === 'game' && !this.st.dead && Number(this.st.year) < 2100) {
       this.startLoop();
     }
+    this._emitRender();
     return { ok: true, year, deferredEventOpened: false };
+  }
+
+  _collectPeerWorldLogs(peerPreStep, targetYear) {
+    if (!this.world || !Array.isArray(this.peers)) return;
+    for (const peer of this.peers) {
+      if (!peer || !peer.state) continue;
+      const iso3 = peer.iso3 || peer.state.iso3;
+      const snap = iso3 ? peerPreStep.get(iso3) : null;
+      if (!snap) continue;
+
+      const newHistory = Array.isArray(peer.state.historyLog)
+        ? peer.state.historyLog.slice(snap.historyLen)
+        : [];
+      for (const entry of newHistory) {
+        if (!entry) continue;
+        if (entry.kind === 'bankruptcy') {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'peer_bankruptcy',
+            iso3,
+            bankruptCount: Number(entry.bankruptCount ?? peer.state.bankruptCount ?? 1),
+            isPeer: true,
+          });
+        } else if (entry.kind === 'coup_reset') {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'peer_coup',
+            iso3,
+            factionId: entry.factionId,
+            regime: entry.regime,
+            isPeer: true,
+          });
+        } else if (entry.kind === 'ultimatum') {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'peer_ultimatum',
+            iso3,
+            factionId: entry.factionId,
+            isPeer: true,
+          });
+        } else if (entry.kind === 'scandal_leak') {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'peer_scandal',
+            iso3,
+            ledgerCount: Number(entry.ledgerCount ?? peer.state.secretLedger?.length ?? 0),
+            isPeer: true,
+          });
+        } else if (entry.kind === 'secret_project_complete') {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'peer_project',
+            iso3,
+            projectId: entry.projectId,
+            isPeer: true,
+          });
+        }
+      }
+
+      const newRegimes = Array.isArray(peer.state.regimeChanges)
+        ? peer.state.regimeChanges.slice(snap.regimeLen)
+        : [];
+      for (const rc of newRegimes) {
+        if (!rc) continue;
+        pushWorldLogEntry(this.world, {
+          year: targetYear,
+          kind: 'peer_regime',
+          iso3,
+          from: rc.from,
+          to: rc.to,
+          isPeer: true,
+        });
+      }
+
+      const nextRank = Number(this.world.powerRankMap?.[iso3] ?? this.world.nations?.[iso3]?.powerRank ?? 0);
+      if (snap.powerRank >= 1 && nextRank >= 1 && Math.abs(nextRank - snap.powerRank) >= 10) {
+        pushWorldLogEntry(this.world, {
+          year: targetYear,
+          kind: 'peer_rank_jump',
+          iso3,
+          rankBefore: Math.round(snap.powerRank),
+          rankAfter: Math.round(nextRank),
+          isPeer: true,
+        });
+      }
+
+      if (!snap.singularityTrack && peer.state.singularityTrack) {
+        const track = peer.state.singularityTrack;
+        const alreadyLogged = (this.world.worldLog || []).some(
+          (e) => e.year === targetYear && e.kind === 'singularity' && e.iso3 === iso3 && e.track === track,
+        );
+        if (!alreadyLogged) {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'singularity',
+            iso3,
+            track,
+            isPeer: true,
+          });
+        }
+      }
+
+      if (!snap.dead && (peer.dead || peer.state.dead)) {
+        const killedInWorldLog = (this.world.worldLog || []).some(
+          (e) => e.year === targetYear && (
+            (e.kind === 'war_annex' && e.loser === iso3)
+            || (e.kind === 'war_nuke' && e.target === iso3)
+            || ((e.kind === 'nation_submerged' || e.kind === 'nation_dissolved') && e.iso3 === iso3)
+          ),
+        );
+        if (!killedInWorldLog) {
+          pushWorldLogEntry(this.world, {
+            year: targetYear,
+            kind: 'peer_death',
+            iso3,
+            reason: peer.deathReason || peer.state.deathReason || 'dissolved',
+            isPeer: true,
+          });
+        }
+      }
+    }
   }
 
   _captureWorldSnapshots(targetYear) {
@@ -636,6 +920,7 @@ export class GameController {
 
   _enterEnd() {
     this.stopLoop();
+    this._resetYearClockProgress(null);
     this.awaitChoice = false;
     this.pendingEvent = null;
     this.pendingReflectYear = null;
@@ -682,6 +967,19 @@ export class GameController {
     const prevSingularity = this.st.singularityTrack || null;
     const prevPowerRank = Number(this.st.powerRank);
     const prevLogLen = (this.st.historyLog || []).length;
+    const peerPreStep = new Map();
+    for (const peer of this.peers || []) {
+      if (!peer || !peer.state) continue;
+      const iso3 = peer.iso3 || peer.state.iso3;
+      if (!iso3) continue;
+      peerPreStep.set(iso3, {
+        historyLen: Array.isArray(peer.state.historyLog) ? peer.state.historyLog.length : 0,
+        regimeLen: Array.isArray(peer.state.regimeChanges) ? peer.state.regimeChanges.length : 0,
+        powerRank: Number(this.world?.powerRankMap?.[iso3] ?? this.world?.nations?.[iso3]?.powerRank ?? 0),
+        singularityTrack: peer.state.singularityTrack || null,
+        dead: Boolean(peer.dead || peer.state.dead),
+      });
+    }
 
     stepCountryYear(this.st, {
       ...this.world.getWorldCtx(this.st.iso3),
@@ -721,6 +1019,9 @@ export class GameController {
       applyPendingPeerSync(this.st, pn, this.world.frontierPerCapita);
     }
 
+    this._collectPeerWorldLogs(peerPreStep, targetYear);
+    this._setLastAction({ kind: 'year' });
+
     if (!this.autoMode && !this._suppressRender) {
       for (const entry of (this.st.historyLog || []).slice(prevLogLen)) {
         if (entry?.kind === 'secret_project_complete') {
@@ -747,13 +1048,15 @@ export class GameController {
 
     const { majorEvent, logs, worldHeadlines = [], mediaKeys } = pickYearlyEvents(this.st, this.world, stepRng);
     for (const headlineEv of worldHeadlines) {
-      this.st.historyLog.push({
+      const headlineEntry = {
         year: this.st.year,
         kind: 'world_headline',
         eventId: headlineEv.id,
         category: headlineEv.category || null,
         subtype: headlineEv.subtype || null,
-      });
+      };
+      this.st.historyLog.push(headlineEntry);
+      pushWorldLogEntry(this.world, headlineEntry);
     }
     for (const logEv of logs) {
       const { deltas } = applyAmbientLog(this.st, logEv);
@@ -782,6 +1085,7 @@ export class GameController {
           this._deferredEvent = majorEvent;
         }
         this.stopLoop();
+        this._resetYearClockProgress(null);
         this.pendingReflectYear = targetYear;
         this.awaitChoice = true;
         this._emitRender();
@@ -800,6 +1104,7 @@ export class GameController {
         }
       } else {
         this.stopLoop();
+        this._resetYearClockProgress(null);
         this.pendingEvent = majorEvent;
         this.awaitChoice = true;
         this._emitRender();
@@ -809,6 +1114,8 @@ export class GameController {
       }
     }
 
+    const activeInterval = this.timer !== null && this._timerKind === 'interval' && !this.paused;
+    this._resetYearClockProgress(activeInterval ? this._now() : null);
     this._emitRender();
     return { ok: true, year: targetYear };
   }
@@ -818,6 +1125,7 @@ export class GameController {
     if (this._stepTimerId !== null && !instant) {
       this.paused = true;
       this.stopLoop();
+      this._setLastAction({ kind: 'step_cancel' });
       this._emitRender();
       return {
         ok: true,
@@ -861,6 +1169,8 @@ export class GameController {
         this._suppressRender = false;
       }
 
+      this._stepping = false;
+      this._setLastAction({ kind: 'step_instant' });
       this._emitRender();
       return {
         ok: true,
@@ -897,15 +1207,28 @@ export class GameController {
         this._enterEnd();
         return;
       }
-      if (!canContinue()) return;
+      if (!canContinue()) {
+        this._stepping = false;
+        this._emitRender();
+        return;
+      }
       guard += 1;
       this.advanceOneYear();
       if (canContinue()) {
         this._stepTimerId = this._timerApi.setTimeout(runStep, STEP_TO_CHOICE_INTERVAL_MS);
+      } else if (this._stepping) {
+        this._stepping = false;
+        if (!this.awaitChoice && this.screen === 'game') {
+          this._emitRender();
+        }
       }
     };
 
+    this._stepping = true;
+    this._resetYearClockProgress(null);
+    this._setLastAction({ kind: 'step_start' });
     this._stepTimerId = this._timerApi.setTimeout(runStep, STEP_TO_CHOICE_INTERVAL_MS);
+    this._emitRender();
     return {
       ok: true,
       stepping: true,
@@ -933,6 +1256,10 @@ export class GameController {
     }
 
     this.stopLoop();
+    this.runToken += 1;
+    this._resetYearClockProgress(null);
+    this._yearTickDurationMs = this._getTickDurationMs(this.speed);
+    this._setLastAction({ kind: 'experience_peer' });
     this.selfStack.push({
       st: this.st,
       world: this.world,
@@ -969,6 +1296,9 @@ export class GameController {
       const cloned = cloneWorldSnapshot(this.world);
       cloned.year = snap.year;
       cloned.era = getEraFromYear(snap.year);
+      if (Array.isArray(cloned.worldLog)) {
+        cloned.worldLog = cloned.worldLog.filter((e) => Number(e?.year ?? 0) <= snap.year);
+      }
       this.world = restoreWorldSnapshot(cloned, restored.iso3, this._baseSeed);
       this.peers = (this.peers || []).filter((p) => p.iso3 !== restored.iso3 && Number(p.state?.year ?? 2000) <= snap.year);
     } else {
@@ -1012,6 +1342,10 @@ export class GameController {
       return { ok: false, reason: 'empty_stack' };
     }
     this.stopLoop();
+    this.runToken += 1;
+    this._resetYearClockProgress(null);
+    this._yearTickDurationMs = this._getTickDurationMs(this.speed);
+    this._setLastAction({ kind: 'exit_experience' });
     stopAllFx();
     closeNewspaperModal();
     closeSimpleModal();

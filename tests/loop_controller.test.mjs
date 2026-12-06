@@ -9,7 +9,8 @@ import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { BOTTOM_50_POP_ISO3, evaluateEnding } from '../js/data/endings.js';
 import { initI18n, setLang } from '../js/i18n/index.js';
 import { createCountryState, addInertia, stepCountryYear } from '../js/engine/sim.js';
-import { createWorldState, stepWorldYear, refreshRankings } from '../js/engine/world_sim.js';
+import { createWorldState, stepWorldYear, refreshRankings, claimSingularityBonus } from '../js/engine/world_sim.js';
+import * as worldSim from '../js/engine/world_sim.js';
 import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
 
@@ -1029,5 +1030,661 @@ describe('v6-P1 animated 40ms stepToChoice, ambient deltas, worldHeadlines, and 
         delete globalThis.localStorage;
       }
     }
+  });
+});
+
+describe('Task 3: world.worldLog milestones and GameController yearClock / runToken telemetry', () => {
+  it('tracks yearClock with injected nowFn across start/pause/resume/setSpeed/rollover, preserves single timer on policy/tech/swiss actions, and exposes immutable lastActionMeta', async () => {
+    await initI18n('en');
+    let fakeNow = 1000;
+    const timers = createFakeTimers();
+    const vms = [];
+    const ctrl = new GameController({
+      rngSeed: 202605,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+      nowFn: () => fakeNow,
+      onRender: (vm) => vms.push(vm),
+    });
+
+    ctrl.startGame('SGP');
+    assert.equal(ctrl.runToken, 1);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].ms, 2500);
+    const startVm = vms.at(-1);
+    assert.equal(startVm.runToken, 1);
+    assert.deepEqual(startVm.lastActionMeta, { kind: 'start', seq: 1, iso3: 'SGP' });
+    assert.deepEqual(startVm.yearClock, {
+      year: 2000,
+      running: true,
+      paused: false,
+      waiting: false,
+      stepping: false,
+      ended: false,
+      speed: 1,
+      baseProgress: 0,
+      startedAt: 1000,
+      durationMs: 2500,
+    });
+
+    // Advance +1250ms and pause -> baseProgress freezes at 0.5
+    fakeNow += 1250;
+    ctrl.pause();
+    const pauseVm = vms.at(-1);
+    assert.equal(pauseVm.yearClock.running, false);
+    assert.equal(pauseVm.yearClock.paused, true);
+    assert.equal(pauseVm.yearClock.startedAt, null);
+    assert.equal(pauseVm.yearClock.durationMs, 2500);
+    assert.equal(pauseVm.yearClock.baseProgress, 0.5);
+    assert.equal(startVm.lastActionMeta.kind, 'start', 'Previous lastActionMeta reference must never be mutated');
+    assert.notEqual(pauseVm.lastActionMeta, startVm.lastActionMeta);
+
+    // Resume at t=5000 -> keeps baseProgress 0.5, refreshes startedAt=5000
+    fakeNow = 5000;
+    ctrl.resume();
+    const resumeVm = vms.at(-1);
+    assert.equal(resumeVm.yearClock.running, true);
+    assert.equal(resumeVm.yearClock.paused, false);
+    assert.equal(resumeVm.yearClock.baseProgress, 0.5);
+    assert.equal(resumeVm.yearClock.startedAt, 5000);
+    assert.equal(resumeVm.yearClock.durationMs, 2500);
+
+    // Change speed to 2x at t=5500 -> baseProgress = 0.5 + 0.5 * 0.2 = 0.6, durationMs = 1250
+    fakeNow = 5500;
+    ctrl.setSpeed(2);
+    const speedVm = vms.at(-1);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][1].ms, 1250);
+    assert.equal(speedVm.yearClock.running, true);
+    assert.equal(speedVm.yearClock.speed, 2);
+    assert.equal(speedVm.yearClock.durationMs, 1250);
+    assert.equal(speedVm.yearClock.startedAt, 5500);
+    assert.ok(Math.abs(speedVm.yearClock.baseProgress - 0.6) < 1e-9, `Expected 0.6, got ${speedVm.yearClock.baseProgress}`);
+
+    // Successful policy switch preserves running interval timerId and startedAt
+    fakeNow = 5700;
+    const runningTimerId = timers.activeEntries()[0][0];
+    const polOk = ctrl.switchPolicy('budgetFocus', 'industry');
+    assert.equal(polOk.ok, true);
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.getViewModel().yearClock.startedAt, 5500);
+    assert.equal(ctrl.lastActionMeta.kind, 'policy');
+    assert.equal(ctrl.lastActionMeta.slot, 'budgetFocus');
+    assert.equal(ctrl.lastActionMeta.value, 'industry');
+    assert.ok(ctrl.lastActionMeta.pcCost > 0);
+
+    // Failed policy switch does NOT emit render, does NOT kill timer, records policy_fail
+    const prevRenderCount = vms.length;
+    ctrl.st.pc = 0;
+    const polFail = ctrl.switchPolicy('budgetFocus', 'welfare');
+    assert.equal(polFail.ok, false);
+    assert.equal(polFail.reason, 'insufficient_pc');
+    assert.equal(vms.length, prevRenderCount, 'Failed switchPolicy must not emit render');
+    assert.equal(timers.activeCount(), 1);
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.lastActionMeta.kind, 'policy_fail');
+    assert.equal(ctrl.lastActionMeta.reason, 'insufficient_pc');
+
+    // Secret project switch records secretResetFrom when resetting non-zero progress
+    ctrl.st.pc = 10;
+    ctrl.st.policies.secretProject = 'nuke';
+    ctrl.st.secretProgress = 42;
+    const secOk = ctrl.switchPolicy('secretProject', 'none');
+    assert.equal(secOk.ok, true);
+    assert.equal(ctrl.lastActionMeta.kind, 'policy');
+    assert.equal(ctrl.lastActionMeta.secretResetFrom, 42);
+
+    // upgradeTechTrack fail/ok preserves running timer
+    const countBeforeTech = vms.length;
+    const techEraFail = ctrl.upgradeTechTrack('ai');
+    assert.equal(techEraFail.ok, false);
+    assert.equal(techEraFail.reason, 'era_locked');
+    assert.equal(vms.length, countBeforeTech, 'Failed upgradeTechTrack must not emit render');
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.lastActionMeta.kind, 'tech_fail');
+    assert.equal(ctrl.lastActionMeta.trackId, 'ai');
+    assert.equal(ctrl.lastActionMeta.reason, 'era_locked');
+
+    ctrl.st.year = 2026;
+    ctrl.st.tech = 200;
+    ctrl.st.treasury = 0;
+    const techFail = ctrl.upgradeTechTrack('ai');
+    assert.equal(techFail.ok, false);
+    assert.equal(techFail.reason, 'treasury_low');
+    assert.equal(vms.length, countBeforeTech, 'Failed upgradeTechTrack must not emit render');
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.lastActionMeta.kind, 'tech_fail');
+    assert.equal(ctrl.lastActionMeta.trackId, 'ai');
+    assert.equal(ctrl.lastActionMeta.reason, 'treasury_low');
+
+    ctrl.st.treasury = 500;
+    const techOk = ctrl.upgradeTechTrack('ai');
+    assert.equal(techOk.ok, true);
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.lastActionMeta.kind, 'tech');
+    assert.equal(ctrl.lastActionMeta.trackId, 'ai');
+    ctrl.st.year = 2000;
+
+    // spendBlackMoney fail/ok preserves running timer
+    const countBeforeSwiss = vms.length;
+    ctrl.st.swissFund = 0;
+    const swissFail = ctrl.spendBlackMoney(8, 'secret.appease_hawks', 'hawks');
+    assert.equal(swissFail.ok, false);
+    assert.equal(swissFail.reason, 'insufficient_swiss_fund');
+    assert.equal(vms.length, countBeforeSwiss, 'Failed spendBlackMoney must not emit render');
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.lastActionMeta.kind, 'swiss_fail');
+    assert.equal(ctrl.lastActionMeta.factionId, 'hawks');
+    assert.equal(ctrl.lastActionMeta.reason, 'insufficient_swiss_fund');
+
+    ctrl.st.swissFund = 20;
+    const swissOk = ctrl.spendBlackMoney(8, 'secret.appease_hawks', 'hawks');
+    assert.equal(swissOk.ok, true);
+    assert.equal(timers.activeEntries()[0][0], runningTimerId);
+    assert.equal(ctrl.lastActionMeta.kind, 'swiss');
+    assert.equal(ctrl.lastActionMeta.factionId, 'hawks');
+
+    // Year rollover via tickYear() resets baseProgress=0 and refreshes startedAt (even if modal opens!)
+    fakeNow = 6750;
+    ctrl.tickYear();
+    const afterTickVm = vms.at(-1);
+    assert.equal(afterTickVm.yearClock.year, 2001);
+    assert.equal(afterTickVm.yearClock.baseProgress, 0);
+    if (afterTickVm.awaitChoice) {
+      assert.equal(afterTickVm.yearClock.waiting, true);
+      assert.equal(afterTickVm.yearClock.running, false);
+      assert.equal(afterTickVm.yearClock.startedAt, null);
+    } else {
+      assert.equal(afterTickVm.yearClock.running, true);
+      assert.equal(afterTickVm.yearClock.startedAt, 6750);
+    }
+
+    // Advance with non-zero elapsed fraction inside tick until an event choice opens -> waiting baseProgress MUST be 0
+    while (!ctrl.awaitChoice && ctrl.screen === 'game') {
+      fakeNow += 625;
+      ctrl.tickYear();
+    }
+    assert.equal(ctrl.awaitChoice, true);
+    const waitVm = vms.at(-1);
+    assert.equal(waitVm.yearClock.waiting, true);
+    assert.equal(waitVm.yearClock.running, false);
+    assert.equal(waitVm.yearClock.baseProgress, 0, 'Modal rollover must reset baseProgress to 0 before waiting');
+    assert.equal(waitVm.yearClock.startedAt, null);
+
+    // Resolving event choice invokes startLoop() BEFORE _emitRender() -> vm.yearClock.running === true
+    fakeNow = 9000;
+    ctrl.resolveEventChoice(ctrl.pendingEvent.options[0].key);
+    const resolvedVm = vms.at(-1);
+    assert.equal(resolvedVm.yearClock.waiting, false);
+    assert.equal(resolvedVm.yearClock.running, true, 'resolveEventChoice must emit render with running=true');
+    assert.equal(resolvedVm.yearClock.startedAt, 9000);
+    assert.equal(resolvedVm.yearClock.baseProgress, 0);
+
+    // stepToChoice async stepping reports yearClock.stepping === true
+    const stepRes = ctrl.stepToChoice();
+    assert.equal(stepRes.stepping, true);
+    assert.equal(vms.at(-1).yearClock.stepping, true);
+    timers.flushNextTimeout();
+    if (!ctrl.awaitChoice && ctrl.screen === 'game') {
+      assert.equal(vms.at(-1).yearClock.stepping, true);
+    }
+    ctrl.pause();
+    assert.equal(vms.at(-1).yearClock.stepping, false);
+
+    // Advance until 2025 reflection checkpoint and verify submitReflection starts loop BEFORE _emitRender()
+    ctrl.resume();
+    while (ctrl.pendingReflectYear === null && ctrl.screen === 'game' && ctrl.st.year < 2026) {
+      if (ctrl.awaitChoice && ctrl.pendingEvent) {
+        ctrl.resolveEventChoice(ctrl.pendingEvent.options[0].key);
+        continue;
+      }
+      ctrl.tickYear();
+    }
+    assert.equal(ctrl.pendingReflectYear, 2025);
+    assert.equal(vms.at(-1).yearClock.waiting, true);
+    assert.equal(vms.at(-1).yearClock.baseProgress, 0);
+    fakeNow = 15000;
+    const refRes = ctrl.submitReflection('Stay steady at 2025');
+    if (refRes.deferredEventOpened) {
+      assert.equal(vms.at(-1).yearClock.waiting, true);
+      ctrl.resolveEventChoice(ctrl.pendingEvent.options[0].key);
+    }
+    assert.equal(vms.at(-1).yearClock.running, true, 'submitReflection must emit render with running=true when resuming');
+    assert.equal(vms.at(-1).yearClock.startedAt, 15000);
+    ctrl.stopLoop();
+  });
+
+  it('increments runToken on same-country restart, goHome, experiencePeer, and exitExperience', async () => {
+    await initI18n('en');
+    const timers = createFakeTimers();
+    const ctrl = new GameController({
+      rngSeed: 123456,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+    });
+    assert.equal(ctrl.runToken, 0);
+
+    ctrl.startGame('SGP');
+    assert.equal(ctrl.runToken, 1);
+
+    // Restarting exact same country with identical seed bumps runToken
+    ctrl.startGame('SGP');
+    assert.equal(ctrl.runToken, 2);
+
+    ctrl.toggleAuto();
+    ctrl.pause();
+    while (ctrl.screen === 'game' && ctrl.st.year < 2035) {
+      ctrl.advanceOneYear();
+    }
+    const peer = ctrl.peers.find((p) => p && p.snapshots?.has(2030));
+    assert.ok(peer);
+
+    // Rejected experiencePeer before 2026 or invalid iso3 does not bump runToken
+    const badExp = ctrl.experiencePeer('NOPE', 2030);
+    assert.equal(badExp.ok, false);
+    assert.equal(ctrl.runToken, 2);
+
+    const okExp = ctrl.experiencePeer(peer.iso3, 2030);
+    assert.equal(okExp.ok, true);
+    assert.equal(ctrl.runToken, 3);
+    assert.equal(ctrl.getViewModel().yearClock.baseProgress, 0);
+
+    const okExit = ctrl.exitExperience();
+    assert.equal(okExit.ok, true);
+    assert.equal(ctrl.runToken, 4);
+
+    // Empty stack exit does not bump runToken
+    const badExit = ctrl.exitExperience();
+    assert.equal(badExit.ok, false);
+    assert.equal(ctrl.runToken, 4);
+
+    ctrl.goHome();
+    assert.equal(ctrl.runToken, 5);
+  });
+
+  it('populates world.worldLog in world_sim.js with 240 cap, 3/year routine war/treaty cap, hazards, singularities, and one-shot global_alert thresholds', () => {
+    assert.equal(worldSim.WORLD_LOG_LIMIT, 240);
+    assert.equal(typeof worldSim.pushWorldLogEntry, 'function');
+
+    const world = createWorldState('SGP', makeRng(7001));
+    assert.deepEqual(world.worldLog, []);
+    assert.deepEqual(world._alertFlags, {
+      doomsday50: false,
+      doomsday75: false,
+      nuclearWinter20: false,
+    });
+
+    // Verify 240-entry cap keeps newest 240
+    for (let i = 1; i <= 250; i += 1) {
+      worldSim.pushWorldLogEntry(world, { year: 2000 + i, kind: 'test_seq', seq: i });
+    }
+    assert.equal(world.worldLog.length, 240);
+    assert.equal(world.worldLog[0].seq, 11);
+    assert.equal(world.worldLog[239].seq, 250);
+    world.worldLog = [];
+
+    // Advance to 2035 world state
+    world.year = 2035;
+    world.era = 2;
+
+    // Set up 5 routine AI vs AI wars ready to conclude via treaty (no nukes, small diff, duration >= 3)
+    const activeNonPlayer = COUNTRIES_193
+      .map((c) => c.iso3)
+      .filter((iso) => iso !== 'SGP')
+      .slice(0, 14);
+    for (let i = 0; i < 5; i += 1) {
+      const a = world.nations[activeNonPlayer[i * 2]];
+      const d = world.nations[activeNonPlayer[i * 2 + 1]];
+      a.hasNukes = false;
+      d.hasNukes = false;
+      a.mil = 50;
+      d.mil = 50;
+      a.diplo = 'neutral';
+      d.diplo = 'neutral';
+      a.atWarWith = d.iso3;
+      d.atWarWith = a.iso3;
+      world.globalWars.push({
+        id: `war_2032_${a.iso3}_${d.iso3}`,
+        startYear: 2032,
+        endYear: null,
+        attacker: a.iso3,
+        defender: d.iso3,
+        status: 'ongoing',
+        victor: null,
+        nuclear: false,
+      });
+    }
+
+    // Add 1 peer treaty war (1 side nukes -> nukeEscProb=0.008) + 1 annexation war + 1 nuclear war (both nukes -> nukeEscProb=0.05)
+    const peerIso = activeNonPlayer[10];
+    const peerFoIso = activeNonPlayer[11];
+    world.nations[peerIso].isPeer = true;
+    world.nations[peerIso].hasNukes = true; // forces treaty, not annexation
+    world.nations[peerFoIso].hasNukes = false;
+    world.nations[peerIso].diplo = 'neutral';
+    world.nations[peerFoIso].diplo = 'neutral';
+    world.nations[peerIso].atWarWith = peerFoIso;
+    world.nations[peerFoIso].atWarWith = peerIso;
+    world.globalWars.push({
+      id: `war_2032_${peerIso}_${peerFoIso}`,
+      startYear: 2032,
+      endYear: null,
+      attacker: peerIso,
+      defender: peerFoIso,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    const annexVic = world.nations[activeNonPlayer[12]];
+    const annexLos = world.nations[activeNonPlayer[13]];
+    annexVic.mil = 99;
+    annexVic.gdp = 2e13;
+    annexVic.diplo = 'expansion';
+    annexVic.hasNukes = false;
+    annexLos.mil = 1;
+    annexLos.gdp = 1e10;
+    annexLos.hasNukes = false;
+    annexVic.atWarWith = annexLos.iso3;
+    annexLos.atWarWith = annexVic.iso3;
+    world.globalWars.push({
+      id: `war_2032_${annexVic.iso3}_${annexLos.iso3}`,
+      startYear: 2032,
+      endYear: null,
+      attacker: annexVic.iso3,
+      defender: annexLos.iso3,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    // Add 1 player treaty war (must also bypass 3/yr routine cap)
+    const playerFoeIso = COUNTRIES_193.find(
+      (c) => c.iso3 !== 'SGP' && !activeNonPlayer.includes(c.iso3) && c.iso3 !== 'TUV' && c.iso3 !== 'VEN' && c.iso3 !== 'RUS' && c.iso3 !== 'AFG' && c.iso3 !== 'USA',
+    ).iso3;
+    world.nations.SGP.hasNukes = false;
+    world.nations.SGP.mil = 90;
+    world.nations[playerFoeIso].hasNukes = true;
+    world.nations[playerFoeIso].mil = 20;
+    world.nations.SGP.diplo = 'neutral';
+    world.nations[playerFoeIso].diplo = 'neutral';
+    world.nations.SGP.atWarWith = playerFoeIso;
+    world.nations[playerFoeIso].atWarWith = 'SGP';
+    world.globalWars.push({
+      id: `war_2032_SGP_${playerFoeIso}`,
+      startYear: 2032,
+      endYear: null,
+      attacker: 'SGP',
+      defender: playerFoeIso,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    // High-tech AI for singularity race, seaLevelRisk & dissolved hazards at year 2070
+    world.year = 2069;
+    world.era = 3;
+    const singAi = world.nations.USA;
+    singAi.isPlayer = false;
+    singAi.isPeer = false;
+    singAi.tech = 180;
+    singAi.econ = 95;
+    singAi.regime = 'technocracy';
+
+    const subNation = world.nations.TUV;
+    subNation.seaLevelRisk = true;
+    subNation._survivalSecured = false;
+    subNation.econ = 20;
+    subNation.tech = 20;
+    subNation.isPlayer = false;
+    subNation.isPeer = false;
+
+    const disNation = world.nations.VEN;
+    disNation.stab = 2;
+    disNation.stability = 2;
+    disNation._lowStabStreak = 3;
+    disNation.isPlayer = false;
+    disNation.isPeer = false;
+
+    // Nuke war (duration >= 2, both have nukes -> nukeEscProb=0.05 >= 0.05)
+    const nukeAtt = world.nations.RUS;
+    const nukeDef = world.nations.AFG;
+    nukeAtt.hasNukes = true;
+    nukeAtt.mil = 95;
+    nukeDef.mil = 10;
+    nukeDef.hasNukes = true;
+    nukeAtt.atWarWith = nukeDef.iso3;
+    nukeDef.atWarWith = nukeAtt.iso3;
+    world.globalWars.push({
+      id: `war_2065_${nukeAtt.iso3}_${nukeDef.iso3}`,
+      startYear: 2065,
+      endYear: null,
+      attacker: nukeAtt.iso3,
+      defender: nukeDef.iso3,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    // Lower ecology globally so doomsdayClock crosses 50 and 75, and nuke raises nuclearWinter >= 20
+    for (const c of COUNTRIES_193) {
+      world.nations[c.iso3].ecology = 5;
+    }
+    world.nuclearWinter = 10;
+
+    // Deterministic RNG: triggers nuke (0.05), annexation (0.55), singularity (0.08), hazards (0.22/0.35), skips TUV adapt (0.045) & peer 1-nuke escalation (0.008)
+    const detRng = {
+      next: () => 0.01,
+      float: (min, max) => (min + max) / 2,
+      int: (min) => min,
+      weighted: () => 0,
+      chance: (p) => p >= 0.05,
+      pick: (arr) => arr[0],
+    };
+
+    stepWorldYear(world, null, [{ iso3: peerIso, state: null }], detRng);
+
+    const log2070 = world.worldLog.filter((e) => e.year === 2070);
+    const routineWarOrTreaty = log2070.filter(
+      (e) => (e.kind === 'war_start' || e.kind === 'war_treaty') && !e.involvesPeer && e.attacker !== 'SGP' && e.defender !== 'SGP' && e.victor !== 'SGP' && e.loser !== 'SGP',
+    );
+    assert.ok(routineWarOrTreaty.length <= 3, `Routine non-peer/non-player war_start+war_treaty capped at 3/yr, got ${routineWarOrTreaty.length}`);
+    assert.ok(log2070.some((e) => e.kind === 'war_treaty' && e.involvesPeer && (e.victor === peerIso || e.loser === peerIso)), 'Peer war_treaty must bypass 3/yr cap');
+    assert.ok(log2070.some((e) => e.kind === 'war_treaty' && (e.victor === 'SGP' || e.loser === 'SGP')), 'Player war_treaty must bypass 3/yr cap');
+    assert.ok(log2070.some((e) => e.kind === 'war_annex' && e.victor === annexVic.iso3 && e.loser === annexLos.iso3));
+    assert.ok(log2070.some((e) => e.kind === 'war_nuke' && e.victor === nukeAtt.iso3 && e.target === nukeDef.iso3 && Number.isFinite(e.winter)));
+    assert.ok(log2070.some((e) => e.kind === 'singularity' && e.track === 'agi' && e.isPeer === false));
+    assert.ok(log2070.some((e) => e.kind === 'nation_submerged' && e.iso3 === 'TUV'));
+    assert.ok(log2070.some((e) => e.kind === 'nation_dissolved' && e.iso3 === 'VEN'));
+    assert.ok(log2070.some((e) => e.kind === 'global_alert' && e.alertKind === 'doomsday_50' && e.value >= 50));
+    assert.ok(log2070.some((e) => e.kind === 'global_alert' && e.alertKind === 'nuclear_winter_20' && e.value >= 20));
+
+    // Next step must NOT re-emit already-triggered global_alert flags
+    const alertsBefore = world.worldLog.filter((e) => e.kind === 'global_alert').length;
+    stepWorldYear(world, null, [{ iso3: peerIso, state: null }], makeRng(8080));
+    const alertsAfter = world.worldLog.filter((e) => e.kind === 'global_alert' && e.year === 2071).length;
+    assert.equal(alertsAfter, 0, 'Already triggered global_alert thresholds must not repeat');
+    assert.ok(alertsBefore >= 2);
+  });
+
+  it('mirrors Era 1 world_headline, records peer milestones, deduplicates peer_death vs war_annex/war_nuke, and isolates worldLog on experiencePeer/exitExperience', async () => {
+    await initI18n('en');
+    const timers = createFakeTimers();
+    const ctrl = new GameController({
+      rngSeed: 551199,
+      timerApi: timers.api,
+      storage: createMemoryStorage(),
+    });
+
+    ctrl.startGame('USA');
+    ctrl.toggleAuto();
+    ctrl.pause();
+
+    // Step through Era 1 (2000..2025)
+    while (ctrl.screen === 'game' && ctrl.st.year < 2025) {
+      ctrl.advanceOneYear();
+    }
+    const playerHeadlines = ctrl.st.historyLog.filter((e) => e.kind === 'world_headline');
+    const worldHeadlines = ctrl.world.worldLog.filter((e) => e.kind === 'world_headline');
+    assert.ok(playerHeadlines.length >= 1, 'Expected Era 1 headlines in player historyLog');
+    assert.equal(worldHeadlines.length, playerHeadlines.length, 'world.worldLog must mirror Era 1 worldHeadlines');
+    assert.equal(worldHeadlines[0].eventId, playerHeadlines[0].eventId);
+
+    // Step to 2028 so peers are in free-evolution Era 2
+    while (ctrl.screen === 'game' && ctrl.st.year < 2028) {
+      ctrl.advanceOneYear();
+    }
+
+    // Set up peer[0] to trigger bankruptcy, ultimatum/coup, scandal, secret_project_complete, regime change, and singularity
+    const p0 = ctrl.peers[0];
+    p0.state.debtHighStreak = 2;
+    p0.state.cumulativeDebt = 500;
+    p0.state.treasury = 0;
+    p0.state.policies.secretProject = 'space_elevator';
+    p0.state.secretProgress = 99;
+    p0.state.secretLedger.push({ year: 2028, amount: 8, kind: 'bribe', reasonKey: 'secret.test' });
+    p0.state.lastScandalYear = 2020;
+    p0.state.factions.hawks = 10;
+    p0.state.activeUltimatums.hawks = { issuedYear: 2026, deadlineYear: 2029 };
+    p0.state.policies.regimeTrack = 'parliament';
+    p0.state.tech = 140;
+    p0.state.singularityTrack = null;
+    p0.state.wonders.add('agi_dominance');
+
+    // Set up peer[1] for powerRank jump >= 10, ultimatum, and scandal_leak
+    const p1 = ctrl.peers[1];
+    p1.state.gdp *= 8;
+    p1.state.tech = 190;
+    p1.state.stability = 98;
+    p1.state.liberty = 95;
+    p1.state.factions.hawks = 5;
+    p1.state.factionLowYears.hawks = 1;
+    p1.state.lastScandalYear = 2020;
+    for (let k = 0; k < 35; k += 1) {
+      p1.state.secretLedger.push({ year: 2028, amount: 8, kind: 'bribe', reasonKey: 'secret.test' });
+    }
+
+    // Set up peer[2] to die via war_annex in world_sim -> must NOT double-log peer_death
+    const p2 = ctrl.peers[2];
+    const annexAttIso = COUNTRIES_193.find(
+      (c) => c.iso3 !== 'USA' && !ctrl.peers.some((p) => p.iso3 === c.iso3) && ctrl.world.nations[c.iso3].status === 'active',
+    ).iso3;
+    const annexAtt = ctrl.world.nations[annexAttIso];
+    const p2Nation = ctrl.world.nations[p2.iso3];
+    annexAtt.mil = 99;
+    annexAtt.gdp = 9e13;
+    annexAtt.diplo = 'expansion';
+    annexAtt.hasNukes = false;
+    p2Nation.mil = 1;
+    p2Nation.gdp = 1e9;
+    p2Nation.hasNukes = false;
+    p2.state.military = 1;
+    p2.state.gdp = 1e9;
+    p2.state.hasNukes = false;
+    annexAtt.atWarWith = p2.iso3;
+    p2Nation.atWarWith = annexAttIso;
+    ctrl.world.globalWars.push({
+      id: `war_2026_${annexAttIso}_${p2.iso3}`,
+      startYear: 2026,
+      endYear: null,
+      attacker: annexAttIso,
+      defender: p2.iso3,
+      status: 'ongoing',
+      victor: null,
+      nuclear: false,
+    });
+
+    // Set up peer[3] to die internally via dissolved (no war_annex/war_nuke) -> MUST emit peer_death
+    const p3 = ctrl.peers[3];
+    p3.state.stability = 0;
+    p3.state.zeroStabilityStreak = 3;
+    p3.state.factions.hawks = 5;
+    p3.state.factions.workers = 5;
+
+    ctrl.advanceOneYear(); // 2029
+
+    const log2029 = ctrl.world.worldLog.filter((e) => e.year === 2029);
+    assert.ok(log2029.some((e) => e.kind === 'peer_bankruptcy' && e.iso3 === p0.iso3 && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_coup' && e.iso3 === p0.iso3 && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_regime' && e.iso3 === p0.iso3 && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_project' && e.iso3 === p0.iso3 && e.projectId === 'space_elevator' && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'singularity' && e.iso3 === p0.iso3 && e.track === 'agi' && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_rank_jump' && e.iso3 === p1.iso3 && Math.abs(e.rankAfter - e.rankBefore) >= 10 && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_ultimatum' && e.iso3 === p1.iso3 && e.factionId === 'hawks' && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_scandal' && e.iso3 === p1.iso3 && e.isPeer === true));
+    assert.ok(log2029.some((e) => e.kind === 'peer_death' && e.iso3 === p3.iso3 && e.isPeer === true), 'Internal peer dissolution must record peer_death');
+
+    // Verify unconditional war_annex & war_nuke peer_death deduplication
+    if (!p2.dead) {
+      // Finish war until p2 is annexed or force deterministic annexation check
+      while (!p2.dead && ctrl.screen === 'game' && ctrl.st.year < 2040) {
+        annexAtt.mil = 99;
+        annexAtt.diplo = 'expansion';
+        p2.state.hasNukes = false;
+        p2Nation.hasNukes = false;
+        if (!p2Nation.atWarWith) {
+          annexAtt.atWarWith = p2.iso3;
+          p2Nation.atWarWith = annexAttIso;
+          ctrl.world.globalWars.push({
+            id: `war_${ctrl.st.year}_${annexAttIso}_${p2.iso3}`,
+            startYear: ctrl.st.year - 2,
+            endYear: null,
+            attacker: annexAttIso,
+            defender: p2.iso3,
+            status: 'ongoing',
+            victor: null,
+            nuclear: false,
+          });
+        }
+        ctrl.advanceOneYear();
+      }
+    }
+    const p2Annex = ctrl.world.worldLog.find((e) => e.kind === 'war_annex' && e.loser === p2.iso3);
+    assert.ok(p2Annex, 'Expected p2 to die by war_annex in test setup');
+    assert.equal(
+      ctrl.world.worldLog.some((e) => e.year === p2Annex.year && e.kind === 'peer_death' && e.iso3 === p2.iso3),
+      false,
+      'Peer killed by war_annex in same year must NOT double-log peer_death',
+    );
+
+    // Explicit war_nuke dedup check
+    const nukeTestPeer = { iso3: 'TEST', dead: true, deathReason: 'nuked', state: { iso3: 'TEST', dead: true, deathReason: 'nuked', historyLog: [], regimeChanges: [] } };
+    const prevPeers = ctrl.peers;
+    ctrl.peers = [nukeTestPeer];
+    worldSim.pushWorldLogEntry(ctrl.world, { year: 2045, kind: 'war_nuke', victor: 'USA', target: 'TEST', winter: 25, involvesPeer: true });
+    ctrl._collectPeerWorldLogs(new Map([['TEST', { historyLen: 0, regimeLen: 0, powerRank: 50, singularityTrack: null, dead: false }]]), 2045);
+    assert.equal(
+      ctrl.world.worldLog.some((e) => e.year === 2045 && e.kind === 'peer_death' && e.iso3 === 'TEST'),
+      false,
+      'Peer killed by war_nuke in same year must NOT double-log peer_death',
+    );
+    ctrl.peers = prevPeers;
+
+    // Complete century and test experiencePeer / exitExperience snapshot isolation on worldLog
+    while (ctrl.screen === 'game' && ctrl.st.year < 2100) {
+      ctrl.advanceOneYear();
+    }
+    assert.equal(ctrl.screen, 'end');
+    assert.ok(ctrl.world.worldLog.length <= worldSim.WORLD_LOG_LIMIT);
+
+    const endLogSnapshot = structuredClone(ctrl.world.worldLog);
+    const survivor = ctrl.peers.find((p) => p && !p.dead && p.snapshots?.has(2050));
+    assert.ok(survivor);
+
+    const expRes = ctrl.experiencePeer(survivor.iso3, 2050);
+    assert.equal(expRes.ok, true);
+    assert.ok(ctrl.world.worldLog.every((e) => e.year <= 2050), 'Restored peer takeover worldLog must not leak post-2050 entries');
+
+    // Step forward 3 years in branched peer run
+    ctrl.pause();
+    ctrl.advanceOneYear();
+    ctrl.advanceOneYear();
+    ctrl.advanceOneYear();
+    assert.ok(ctrl.world.worldLog.some((e) => e.year > 2050) || ctrl.st.year === 2053);
+
+    // Exit back to original end screen -> original worldLog completely intact
+    ctrl.exitExperience();
+    assert.deepEqual(ctrl.world.worldLog, endLogSnapshot);
   });
 });
