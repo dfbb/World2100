@@ -42,7 +42,14 @@ import {
   buildPolicyBriefModel,
   buildTechBriefModel,
   buildSwissBriefModel,
+  formatSignedNumber,
 } from './policy_brief.js';
+import {
+  ADVISOR_ROLES,
+  buildAllCabinetAdvice,
+  syncAdvisorShakeState,
+  acknowledgeAdvisorShake,
+} from './cabinet_advisor.js';
 import {
   buildWorldMapModel,
   buildWorldMapPanelHtml,
@@ -59,6 +66,9 @@ import {
   emitAnchorWarnFloat,
   animateEndEntrance,
   createTouchArmState,
+  resolveDeltaPolarity,
+  resolveBlockReasonText,
+  shortMetricLabel,
 } from './hud_fx.js';
 
 const COMEBACK_PICKS = Object.freeze([
@@ -487,6 +497,9 @@ function resolveYearProgressState(yearClock) {
   if (yearClock.stepping) {
     return { cls: 'is-stepping', statusKey: 'hud.year_state_stepping' };
   }
+  if (yearClock.autoPaused) {
+    return { cls: 'is-paused is-auto-paused', statusKey: 'game.year_auto_paused' };
+  }
   if (yearClock.running) {
     return { cls: 'is-running', statusKey: 'hud.year_state_running' };
   }
@@ -499,6 +512,7 @@ function renderYearProgressHtml(vm, st) {
     year,
     running: !vm?.paused && !st?.dead && year < 2100,
     paused: Boolean(vm?.paused),
+    autoPaused: Boolean(vm?.autoPaused),
     waiting: Boolean(vm?.awaitChoice),
     stepping: false,
     ended: Boolean(st?.dead || year >= 2100),
@@ -606,9 +620,12 @@ function renderPolicyPopoverSlotHtml(st, slot) {
     );
   }
 
+  const closeLabel = escapeHtml(t('ui.close'));
   const headIconKey = resolveActionIconKey(slot.id, current);
   return (
-    `<div class="quick-popover-head"><strong data-qp-icon="${escapeHtml(headIconKey)}">${renderSpriteHtml('icons_actions', headIconKey, 16)} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row quick-popover-meta" data-popover-meta="${escapeHtml(slot.id)}">${buildPolicySlotMetaHtml(st, slot)}</div></div>`
+    `<div class="quick-popover-head"><strong data-qp-icon="${escapeHtml(headIconKey)}">${renderSpriteHtml('icons_actions', headIconKey, 16)} ${escapeHtml(t(slot.labelKey))}</strong>`
+    + `<div class="quick-popover-head-end"><div class="pill-row quick-popover-meta" data-popover-meta="${escapeHtml(slot.id)}">${buildPolicySlotMetaHtml(st, slot)}</div>`
+    + `<button type="button" class="dq-btn dq-btn--ghost quick-popover-close" data-action="close-policy-popover" aria-label="${closeLabel}" title="${closeLabel}">×</button></div></div>`
     + `<div class="quick-chip-group" data-quick-slot="${escapeHtml(slot.id)}">${chipsHtml}</div>`
     + secretBarHtml
   );
@@ -689,7 +706,8 @@ function renderQuickPolicyStrip(st, activeMenu = null) {
     `<div id="quick-policy-panel-budgetFocus" class="quick-popover-panel" data-policy-panel="budgetFocus" role="region"${safeMenu === 'budgetFocus' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.budgetFocus)}</div>`,
     `<div id="quick-policy-panel-diploStance" class="quick-popover-panel" data-policy-panel="diploStance" role="region"${safeMenu === 'diploStance' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.diploStance)}</div>`,
     `<div id="quick-policy-panel-tech" class="quick-popover-panel" data-policy-panel="tech" role="region"${safeMenu === 'tech' ? '' : ' hidden'}>`
-      + `<div class="quick-popover-head"><strong>${renderSpriteHtml('icons_tech_status', 'ai', 16)} ${escapeHtml(t('game.tech_tracks'))}</strong></div>`
+      + `<div class="quick-popover-head"><strong>${renderSpriteHtml('icons_tech_status', 'ai', 16)} ${escapeHtml(t('game.tech_tracks'))}</strong>`
+      + `<button type="button" class="dq-btn dq-btn--ghost quick-popover-close" data-action="close-policy-popover" aria-label="${escapeHtml(t('ui.close'))}" title="${escapeHtml(t('ui.close'))}">×</button></div>`
       + `<div class="tech-tracks-list">${renderTechTracksHtml(st, year)}</div>`
       + '</div>',
     `<div id="quick-policy-panel-regimeTrack" class="quick-popover-panel" data-policy-panel="regimeTrack" role="region"${safeMenu === 'regimeTrack' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.regimeTrack)}</div>`,
@@ -1490,11 +1508,260 @@ function annotateMoodLegendHtml(html) {
   );
 }
 
+function buildGameRunBaseKey(vm) {
+  const iso3 = vm?.st?.iso3 || 'UN';
+  const token = vm?.runToken ?? 0;
+  const depth = (vm?.selfStack || []).length;
+  return `${iso3}:${token}:${depth}`;
+}
+
 function buildGameRunKey(vm, lang = getLang(), dir = getDir(lang)) {
   const iso3 = vm?.st?.iso3 || 'UN';
   const token = vm?.runToken ?? 0;
   const depth = (vm?.selfStack || []).length;
   return `${iso3}:${token}:${lang}:${dir}:${depth}`;
+}
+
+function computeCabinetAdviceForVm(st, world, worldCtx) {
+  const countryMeta = COUNTRIES_BY_ISO3[st?.iso3] || null;
+  const stYear = Number(st?.year);
+  const safeCtx = Number.isFinite(stYear)
+    ? { ...(worldCtx && typeof worldCtx === 'object' ? worldCtx : {}), year: stYear }
+    : (worldCtx || {});
+  return buildAllCabinetAdvice(st, safeCtx, { world, countryMeta });
+}
+
+function resolveAdvisorTextParams(params) {
+  if (!params || typeof params !== 'object') return {};
+  if (typeof params.factionKey === 'string' && params.factionKey) {
+    return { ...params, faction: t(params.factionKey) };
+  }
+  return params;
+}
+
+function resolveAdvisorGoalPillData(goal) {
+  const layer = goal?.layer === 'crisis' || goal?.layer === 'warning' ? goal.layer : 'baseline';
+  const goalId = goal?.goalId || 'base_balanced_rise';
+  const baselineGoalId = goal?.baselineGoalId || goalId;
+  const layerLabel = t(`advisor.layer.${layer}`);
+  const goalLabel = t(`advisor.goal.${goalId}`);
+  const baselineLabel = t(`advisor.goal.${baselineGoalId}`);
+  const icon = layer === 'crisis' ? '🚨' : (layer === 'warning' ? '⚠️' : '🎯');
+  const text = layer === 'baseline'
+    ? t('advisor.goal_pill_baseline', { goal: goalLabel })
+    : t('advisor.goal_pill_crisis', { layer: layerLabel, goal: goalLabel, baseline: baselineLabel });
+  return { layer, goalId, baselineGoalId, icon, text };
+}
+
+function renderAdvisorGoalPillHtml(goal) {
+  if (!goal) return '';
+  const { layer, goalId, baselineGoalId, icon, text } = resolveAdvisorGoalPillData(goal);
+  return (
+    `<div class="advisor-goal-pill advisor-goal-pill--${escapeHtml(layer)}" data-hud="advisor-goal-pill" data-goal-layer="${escapeHtml(layer)}" data-goal-id="${escapeHtml(goalId)}" data-baseline-goal-id="${escapeHtml(baselineGoalId)}">`
+    + `<span class="advisor-goal-pill__icon" aria-hidden="true">${icon}</span>`
+    + `<span class="advisor-goal-pill__text">${escapeHtml(text)}</span>`
+    + '</div>'
+  );
+}
+
+function renderAdvisorDeltaChipHtml(key, val, perYear) {
+  const polarity = resolveDeltaPolarity(key, val, {});
+  const signed = formatSignedNumber(val);
+  const label = shortMetricLabel(`metric.${key}`);
+  const text = perYear ? t('hud.per_year', { delta: `${label} ${signed}` }) : `${label} ${signed}`;
+  return `<span class="official-bubble__chip advisor-chip is-${escapeHtml(polarity)}">${escapeHtml(text)}</span>`;
+}
+
+function renderAdvisorRecCardHtml(rec, idx) {
+  const model = rec?.briefModel || {};
+  const badgeKey = idx === 0 ? 'advisor.rec_badge' : 'advisor.rec_alt';
+  let titleLabel = '';
+  let costHtml = '';
+  let execLabel = '';
+  let execAttrs = 'data-advisor-exec="1"';
+
+  if (rec.kind === 'policy') {
+    titleLabel = t(model.labelKey || `policy.${rec.slot}.${rec.optionId}`);
+    costHtml = `<span class="advisor-rec__cost">${biDiNum(`${model.pcCost ?? 0} PC`)}</span>`;
+    execLabel = t('advisor.exec_policy', { label: titleLabel });
+    execAttrs += ` data-exec-kind="policy" data-exec-slot="${escapeHtml(rec.slot)}" data-exec-value="${escapeHtml(rec.optionId)}"`;
+  } else if (rec.kind === 'tech') {
+    const trackLabel = t(model.labelKey || `tech.track.${rec.trackId}`);
+    const nextLvl = Number(model.nextLevel ?? (Number(model.level ?? 0) + 1));
+    titleLabel = `${trackLabel} Lv.${nextLvl}`;
+    costHtml = `<span class="advisor-rec__cost">${biDiNum(`${model.treasuryCost ?? 0} $`)}</span>`;
+    execLabel = t('advisor.exec_tech', { label: titleLabel });
+    execAttrs += ` data-exec-kind="tech" data-exec-track="${escapeHtml(rec.trackId)}"`;
+  } else if (rec.kind === 'swiss') {
+    costHtml = `<span class="advisor-rec__cost">${biDiNum(`${model.cost ?? rec.amount ?? 8} S$`)}</span>`;
+    if (rec.factionId) {
+      const facLabel = t(`faction.${rec.factionId}`);
+      titleLabel = facLabel;
+      execLabel = t('advisor.exec_swiss_faction', { faction: facLabel });
+      execAttrs += ` data-exec-kind="swiss" data-exec-faction="${escapeHtml(rec.factionId)}"`;
+    } else {
+      titleLabel = t('game.swiss_action');
+      execLabel = t('advisor.exec_swiss_auto');
+      execAttrs += ' data-exec-kind="swiss"';
+    }
+  }
+
+  const chips = [];
+  if (rec.kind === 'policy') {
+    for (const d of model.annualDeltas || []) {
+      chips.push(renderAdvisorDeltaChipHtml(d.key, d.value, true));
+    }
+    if (model.pcRecovery !== null && model.pcRecovery !== undefined) {
+      chips.push(`<span class="official-bubble__chip advisor-chip is-pos">${escapeHtml(t('hud.pc_recovery', { val: model.pcRecovery }))}</span>`);
+    }
+    if (model.taxEfficiency) {
+      const cls = model.taxEfficiency.annualDelta >= 0 ? 'is-pos' : 'is-neg';
+      chips.push(`<span class="official-bubble__chip advisor-chip ${cls}">${escapeHtml(t('hud.tax_efficiency', { pct: model.taxEfficiency.pct, delta: formatSignedNumber(model.taxEfficiency.annualDelta) }))}</span>`);
+    }
+    if (model.birthBonus !== null && model.birthBonus !== undefined) {
+      chips.push(`<span class="official-bubble__chip advisor-chip is-pos">${escapeHtml(t('hud.birth_bonus', { val: model.birthBonus }))}</span>`);
+    }
+    if (model.projectDurationYears) {
+      chips.push(`<span class="official-bubble__chip advisor-chip">${escapeHtml(t('hud.project_duration', { years: model.projectDurationYears }))}</span>`);
+    }
+  } else if (rec.kind === 'tech') {
+    for (const d of model.passiveDeltas || []) {
+      chips.push(renderAdvisorDeltaChipHtml(d.key, d.value, true));
+    }
+  } else if (rec.kind === 'swiss') {
+    for (const d of model.immediateDeltas || []) {
+      chips.push(renderAdvisorDeltaChipHtml(d.key, d.value, false));
+    }
+    if (model.targetFactionId && model.factionGain) {
+      chips.push(`<span class="official-bubble__chip advisor-chip is-pos">${escapeHtml(`${t(`faction.${model.targetFactionId}`)} +${model.factionGain}`)}</span>`);
+    }
+  }
+
+  for (const a of model.factionAffinities || []) {
+    const arrows = a.dir === 'up' ? (a.strong ? '↑↑' : '↑') : (a.strong ? '↓↓' : '↓');
+    const cls = a.dir === 'up' ? 'is-pos' : 'is-neg';
+    chips.push(`<span class="official-bubble__chip advisor-chip ${cls}">${escapeHtml(`${t(`faction.${a.id}`)} ${arrows}`)}</span>`);
+  }
+
+  const lines = [];
+  for (const s of model.gainedSynergies || []) {
+    const cls = s.positive ? 'is-pos' : 'is-neg';
+    lines.push(`<div class="official-bubble__line advisor-syn-line ${cls}">${escapeHtml(t('hud.synergy_gain', { name: t(`synergy.${s.id}`) }))}</div>`);
+  }
+  for (const s of model.lostSynergies || []) {
+    const cls = s.positive ? 'is-neg' : 'is-pos';
+    lines.push(`<div class="official-bubble__line advisor-syn-line ${cls}">${escapeHtml(t('hud.synergy_lose', { name: t(`synergy.${s.id}`) }))}</div>`);
+  }
+
+  const warnSeen = new Set();
+  const warnBadges = [];
+  const pushWarn = (kind, cls, text) => {
+    if (warnSeen.has(kind)) return;
+    warnSeen.add(kind);
+    warnBadges.push(`<span class="advisor-warn-badge ${cls}" data-advisor-warn="${escapeHtml(kind)}">${escapeHtml(text)}</span>`);
+  };
+  const emitWarnItem = (w) => {
+    if (w.kind === 'reset_secret') {
+      const pct = w.pct ?? model.resetProgressPct ?? 0;
+      if (pct > 0) pushWarn('reset_secret', 'is-warn', t('hud.project_reset_pct', { pct }));
+    } else if (w.kind === 'nuke_ledger') {
+      pushWarn('nuke_ledger', 'is-warn', t('hud.nuke_ledger_warn'));
+    } else if (w.kind === 'regime_pain') {
+      const years = w.years ?? model.transitionPain?.years ?? 3;
+      const painList = (model.transitionPain?.deltas || [])
+        .map((d) => `${shortMetricLabel(`metric.${d.key}`)} ${formatSignedNumber(d.value)}`)
+        .join(' · ');
+      pushWarn('regime_pain', 'is-neg', t('hud.pain_summary', { years, deltas: painList }));
+    } else if (w.kind === 'scandal_risk') {
+      pushWarn('scandal_risk', 'is-warn', t('advisor.warn_scandal_prob', { pct: w.pct ?? 0 }));
+    }
+  };
+  for (const w of rec.warnings || []) emitWarnItem(w);
+  if (model.resetProgressPct > 0) emitWarnItem({ kind: 'reset_secret', pct: model.resetProgressPct });
+  if (model.logsNukeLedger) emitWarnItem({ kind: 'nuke_ledger' });
+  if (model.transitionPain?.deltas?.length) emitWarnItem({ kind: 'regime_pain', years: model.transitionPain.years });
+
+  const executable = Boolean(rec.executable && model.status === 'ready');
+  const reasonText = executable ? '' : resolveBlockReasonText(model);
+  const blockAttr = executable ? '' : ` aria-disabled="true" data-block-reason="${escapeHtml(model.status || '')}"`;
+  const btnCls = `dq-btn ${executable ? 'dq-btn--primary' : 'dq-btn--ghost is-disabled'} advisor-exec-btn`;
+
+  return (
+    `<div class="advisor-rec-card" data-advisor-rec-idx="${idx}">`
+    + '<div class="advisor-rec__head">'
+    + `<span class="advisor-rec__badge">${escapeHtml(t(badgeKey))}</span>`
+    + `<strong class="advisor-rec__title">${escapeHtml(titleLabel)}</strong>`
+    + costHtml
+    + '</div>'
+    + (chips.length > 0 ? `<div class="advisor-rec__chips">${chips.join('')}</div>` : '')
+    + (lines.length > 0 ? `<div class="advisor-rec__synergies">${lines.join('')}</div>` : '')
+    + (warnBadges.length > 0 ? `<div class="advisor-rec__warnings">${warnBadges.join('')}</div>` : '')
+    + (reasonText ? `<div class="advisor-rec__reason" data-block-reason="${escapeHtml(model.status || '')}">${escapeHtml(reasonText)}</div>` : '')
+    + `<button type="button" class="${btnCls}" ${execAttrs}${blockAttr}>⚡ ${escapeHtml(execLabel)}</button>`
+    + '</div>'
+  );
+}
+
+function renderAdvisorPopoverBodyHtml(st, advisorData, role) {
+  if (!role || !ADVISOR_ROLES.includes(role)) return '';
+  const advice = advisorData?.byRole?.[role];
+  if (!advice) return '';
+  const goal = advice.goal || advisorData?.goal || null;
+  const layer = goal?.layer === 'crisis' || goal?.layer === 'warning' ? goal.layer : 'baseline';
+  const variant = resolveOfficialVariant(st);
+  const portraitUrl = getOfficialPortraitUrl(role, variant);
+  const roleLabel = t(`official.${role}`);
+  const closeLabel = escapeHtml(t('ui.close'));
+
+  const goalHtml = goal
+    ? (
+      '<div class="advisor-popover__goal">'
+      + `<div class="advisor-goal-row"><span class="advisor-goal-row__label">${escapeHtml(t('advisor.goal_label'))}</span>`
+      + `<span class="advisor-layer-tag is-${escapeHtml(layer)}">${escapeHtml(t(`advisor.layer.${layer}`))}</span>`
+      + `<strong data-advisor-goal="${escapeHtml(goal.goalId)}">${escapeHtml(t(`advisor.goal.${goal.goalId}`))}</strong></div>`
+      + (goal.goalId !== goal.baselineGoalId
+        ? `<div class="advisor-goal-row advisor-goal-row--base"><span class="advisor-goal-row__label">${escapeHtml(t('advisor.baseline_label'))}</span><span data-advisor-baseline="${escapeHtml(goal.baselineGoalId)}">${escapeHtml(t(`advisor.goal.${goal.baselineGoalId}`))}</span></div>`
+        : '')
+      + '</div>'
+    )
+    : '';
+
+  const mc = advice.metricChip;
+  const metricChipHtml = mc
+    ? `<div class="advisor-metric-chip" data-hud="advisor-metric-chip">${escapeHtml(t('advisor.margin_chip', { metric: t(mc.metricKey), val: mc.val, cliff: mc.cliff, margin: mc.margin }))}</div>`
+    : '';
+
+  const diagText = t(advice.diagnosisKey, resolveAdvisorTextParams(advice.diagnosisParams));
+  const recs = Array.isArray(advice.recommendations) ? advice.recommendations : [];
+  const bodyHtml = recs.length > 0
+    ? `<div class="advisor-recs">${recs.map((rec, i) => renderAdvisorRecCardHtml(rec, i)).join('')}</div>`
+    : (advice.holdKey
+      ? `<div class="advisor-hold-box" data-advisor-hold="${escapeHtml(advice.holdKey)}">${escapeHtml(t(advice.holdKey, resolveAdvisorTextParams(advice.holdParams)))}</div>`
+      : '');
+
+  return (
+    '<div class="advisor-popover__head">'
+    + `<span class="advisor-popover__avatar"><img src="${escapeHtml(portraitUrl)}" width="36" height="48" alt="${escapeHtml(roleLabel)}" /></span>`
+    + '<div class="advisor-popover__title">'
+    + `<div class="advisor-popover__name-row"><strong class="advisor-popover__role">${escapeHtml(roleLabel)}</strong>`
+    + `<span class="advisor-urgency-badge is-${escapeHtml(advice.urgency)}">${escapeHtml(t(`advisor.urgency.${advice.urgency}`))}</span></div>`
+    + `<span class="advisor-popover__domain" data-advisor-domain="${escapeHtml(advice.domainKey)}">${escapeHtml(t(advice.domainKey))}</span>`
+    + '</div>'
+    + `<button type="button" class="dq-btn dq-btn--ghost advisor-popover-close" data-action="close-advisor-popover" aria-label="${closeLabel}" title="${closeLabel}">×</button>`
+    + '</div>'
+    + goalHtml
+    + metricChipHtml
+    + `<p class="advisor-popover__diag" data-advisor-diag="${escapeHtml(advice.diagnosisKey)}">${escapeHtml(diagText)}</p>`
+    + bodyHtml
+  );
+}
+
+function renderAdvisorPopoverHtml(st, advisorData, activeRole = null) {
+  const safeRole = ADVISOR_ROLES.includes(activeRole) ? activeRole : null;
+  const inner = safeRole ? renderAdvisorPopoverBodyHtml(st, advisorData, safeRole) : '';
+  return (
+    `<div id="cabinet-advisor-popover" class="advisor-popover panel-card" data-hud="advisor-popover" data-advisor-open-role="${escapeHtml(safeRole || '')}" role="region" aria-label="${escapeHtml(t('advisor.panel_aria'))}" style="--advisor-anchor-y:28px;"${safeRole ? '' : ' hidden'}>${inner}</div>`
+  );
 }
 
 function renderGameScreen(vm, opts = {}) {
@@ -1550,6 +1817,10 @@ function renderGameScreen(vm, opts = {}) {
 
   const worldMapModel = buildWorldMapModel(world, st.iso3, opts.worldMapRankMode || vm.worldMapRankMode || 'power');
   const worldMapHtml = buildWorldMapPanelHtml(worldMapModel, { embedded: true });
+  const advisorData = opts.advisorData || computeCabinetAdviceForVm(st, world, worldCtx);
+  const shakeFlags = opts.shakeFlags || {};
+  const activeAdvisorRole = ADVISOR_ROLES.includes(opts.activeAdvisorRole) ? opts.activeAdvisorRole : null;
+  const advisorPopoverHtml = renderAdvisorPopoverHtml(st, advisorData, activeAdvisorRole);
 
   return (
     `<div class="screen-game" data-run-key="${escapeHtml(runKey)}" dir="${escapeHtml(dir)}">`
@@ -1625,7 +1896,14 @@ function renderGameScreen(vm, opts = {}) {
     + `<div class="game-col-kicker">${escapeHtml(t('game.col_right_title'))}</div>`
     + '<section class="panel-card mood-wall-panel" data-hud="mood-wall-panel">'
     + `<div class="panel-title"><span>🎭 ${escapeHtml(t('game.mood_wall_title'))}</span></div>`
-    + annotateMoodLegendHtml(renderCabinetMoodStrip(st, worldCtx, { openPublicGrid: false }))
+    + renderAdvisorGoalPillHtml(advisorData.goal)
+    + annotateMoodLegendHtml(renderCabinetMoodStrip(st, worldCtx, {
+      openPublicGrid: false,
+      advisorData,
+      activeAdvisorRole,
+      shakeFlags,
+      popoverHtml: advisorPopoverHtml,
+    }))
     + '</section>'
     + renderPeersMiniBar(vm.peers, world)
     + renderCenturyGridHtml(st)
@@ -2238,9 +2516,7 @@ function clearTouchArm(appEl, uiState) {
   }
 }
 
-function setActivePolicyMenu(appEl, uiState, nextMenu) {
-  const safeNext = POLICY_MENU_KEYS.includes(nextMenu) ? nextMenu : null;
-  uiState.activePolicyMenu = safeNext;
+function applyPolicyMenuDom(appEl, safeNext) {
   const popover = appEl?.querySelector?.('[data-hud="quick-policy-popover"]');
   if (popover) setElHidden(popover, !safeNext);
   for (const btn of appEl?.querySelectorAll?.('[data-policy-menu]') || []) {
@@ -2255,6 +2531,150 @@ function setActivePolicyMenu(appEl, uiState, nextMenu) {
     const k = pane.dataset?.policyPanel || pane.getAttribute?.('data-policy-panel');
     setElHidden(pane, k !== safeNext);
   }
+}
+
+function syncAdvisorPopoverAnchorY(appEl, role) {
+  const popover = appEl?.querySelector?.('[data-hud="advisor-popover"]');
+  if (!popover?.style) return;
+  let anchorY = 28;
+  if (role) {
+    const panel = appEl.querySelector?.('[data-hud="mood-wall-panel"]');
+    const card = appEl.querySelector?.(`.official-card[data-role="${role}"]`);
+    const cardTop = Number(card?.offsetTop);
+    if (Number.isFinite(cardTop) && cardTop > 0) {
+      const panelH = Number(panel?.clientHeight);
+      const popH = Number(popover?.offsetHeight);
+      let maxY = cardTop;
+      if (Number.isFinite(panelH) && panelH > 0) {
+        const estPopH = Number.isFinite(popH) && popH > 0 ? Math.min(popH, 420) : 260;
+        maxY = Math.max(12, panelH - Math.min(estPopH * 0.45, 180));
+      }
+      anchorY = Math.max(12, Math.min(cardTop, maxY));
+      const win = appEl.ownerDocument?.defaultView;
+      const vh = Number(win?.innerHeight || 0);
+      if (vh > 0 && typeof panel?.getBoundingClientRect === 'function') {
+        const pRect = panel.getBoundingClientRect();
+        const estH = Number.isFinite(popH) && popH > 0 ? popH : Math.min(vh * 0.76, 460);
+        const maxByViewport = vh - Number(pRect?.top || 0) - estH - 12;
+        if (Number.isFinite(maxByViewport)) {
+          anchorY = Math.max(12, Math.min(anchorY, Math.max(12, maxByViewport)));
+        }
+      }
+    }
+  }
+  const val = `${Math.round(anchorY)}px`;
+  if (typeof popover.style.setProperty === 'function') {
+    popover.style.setProperty('--advisor-anchor-y', val);
+  } else {
+    popover.style['--advisor-anchor-y'] = val;
+  }
+}
+
+function applyAdvisorPopoverDom(appEl, uiState, safeNext, advisorDataOverride = null) {
+  for (const card of appEl?.querySelectorAll?.('.official-card[data-role]') || []) {
+    const role = card.getAttribute?.('data-role') || card.dataset?.role;
+    const isOpen = Boolean(safeNext && role === safeNext);
+    card.setAttribute?.('aria-expanded', isOpen ? 'true' : 'false');
+    card.classList?.toggle('is-advisor-open', isOpen);
+    if (isOpen) {
+      card.classList?.remove('is-advisor-shaking');
+    }
+  }
+  const popover = appEl?.querySelector?.('[data-hud="advisor-popover"]');
+  if (!popover) return;
+  if (!safeNext) {
+    popover.setAttribute?.('data-advisor-open-role', '');
+    setElHidden(popover, true);
+    return;
+  }
+  const vm = uiState?.vmRef?.current;
+  const st = vm?.st;
+  const world = vm?.world || {};
+  let advisorData = advisorDataOverride || uiState?.lastAdvisorData || null;
+  if (!advisorData && st) {
+    const year = Number(st.year ?? 2000);
+    const nuclearWinter = Number(world.nuclearWinter ?? 0);
+    const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
+    advisorData = computeCabinetAdviceForVm(st, world, worldCtx);
+    if (uiState) uiState.lastAdvisorData = advisorData;
+  }
+  if (st && advisorData) {
+    popover.innerHTML = renderAdvisorPopoverBodyHtml(st, advisorData, safeNext);
+  }
+  popover.setAttribute?.('data-advisor-open-role', safeNext);
+  setElHidden(popover, false);
+  syncAdvisorPopoverAnchorY(appEl, safeNext);
+}
+
+function setActivePolicyMenu(appEl, uiState, nextMenu, { manageAutoPause = true, silent = false } = {}) {
+  const safeNext = POLICY_MENU_KEYS.includes(nextMenu) ? nextMenu : null;
+  const hadMenu = Boolean(uiState.activePolicyMenu);
+  const actions = uiState.actionsRef?.current || {};
+
+  uiState.activePolicyMenu = safeNext;
+  applyPolicyMenuDom(appEl, safeNext);
+
+  if (safeNext) {
+    if (!hadMenu && manageAutoPause) {
+      actions.onAutoPauseAcquire?.('policy-popover', { silent });
+    }
+    if (uiState.activeAdvisorRole) {
+      uiState.activeAdvisorRole = null;
+      applyAdvisorPopoverDom(appEl, uiState, null);
+      if (manageAutoPause) {
+        actions.onAutoPauseRelease?.('advisor-popover', { silent });
+      }
+    }
+    return false;
+  }
+  if (hadMenu && manageAutoPause) {
+    return Boolean(actions.onAutoPauseRelease?.('policy-popover', { silent }));
+  }
+  return false;
+}
+
+function setActiveAdvisorRole(appEl, uiState, nextRole, { manageAutoPause = true, silent = false } = {}) {
+  const safeNext = ADVISOR_ROLES.includes(nextRole) ? nextRole : null;
+  const hadAdvisor = Boolean(uiState.activeAdvisorRole);
+  const actions = uiState.actionsRef?.current || {};
+
+  if (safeNext) {
+    acknowledgeAdvisorShake(uiState.advisorShakeMap, safeNext);
+  }
+  uiState.activeAdvisorRole = safeNext;
+  applyAdvisorPopoverDom(appEl, uiState, safeNext);
+
+  if (safeNext) {
+    if (!hadAdvisor && manageAutoPause) {
+      actions.onAutoPauseAcquire?.('advisor-popover', { silent });
+    }
+    if (uiState.activePolicyMenu) {
+      uiState.activePolicyMenu = null;
+      applyPolicyMenuDom(appEl, null);
+      if (manageAutoPause) {
+        actions.onAutoPauseRelease?.('policy-popover', { silent });
+      }
+    }
+    return false;
+  }
+  if (hadAdvisor && manageAutoPause) {
+    return Boolean(actions.onAutoPauseRelease?.('advisor-popover', { silent }));
+  }
+  return false;
+}
+
+function closeOpenPopoversWithoutRelease(appEl, uiState) {
+  if (uiState.activePolicyMenu) {
+    uiState.activePolicyMenu = null;
+    applyPolicyMenuDom(appEl, null);
+  }
+  if (uiState.activeAdvisorRole) {
+    uiState.activeAdvisorRole = null;
+    applyAdvisorPopoverDom(appEl, uiState, null);
+  }
+  uiState.hoveredTarget = null;
+  clearTouchArm(appEl, uiState);
+  hideOfficialBubble(appEl, false);
 }
 
 function bindSceneImageFallback(appEl) {
@@ -2328,7 +2748,21 @@ function resolveBubbleControl(target) {
 
 function teardownGameUi(appEl) {
   const uiState = GAME_UI_STATES.get(appEl);
-  if (!uiState) return;
+  if (!uiState) return false;
+  let didResume = false;
+  const releaseFn = uiState.actionsRef?.current?.onAutoPauseRelease;
+  if (uiState.activePolicyMenu) {
+    uiState.activePolicyMenu = null;
+    if (typeof releaseFn === 'function' && releaseFn('policy-popover', { silent: true }) === true) {
+      didResume = true;
+    }
+  }
+  if (uiState.activeAdvisorRole) {
+    uiState.activeAdvisorRole = null;
+    if (typeof releaseFn === 'function' && releaseFn('advisor-popover', { silent: true }) === true) {
+      didResume = true;
+    }
+  }
   if (typeof uiState.cleanupListeners === 'function') {
     uiState.cleanupListeners();
     uiState.cleanupListeners = null;
@@ -2339,8 +2773,10 @@ function teardownGameUi(appEl) {
   uiState.animTimers?.clear();
   uiState.hoveredTarget = null;
   uiState.lastPanelClickEvt = null;
+  uiState.lastMoodPanelClickEvt = null;
   uiState.touchArm?.clear();
   uiState.runKey = null;
+  return didResume;
 }
 
 function getOrCreateGameUiState(appEl, actions, vm, modalRoot) {
@@ -2348,15 +2784,20 @@ function getOrCreateGameUiState(appEl, actions, vm, modalRoot) {
   if (!uiState) {
     uiState = {
       runKey: null,
+      runBaseKey: null,
       actionsRef: { current: actions || {} },
       vmRef: { current: vm || {} },
       modalRootRef: { current: modalRoot || null },
       activePolicyMenu: null,
+      activeAdvisorRole: null,
+      advisorShakeMap: {},
+      lastAdvisorData: null,
       worldMapRankMode: 'power',
       touchArm: createTouchArmState(),
       lastPointerType: '',
       hoveredTarget: null,
       lastPanelClickEvt: null,
+      lastMoodPanelClickEvt: null,
       cleanupListeners: null,
       animTimers: new Set(),
       lastSceneStageSig: '',
@@ -2500,11 +2941,15 @@ function bindGameScreenDelegation(appEl, uiState) {
     if (panelEl && typeof panelEl.contains === 'function' && panelEl.contains(target)) {
       uiState.lastPanelClickEvt = evt;
     }
+    const moodPanelEl = appEl.querySelector?.('[data-hud="mood-wall-panel"]');
+    if (moodPanelEl && typeof moodPanelEl.contains === 'function' && moodPanelEl.contains(target)) {
+      uiState.lastMoodPanelClickEvt = evt;
+    }
     const vm = uiState.vmRef.current;
     const actions = uiState.actionsRef.current || {};
     const modalRoot = uiState.modalRootRef.current;
 
-    const actionEl = target.closest?.('[data-action], [data-speed], [data-policy-menu], [data-rank-mode]');
+    const actionEl = target.closest?.('[data-action], [data-speed], [data-policy-menu], [data-rank-mode], [data-advisor-exec], .official-card[data-advisor-role]');
     const ctrl = resolveBubbleControl(target);
 
     // Clear touch arm when tapping unrelated targets
@@ -2560,17 +3005,111 @@ function bindGameScreenDelegation(appEl, uiState) {
         return;
       }
 
-      triggerAnimClass(uiState, liveAnchor, 'anim-pop', 320);
+      if (ctrl.kind === 'policy') {
+        const hadMenu = Boolean(uiState.activePolicyMenu);
+        uiState.activePolicyMenu = null;
+        applyPolicyMenuDom(appEl, null);
+        const menuAnchor = appEl.querySelector?.(`[data-policy-menu="${ctrl.slot}"]`) || liveAnchor;
+        triggerAnimClass(uiState, menuAnchor, 'anim-pop', 320);
+        showOfficialBubble(appEl, modalRoot, model, 'confirm', menuAnchor, uiState.vmRef.current);
+        if (hadMenu) actions.onAutoPauseRelease?.('policy-popover');
+        return;
+      }
+
       if (ctrl.kind === 'tech') {
+        const latestSt = uiState.vmRef.current?.st || vm.st;
+        const latestYear = Number(latestSt?.year ?? 2000);
         const lvlNode = appEl.querySelector?.(`[data-num-key="techLevel:${ctrl.trackId}"]`);
         if (lvlNode) triggerAnimClass(uiState, lvlNode, 'anim-bump-up', 380);
+        if (!hasAnyUpgradableTech(latestSt, latestYear)) {
+          const hadMenu = Boolean(uiState.activePolicyMenu);
+          uiState.activePolicyMenu = null;
+          applyPolicyMenuDom(appEl, null);
+          const techAnchor = appEl.querySelector?.('[data-policy-menu="tech"]') || liveAnchor;
+          triggerAnimClass(uiState, techAnchor, 'anim-pop', 320);
+          showOfficialBubble(appEl, modalRoot, model, 'confirm', techAnchor, uiState.vmRef.current);
+          if (hadMenu) actions.onAutoPauseRelease?.('policy-popover');
+          return;
+        }
       }
+
+      triggerAnimClass(uiState, liveAnchor, 'anim-pop', 320);
       showOfficialBubble(appEl, modalRoot, model, 'confirm', liveAnchor, uiState.vmRef.current);
       return;
     }
 
     if (!actionEl) {
       uiState.hoveredTarget = null;
+      hideOfficialBubble(appEl, false);
+      return;
+    }
+
+    // One-click Cabinet Advisor recommendation execution (single click/tap on both desktop & touch, D2)
+    const advisorExecBtn = target.closest?.('[data-advisor-exec]');
+    if (advisorExecBtn && vm?.st) {
+      clearTouchArm(appEl, uiState);
+      const kind = advisorExecBtn.getAttribute?.('data-exec-kind') || '';
+      const slot = advisorExecBtn.getAttribute?.('data-exec-slot') || '';
+      const val = advisorExecBtn.getAttribute?.('data-exec-value') || '';
+      const trackId = advisorExecBtn.getAttribute?.('data-exec-track') || '';
+      const factionId = advisorExecBtn.getAttribute?.('data-exec-faction') || null;
+
+      let model = null;
+      if (kind === 'policy' && slot && val) model = buildPolicyBriefModel(vm.st, slot, val);
+      else if (kind === 'tech' && trackId) model = buildTechBriefModel(vm.st, trackId);
+      else if (kind === 'swiss') model = buildSwissBriefModel(vm.st, factionId, 8);
+      if (!model) return;
+
+      const isAriaDisabled = advisorExecBtn.getAttribute?.('aria-disabled') === 'true';
+      if (isAriaDisabled || model.status !== 'ready') {
+        handleActionFailureFeedback(appEl, uiState, advisorExecBtn, model, model.status);
+        return;
+      }
+
+      let res = null;
+      if (kind === 'policy') {
+        res = actions.onSwitchPolicy?.(slot, val);
+      } else if (kind === 'tech') {
+        const rect = typeof advisorExecBtn.getBoundingClientRect === 'function' ? advisorExecBtn.getBoundingClientRect() : null;
+        res = actions.onUpgradeTech?.(trackId, rect);
+      } else if (kind === 'swiss') {
+        res = factionId
+          ? actions.onAppeaseFaction?.(factionId)
+          : actions.onSpendSwiss?.();
+      }
+
+      if (res && res.ok === false) {
+        const liveBtn = (!('isConnected' in advisorExecBtn) || advisorExecBtn.isConnected)
+          ? advisorExecBtn
+          : (appEl.querySelector?.(`[data-advisor-exec][data-exec-kind="${kind}"]`) || advisorExecBtn);
+        handleActionFailureFeedback(appEl, uiState, liveBtn, model, res.reason);
+        return;
+      }
+
+      const openRole = uiState.activeAdvisorRole || model.role || 'interior';
+      const hadAdvisor = Boolean(uiState.activeAdvisorRole);
+      uiState.activeAdvisorRole = null;
+      applyAdvisorPopoverDom(appEl, uiState, null);
+      const cardAnchor = appEl.querySelector?.(`.official-card[data-role="${openRole}"]`)
+        || appEl.querySelector?.(`.official-card[data-role="${model.role}"]`)
+        || null;
+      if (cardAnchor) triggerAnimClass(uiState, cardAnchor, 'anim-pop', 320);
+      if (kind === 'tech' && trackId) {
+        const lvlNode = appEl.querySelector?.(`[data-num-key="techLevel:${trackId}"]`);
+        if (lvlNode) triggerAnimClass(uiState, lvlNode, 'anim-bump-up', 380);
+      }
+      showOfficialBubble(appEl, modalRoot, model, 'confirm', cardAnchor, uiState.vmRef.current);
+      if (hadAdvisor) actions.onAutoPauseRelease?.('advisor-popover');
+      return;
+    }
+
+    const officialCardBtn = target.closest?.('.official-card[data-advisor-role]');
+    if (officialCardBtn) {
+      const role = officialCardBtn.getAttribute?.('data-advisor-role') || officialCardBtn.getAttribute?.('data-role');
+      const nextRole = uiState.activeAdvisorRole === role ? null : role;
+      setActiveAdvisorRole(appEl, uiState, nextRole);
+      uiState.hoveredTarget = null;
+      clearTouchArm(appEl, uiState);
       hideOfficialBubble(appEl, false);
       return;
     }
@@ -2599,37 +3138,65 @@ function bindGameScreenDelegation(appEl, uiState) {
 
     const spdBtn = target.closest?.('[data-speed]');
     if (spdBtn) {
+      closeOpenPopoversWithoutRelease(appEl, uiState);
       actions.onSetSpeed?.(Number(spdBtn.dataset?.speed || spdBtn.getAttribute?.('data-speed')));
       return;
     }
 
     const act = actionEl.dataset?.action || actionEl.getAttribute?.('data-action');
-    if (act === 'toggle-fx') actions.onToggleFx?.();
+    if (act === 'close-policy-popover') {
+      const prevMenu = uiState.activePolicyMenu;
+      setActivePolicyMenu(appEl, uiState, null);
+      uiState.hoveredTarget = null;
+      clearTouchArm(appEl, uiState);
+      hideOfficialBubble(appEl, false);
+      if (prevMenu) appEl.querySelector?.(`[data-policy-menu="${prevMenu}"]`)?.focus?.();
+    } else if (act === 'close-advisor-popover') {
+      const prevRole = uiState.activeAdvisorRole;
+      setActiveAdvisorRole(appEl, uiState, null);
+      uiState.hoveredTarget = null;
+      clearTouchArm(appEl, uiState);
+      hideOfficialBubble(appEl, false);
+      if (prevRole) appEl.querySelector?.(`.official-card[data-role="${prevRole}"]`)?.focus?.();
+    } else if (act === 'toggle-fx') actions.onToggleFx?.();
     else if (act === 'toggle-motion') actions.onToggleReducedMotion?.();
-    else if (act === 'toggle-pause') actions.onTogglePause?.();
-    else if (act === 'step-choice') actions.onStepToChoice?.();
-    else if (act === 'toggle-auto') actions.onToggleAuto?.();
+    else if (act === 'toggle-pause') {
+      closeOpenPopoversWithoutRelease(appEl, uiState);
+      actions.onTogglePause?.();
+    } else if (act === 'step-choice') {
+      closeOpenPopoversWithoutRelease(appEl, uiState);
+      actions.onStepToChoice?.();
+    } else if (act === 'toggle-auto') actions.onToggleAuto?.();
     else if (act === 'exit-experience') actions.onExitExperience?.();
   };
 
   const onDocClick = (evt) => {
     const target = evt?.target;
-    if (uiState.lastPanelClickEvt && uiState.lastPanelClickEvt === evt) {
-      uiState.lastPanelClickEvt = null;
-      return;
-    }
-    uiState.lastPanelClickEvt = null;
     const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
-    const isOutsidePanel = !panelEl || (typeof panelEl.contains === 'function' && !panelEl.contains(target));
-    if (isOutsidePanel) {
-      if (uiState.activePolicyMenu) {
-        setActivePolicyMenu(appEl, uiState, null);
-      }
+    const moodPanelEl = appEl.querySelector?.('[data-hud="mood-wall-panel"]');
+    const inQuickPanel = Boolean(
+      (uiState.lastPanelClickEvt && uiState.lastPanelClickEvt === evt)
+      || (panelEl && typeof panelEl.contains === 'function' && panelEl.contains(target)),
+    );
+    const inMoodPanel = Boolean(
+      (uiState.lastMoodPanelClickEvt && uiState.lastMoodPanelClickEvt === evt)
+      || (moodPanelEl && typeof moodPanelEl.contains === 'function' && moodPanelEl.contains(target)),
+    );
+    uiState.lastPanelClickEvt = null;
+    uiState.lastMoodPanelClickEvt = null;
+
+    if (!inQuickPanel && uiState.activePolicyMenu) {
+      setActivePolicyMenu(appEl, uiState, null);
+    }
+    if (!inMoodPanel && uiState.activeAdvisorRole) {
+      setActiveAdvisorRole(appEl, uiState, null);
+    }
+    if (!inQuickPanel && !inMoodPanel) {
       clearTouchArm(appEl, uiState);
       hideOfficialBubble(appEl, false);
       return;
     }
-    if (uiState.touchArm.getArmedId()) {
+    if (inQuickPanel && uiState.touchArm.getArmedId()) {
       const armedEl = appEl.querySelector?.('.is-touch-armed');
       if (!armedEl || (typeof armedEl.contains === 'function' && !armedEl.contains(target))) {
         clearTouchArm(appEl, uiState);
@@ -2640,13 +3207,28 @@ function bindGameScreenDelegation(appEl, uiState) {
 
   const onDocKeydown = (evt) => {
     if (evt?.key !== 'Escape') return;
-    if (uiState.activePolicyMenu) {
+    const activeEl = doc?.activeElement || evt?.target || null;
+    const advisorPopover = appEl.querySelector?.('[data-hud="advisor-popover"]');
+    const inAdvisor = Boolean(activeEl && typeof advisorPopover?.contains === 'function' && advisorPopover.contains(activeEl));
+    const prevAdvisor = uiState.activeAdvisorRole;
+    const prevPolicy = uiState.activePolicyMenu;
+
+    if (prevAdvisor) {
+      setActiveAdvisorRole(appEl, uiState, null);
+    }
+    if (prevPolicy) {
       setActivePolicyMenu(appEl, uiState, null);
     }
     if (uiState.touchArm.getArmedId()) {
       clearTouchArm(appEl, uiState);
     }
     hideOfficialBubble(appEl, false);
+
+    if (prevAdvisor && (inAdvisor || !prevPolicy)) {
+      appEl.querySelector?.(`.official-card[data-role="${prevAdvisor}"]`)?.focus?.();
+    } else if (prevPolicy) {
+      appEl.querySelector?.(`[data-policy-menu="${prevPolicy}"]`)?.focus?.();
+    }
   };
 
   appEl.addEventListener('pointerdown', onAppPointerDown);
@@ -2906,11 +3488,29 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
   }
 }
 
-function patchMoodWall(appEl, uiState, st, worldCtx, reduced) {
+function patchMoodWall(appEl, uiState, st, world, worldCtx, reduced) {
   const officialMoods = computeOfficialMoods(st, worldCtx);
   const variant = resolveOfficialVariant(st);
   const variantChanged = Boolean(uiState.lastOfficialVariant && uiState.lastOfficialVariant !== variant);
   uiState.lastOfficialVariant = variant;
+
+  const year = Number(st?.year ?? 2000);
+  const advisorData = computeCabinetAdviceForVm(st, world, worldCtx);
+  const shakeFlags = syncAdvisorShakeState(uiState.advisorShakeMap, advisorData.byRole, year);
+  uiState.lastAdvisorData = advisorData;
+
+  const goalPillEl = appEl.querySelector?.('[data-hud="advisor-goal-pill"]');
+  if (goalPillEl && advisorData.goal) {
+    const pill = resolveAdvisorGoalPillData(advisorData.goal);
+    goalPillEl.className = `advisor-goal-pill advisor-goal-pill--${pill.layer}`;
+    goalPillEl.setAttribute?.('data-goal-layer', pill.layer);
+    goalPillEl.setAttribute?.('data-goal-id', pill.goalId);
+    goalPillEl.setAttribute?.('data-baseline-goal-id', pill.baselineGoalId);
+    const iconEl = goalPillEl.querySelector?.('.advisor-goal-pill__icon');
+    if (iconEl) iconEl.textContent = pill.icon;
+    const textEl = goalPillEl.querySelector?.('.advisor-goal-pill__text');
+    if (textEl) textEl.textContent = pill.text;
+  }
 
   for (const card of appEl.querySelectorAll?.('.official-card[data-role]') || []) {
     const role = card.dataset?.role || card.getAttribute?.('data-role');
@@ -2953,6 +3553,35 @@ function patchMoodWall(appEl, uiState, st, worldCtx, reduced) {
     if (reasonEl) {
       reasonEl.textContent = reasonText;
       reasonEl.setAttribute?.('title', reasonText);
+    }
+
+    const adv = advisorData.byRole?.[role] || null;
+    const urgency = adv?.urgency === 'urgent' || adv?.urgency === 'advisory' ? adv.urgency : 'steady';
+    const alertKey = adv?.alert?.alertKey || '';
+    const isShaking = Boolean(shakeFlags[role]);
+    const isOpen = uiState.activeAdvisorRole === role;
+
+    card.setAttribute?.('data-advisor-urgency', urgency);
+    if (alertKey) {
+      card.setAttribute?.('data-advisor-alert', alertKey);
+    } else {
+      card.removeAttribute?.('data-advisor-alert');
+      if (card.dataset) delete card.dataset.advisorAlert;
+    }
+    card.setAttribute?.('aria-expanded', isOpen ? 'true' : 'false');
+    card.classList?.toggle('is-advisor-open', isOpen);
+    card.classList?.toggle('is-advisor-shaking', isShaking);
+
+    const dotEl = card.querySelector?.('.official-alert-dot');
+    if (dotEl) setElHidden(dotEl, urgency !== 'urgent');
+  }
+
+  if (uiState.activeAdvisorRole) {
+    applyAdvisorPopoverDom(appEl, uiState, uiState.activeAdvisorRole, advisorData);
+  } else {
+    const advPopover = appEl.querySelector?.('[data-hud="advisor-popover"]');
+    if (advPopover && !advPopover.hidden) {
+      applyAdvisorPopoverDom(appEl, uiState, null, advisorData);
     }
   }
 
@@ -3010,6 +3639,14 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   if (!doc || typeof doc.createElement !== 'function') return;
 
   const uiState = getOrCreateGameUiState(appEl, actions, vm, modalRoot);
+  if (vm.awaitChoice) {
+    if (uiState.activePolicyMenu) {
+      setActivePolicyMenu(appEl, uiState, null, { silent: true });
+    }
+    if (uiState.activeAdvisorRole) {
+      setActiveAdvisorRole(appEl, uiState, null, { silent: true });
+    }
+  }
   const st = vm.st;
   const world = vm.world || {};
   const lang = getLang();
@@ -3225,7 +3862,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   }
 
   // 4. Right column: Mood wall, Peers, Century 100 grid
-  patchMoodWall(appEl, uiState, st, worldCtx, reduced);
+  patchMoodWall(appEl, uiState, st, world, worldCtx, reduced);
 
   for (const peer of vm.peers || []) {
     const iso3 = peer.iso3 || peer.state?.iso3;
@@ -3296,18 +3933,52 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
       return;
     }
 
-    teardownGameUi(appEl);
+    const didResume = teardownGameUi(appEl);
     resetHudFx(appEl);
-    const uiState = getOrCreateGameUiState(appEl, actions, vm, modalRoot);
+    const effectiveVm = didResume
+      ? {
+          ...vm,
+          paused: false,
+          autoPaused: false,
+          yearClock: vm.yearClock
+            ? {
+                ...vm.yearClock,
+                paused: false,
+                autoPaused: false,
+                running: Boolean(!vm.awaitChoice && !vm.yearClock.waiting && !vm.yearClock.ended),
+              }
+            : vm.yearClock,
+        }
+      : vm;
+    const uiState = getOrCreateGameUiState(appEl, actions, effectiveVm, modalRoot);
+    const nextRunBaseKey = buildGameRunBaseKey(effectiveVm);
+    if (uiState.runBaseKey !== nextRunBaseKey) {
+      uiState.runBaseKey = nextRunBaseKey;
+      uiState.advisorShakeMap = {};
+    }
     uiState.activePolicyMenu = null;
-    uiState.worldMapRankMode = vm.worldMapRankMode || 'power';
+    uiState.activeAdvisorRole = null;
+    uiState.worldMapRankMode = effectiveVm.worldMapRankMode || 'power';
     uiState.runKey = runKey;
-    uiState.lastOfficialVariant = resolveOfficialVariant(vm.st);
-    uiState.lastYear = Number(vm.st.year ?? 2000);
-    uiState.lastDoomsdayClock = Math.round(Number(vm.world?.doomsdayClock ?? 15));
+    uiState.lastOfficialVariant = resolveOfficialVariant(effectiveVm.st);
+    uiState.lastYear = Number(effectiveVm.st.year ?? 2000);
+    uiState.lastDoomsdayClock = Math.round(Number(effectiveVm.world?.doomsdayClock ?? 15));
 
-    appEl.innerHTML = renderGameScreen(vm, {
+    const mountWorld = effectiveVm.world || {};
+    const mountYear = Number(effectiveVm.st.year ?? 2000);
+    const mountWinter = Number(mountWorld.nuclearWinter ?? 0);
+    const mountWorldCtx = typeof mountWorld.getWorldCtx === 'function'
+      ? mountWorld.getWorldCtx(effectiveVm.st.iso3)
+      : { year: mountYear, globalNuclearWinter: mountWinter };
+    const advisorData = computeCabinetAdviceForVm(effectiveVm.st, mountWorld, mountWorldCtx);
+    const shakeFlags = syncAdvisorShakeState(uiState.advisorShakeMap, advisorData.byRole, mountYear);
+    uiState.lastAdvisorData = advisorData;
+
+    appEl.innerHTML = renderGameScreen(effectiveVm, {
       activePolicyMenu: uiState.activePolicyMenu,
+      activeAdvisorRole: uiState.activeAdvisorRole,
+      advisorData,
+      shakeFlags,
       worldMapRankMode: uiState.worldMapRankMode,
     });
     bindGameScreenDelegation(appEl, uiState);
@@ -3315,13 +3986,13 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
 
     const worldMapEl = appEl.querySelector?.('[data-hud="world-map-inline"]');
     if (worldMapEl) {
-      const clock = Math.round(Number(vm.world?.doomsdayClock ?? 15));
+      const clock = Math.round(Number(effectiveVm.world?.doomsdayClock ?? 15));
       worldMapEl.querySelector?.('.world-doomsday')?.classList?.toggle('is-doomsday-alert', clock >= 50);
-      syncWorldMapPanel(worldMapEl, vm.world, vm.st.iso3, uiState.worldMapRankMode);
+      syncWorldMapPanel(worldMapEl, effectiveVm.world, effectiveVm.st.iso3, uiState.worldMapRankMode);
     }
 
-    const { playerCount, worldCount } = buildDualChronicleLists(vm.st, vm.world);
-    syncGameHudFx(appEl, modalRoot, vm, {
+    const { playerCount, worldCount } = buildDualChronicleLists(effectiveVm.st, effectiveVm.world);
+    syncGameHudFx(appEl, modalRoot, effectiveVm, {
       runKey,
       chroniclePlayerCount: playerCount,
       chronicleWorldCount: worldCount,
@@ -3330,6 +4001,12 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
   }
 
   teardownGameUi(appEl);
+  const existingUiState = GAME_UI_STATES.get(appEl);
+  if (existingUiState) {
+    existingUiState.runBaseKey = null;
+    existingUiState.advisorShakeMap = {};
+    existingUiState.lastAdvisorData = null;
+  }
   if (vm.screen !== 'game' && vm.screen !== 'end') {
     resetHudFx(appEl);
   }

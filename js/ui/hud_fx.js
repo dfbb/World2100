@@ -257,7 +257,7 @@ function hasActiveModal(modalRoot, doc) {
   return Boolean(openModal);
 }
 
-function shortMetricLabel(i18nKey) {
+export function shortMetricLabel(i18nKey) {
   const raw = t(i18nKey);
   if (!raw || raw === i18nKey) return i18nKey.split('.').pop() || '';
   return raw.replace(/\s*\([^)]*\)\s*$/, '');
@@ -763,6 +763,7 @@ function resolveYearProgressStatusText(yearClock, pctInt) {
   if (yearClock.ended) return t('hud.year_state_ended');
   if (yearClock.waiting) return t('hud.year_state_waiting');
   if (yearClock.stepping) return t('hud.year_state_stepping');
+  if (yearClock.autoPaused) return t('game.year_auto_paused', { pct: pctInt });
   if (yearClock.paused || !yearClock.running) return t('hud.year_state_paused', { pct: pctInt });
   return t('hud.year_state_running', { speed: Number(yearClock.speed) || 1, pct: pctInt });
 }
@@ -779,6 +780,7 @@ function syncYearProgressDom(appEl, state, vm, nowMs) {
   if (wrap) {
     setClass(wrap, 'is-running', Boolean(yc.running && !yc.ended && !yc.waiting && !yc.stepping));
     setClass(wrap, 'is-paused', Boolean(!yc.running && !yc.ended && !yc.waiting && !yc.stepping));
+    setClass(wrap, 'is-auto-paused', Boolean(yc.autoPaused && !yc.ended && !yc.waiting && !yc.stepping));
     setClass(wrap, 'is-waiting', Boolean(yc.waiting && !yc.ended));
     setClass(wrap, 'is-stepping', Boolean(yc.stepping && !yc.ended));
     setClass(wrap, 'is-ended', Boolean(yc.ended));
@@ -1468,7 +1470,7 @@ export function syncGameHudFx(appEl, modalRoot, vm, opts = {}) {
 
 // ---------- Official Speech Bubble ----------
 
-function resolveBlockReasonText(model) {
+export function resolveBlockReasonText(model) {
   const status = model?.status;
   if (!status || status === 'ready' || status === 'current') return '';
   if (status === 'insufficient_pc') {

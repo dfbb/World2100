@@ -1188,6 +1188,63 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     const src = fs.readFileSync(path.join(ROOT, 'js/ui/hud_fx.js'), 'utf8');
     assert.equal(/[\u4E00-\u9FFF]/.test(src), false, 'hud_fx.js must not contain hardcoded Chinese');
     assert.equal(/\bstyle\.(?:left|right)\b/.test(src), false, 'hud_fx.js must never assign physical style.left or style.right');
-    assert.equal(/drop-shadow\(/.test(src), false, 'hud_fx.js must never emit drop-shadow(');
+    assert.equal(src.includes('drop-shadow('), false, 'hud_fx.js must never emit drop-shadow(');
+  });
+
+  it('renders game.year_auto_paused when yearClock.autoPaused is true, distinct from manual hud.year_state_paused', async () => {
+    await i18n.initI18n('en');
+    const { appEl, modalRoot, makeElement } = createStubDom();
+    const { ypWrap, ypStatus } = attachGameHudNodes(appEl, makeElement);
+    const fakeNow = 1000;
+    const opts = { nowFn: () => fakeNow, raf: () => 1, cancelRaf: () => {} };
+
+    syncGameHudFx(appEl, modalRoot, makeGameVm({
+      st: { year: 2005 },
+      paused: true,
+      autoPaused: true,
+      yearClock: {
+        year: 2005,
+        running: false,
+        paused: true,
+        autoPaused: true,
+        waiting: false,
+        stepping: false,
+        ended: false,
+        baseProgress: 0.42,
+        startedAt: null,
+        durationMs: 2500,
+        speed: 2,
+      },
+    }), opts);
+
+    const autoPausedText = ypStatus.textContent;
+    assert.equal(autoPausedText, i18n.t('game.year_auto_paused', { pct: 42 }));
+    assert.notEqual(autoPausedText, i18n.t('hud.year_state_paused', { pct: 42 }));
+    assert.equal(ypWrap.classList.contains('is-paused'), true);
+    assert.equal(ypWrap.classList.contains('is-auto-paused'), true);
+
+    syncGameHudFx(appEl, modalRoot, makeGameVm({
+      st: { year: 2005 },
+      paused: true,
+      autoPaused: false,
+      yearClock: {
+        year: 2005,
+        running: false,
+        paused: true,
+        autoPaused: false,
+        waiting: false,
+        stepping: false,
+        ended: false,
+        baseProgress: 0.42,
+        startedAt: null,
+        durationMs: 2500,
+        speed: 2,
+      },
+    }), opts);
+    assert.equal(ypStatus.textContent, i18n.t('hud.year_state_paused', { pct: 42 }));
+    assert.equal(ypWrap.classList.contains('is-auto-paused'), false);
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
   });
 });

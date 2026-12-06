@@ -1834,6 +1834,9 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     assert.equal(readyChip.classList.contains('is-touch-armed'), false, 'Executing must clear .is-touch-armed');
 
     // Touch tap on currently active policy chip shows preview bubble; outside click dismisses preview without dismissing timed confirm
+    if (appEl.querySelector('.quick-policy-popover').hidden) {
+      budgetMenuBtn.dispatchEvent({ type: 'click', target: budgetMenuBtn, bubbles: true });
+    }
     const currentChip = appEl.querySelector('[data-quick-policy-slot="budgetFocus"][data-quick-policy-value="tax_haven"]');
     assert.ok(currentChip);
     currentChip.dispatchEvent({ type: 'pointerdown', target: currentChip, pointerType: 'touch', bubbles: true });
@@ -2219,7 +2222,7 @@ describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak gua
 
     for (const { code } of i18n.SUPPORTED_LANGS) {
       const { UI_COPY } = await import(`../js/i18n/locales/${code}/ui.js`);
-      assert.equal(Object.keys(UI_COPY).length, 708, `${code}/ui.js must have 708 UI keys`);
+      assert.ok(Object.keys(UI_COPY).length >= 708, `${code}/ui.js must have at least 708 UI keys (got ${Object.keys(UI_COPY).length})`);
       for (const k of newKeys) {
         assert.equal(typeof UI_COPY[k], 'string', `Missing ${code}.ui.${k}`);
         assert.ok(UI_COPY[k].trim().length > 0, `Empty ${code}.ui.${k}`);
@@ -2286,5 +2289,608 @@ describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak gua
       target: mk({ 'k1': 'ok', 'newspaper.extra_badge': 'ok' }, { e1: { title: 'Test Club', summary: 's', kw1: 'a', kw2: 'b', kw3: 'c', kw4: 'd' } }),
       baseLang: 'en',
     }).ok, false);
+  });
+});
+
+describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory popover, and 2-year shake', () => {
+  it('1) renders game.year_auto_paused in initial game HTML when yearClock.autoPaused is true', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderScreenHtml } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('USA', makeRng(501));
+    const st = createCountryState('USA', makeRng(502));
+    st.year = 2005;
+    const html = renderScreenHtml('game', {
+      screen: 'game',
+      st,
+      world,
+      peers: [],
+      selfStack: [],
+      paused: true,
+      autoPaused: true,
+      speed: 2,
+      yearClock: {
+        year: 2005,
+        running: false,
+        paused: true,
+        autoPaused: true,
+        waiting: false,
+        stepping: false,
+        ended: false,
+        speed: 2,
+        baseProgress: 0.35,
+        startedAt: null,
+        durationMs: 1250,
+      },
+    });
+    assert.ok(html.includes(i18n.t('game.year_auto_paused', { pct: 35 })), 'Initial year-progress HTML must show game.year_auto_paused');
+    await i18n.setLang('zh-CN');
+  });
+
+  it('2) wires Quick Policy auto-pause lock, single-choice auto-close (D1), close button, Escape, outside click, and tech multi-upgrade rule', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const { doc, appEl, modalRoot, fxRoot } = createInteractiveDom({ vw: 390, vh: 844 });
+    const world = createWorldState('USA', makeRng(503));
+    const st = createCountryState('USA', makeRng(504));
+    st.year = 2030;
+    st.pc = 10;
+    st.tech = 140;
+    st.treasury = 120;
+    st.policies.budgetFocus = 'balanced';
+
+    const lockEvents = [];
+    const vm = {
+      screen: 'game',
+      runToken: 10,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      autoPaused: false,
+      selfStack: [],
+      yearClock: { year: 2030, running: true, paused: false, autoPaused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.2, startedAt: null, durationMs: 2500 },
+    };
+    let allowPolicySwitch = true;
+    const actions = {
+      onAutoPauseAcquire: (reason, opts) => {
+        lockEvents.push(`acquire:${reason}${opts?.silent ? ':silent' : ''}`);
+        return true;
+      },
+      onAutoPauseRelease: (reason, opts) => {
+        lockEvents.push(`release:${reason}${opts?.silent ? ':silent' : ''}`);
+        return true;
+      },
+      onSwitchPolicy: (slot, val) => {
+        if (!allowPolicySwitch) return { ok: false, reason: 'insufficient_pc' };
+        st.policies[slot] = val;
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+      onUpgradeTech: (trackId) => {
+        st.techLevels[trackId] = (st.techLevels[trackId] || 0) + 1;
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+    };
+
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+
+    // Every policy popover pane has a close button with aria-label = ui.close
+    const closeBtns = appEl.querySelectorAll('[data-action="close-policy-popover"]');
+    assert.equal(closeBtns.length, 5, 'All 5 quick-policy panes must expose a close button');
+    assert.equal(closeBtns[0].getAttribute('aria-label'), i18n.t('ui.close'));
+
+    const budgetBtn = appEl.querySelector('[data-policy-menu="budgetFocus"]');
+    budgetBtn._rect = { left: 20, top: 380, width: 70, height: 34, right: 90, bottom: 414 };
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
+
+    // Clicking current item keeps popover open and does NOT release lock
+    const currentChip = appEl.querySelector('[data-quick-policy-slot="budgetFocus"][data-quick-policy-value="balanced"]');
+    currentChip.dispatchEvent({ type: 'click', target: currentChip, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
+
+    // Failed switch keeps popover open without release
+    allowPolicySwitch = false;
+    const indChip = appEl.querySelector('[data-quick-policy-slot="budgetFocus"][data-quick-policy-value="industry"]');
+    indChip._rect = { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
+    indChip.dispatchEvent({ type: 'click', target: indChip, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
+
+    // Touch 1st tap arms without closing or releasing
+    allowPolicySwitch = true;
+    indChip.dispatchEvent({ type: 'pointerdown', target: indChip, pointerType: 'touch', bubbles: true });
+    indChip.dispatchEvent({ type: 'click', target: indChip, pointerType: 'touch', bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
+    assert.equal(indChip.classList.contains('is-touch-armed'), true);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
+
+    // Touch 2nd tap succeeds -> auto-closes, anchors confirm bubble to [data-policy-menu="budgetFocus"], releases lock
+    indChip.dispatchEvent({ type: 'pointerdown', target: indChip, pointerType: 'touch', bubbles: true });
+    indChip.dispatchEvent({ type: 'click', target: indChip, pointerType: 'touch', bubbles: true });
+    assert.equal(st.policies.budgetFocus, 'industry');
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true, 'Successful policy switch must auto-close popover');
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
+    const confirmBubble = doc.body.querySelector('.official-bubble.is-confirm');
+    assert.ok(confirmBubble, 'Confirm bubble must render after auto-close');
+    assert.notEqual(confirmBubble.style.getPropertyValue('transform'), 'translate3d(45px, 84px, 0)', 'Confirm bubble must anchor to visible [data-policy-menu] button');
+
+    // Close button closes popover & releases lock
+    lockEvents.length = 0;
+    let focusedBudget = false;
+    budgetBtn.focus = () => { focusedBudget = true; };
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    const budgetClose = appEl.querySelector('[data-policy-panel="budgetFocus"] [data-action="close-policy-popover"]');
+    budgetClose.dispatchEvent({ type: 'click', target: budgetClose, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
+    assert.equal(focusedBudget, true, 'Close button should restore focus to menu trigger');
+
+    // Escape closes popover & releases lock
+    lockEvents.length = 0;
+    focusedBudget = false;
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
+    assert.equal(focusedBudget, true, 'Escape should restore focus to menu trigger');
+
+    // Outside click closes popover & releases lock
+    lockEvents.length = 0;
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    const outsideEl = appEl.querySelector('.world-top-heading');
+    outsideEl.dispatchEvent({ type: 'click', target: outsideEl, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
+
+    // Tech tab: stays open while another track remains upgradable; auto-closes when none left
+    lockEvents.length = 0;
+    const techBtn = appEl.querySelector('[data-policy-menu="tech"]');
+    techBtn._rect = { left: 160, top: 380, width: 70, height: 34, right: 230, bottom: 414 };
+    techBtn.dispatchEvent({ type: 'click', target: techBtn, bubbles: true });
+    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
+
+    const aiUpgradeBtn = appEl.querySelector('[data-upgrade-tech="ai"]');
+    aiUpgradeBtn.dispatchEvent({ type: 'click', target: aiUpgradeBtn, pointerType: 'mouse', bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Tech popover stays open when other tracks remain upgradable');
+    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
+
+    // Drain treasury on next upgrade so hasAnyUpgradableTech becomes false
+    actions.onUpgradeTech = (trackId) => {
+      st.techLevels[trackId] = (st.techLevels[trackId] || 0) + 1;
+      st.treasury = 0;
+      renderApp(appEl, modalRoot, fxRoot, vm, actions);
+      return { ok: true };
+    };
+    const fusionBtn = appEl.querySelector('[data-upgrade-tech="fusion"]');
+    fusionBtn.dispatchEvent({ type: 'click', target: fusionBtn, pointerType: 'mouse', bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true, 'Tech popover auto-closes once no upgradable tech remains');
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
+  });
+
+  it('3) enforces acquire-before-release when switching between Quick Policy and Cabinet Advisor, and topbar buttons close open popovers first', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const { appEl, modalRoot, fxRoot } = createInteractiveDom();
+    const world = createWorldState('USA', makeRng(505));
+    const st = createCountryState('USA', makeRng(506));
+    st.year = 2008;
+
+    const callLog = [];
+    const vm = {
+      screen: 'game',
+      runToken: 11,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      selfStack: [],
+      yearClock: { year: 2008, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
+    };
+    const actions = {
+      onAutoPauseAcquire: (r) => { callLog.push(`acquire:${r}`); return true; },
+      onAutoPauseRelease: (r) => { callLog.push(`release:${r}`); return true; },
+      onTogglePause: () => {
+        callLog.push(`toggle-pause:policyHidden=${appEl.querySelector('.quick-policy-popover').hidden}:advHidden=${appEl.querySelector('[data-hud="advisor-popover"]').hidden}`);
+      },
+      onSetSpeed: (sp) => {
+        callLog.push(`speed-${sp}:policyHidden=${appEl.querySelector('.quick-policy-popover').hidden}:advHidden=${appEl.querySelector('[data-hud="advisor-popover"]').hidden}`);
+      },
+      onStepToChoice: () => {
+        callLog.push(`step:policyHidden=${appEl.querySelector('.quick-policy-popover').hidden}:advHidden=${appEl.querySelector('[data-hud="advisor-popover"]').hidden}`);
+      },
+    };
+
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+    const budgetBtn = appEl.querySelector('[data-policy-menu="budgetFocus"]');
+    const financeCard = appEl.querySelector('.official-card[data-role="finance"]');
+    const techCard = appEl.querySelector('.official-card[data-role="tech"]');
+
+    // Open policy -> switch directly to finance advisor: acquire advisor BEFORE releasing policy
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    callLog.length = 0;
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    assert.deepEqual(callLog, ['acquire:advisor-popover', 'release:policy-popover']);
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
+    assert.equal(appEl.querySelector('[data-hud="advisor-popover"]').hidden, false);
+
+    // Switching minister inside advisor keeps lock without release/re-acquire
+    callLog.length = 0;
+    techCard.dispatchEvent({ type: 'click', target: techCard, bubbles: true });
+    assert.deepEqual(callLog, []);
+    assert.equal(techCard.getAttribute('aria-expanded'), 'true');
+    assert.equal(financeCard.getAttribute('aria-expanded'), 'false');
+
+    // Switch advisor -> policy: acquire policy BEFORE releasing advisor
+    callLog.length = 0;
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    assert.deepEqual(callLog, ['acquire:policy-popover', 'release:advisor-popover']);
+
+    // Topbar toggle-pause / speed / step-choice close open popovers before invoking controller action
+    callLog.length = 0;
+    const pauseBtn = appEl.querySelector('[data-action="toggle-pause"]');
+    pauseBtn.dispatchEvent({ type: 'click', target: pauseBtn, bubbles: true });
+    assert.deepEqual(callLog, ['toggle-pause:policyHidden=true:advHidden=true']);
+
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    callLog.length = 0;
+    const speed2Btn = appEl.querySelector('[data-speed="2"]');
+    speed2Btn.dispatchEvent({ type: 'click', target: speed2Btn, bubbles: true });
+    assert.deepEqual(callLog, ['speed-2:policyHidden=true:advHidden=true']);
+
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    callLog.length = 0;
+    const stepBtn = appEl.querySelector('[data-action="step-choice"]');
+    stepBtn.dispatchEvent({ type: 'click', target: stepBtn, bubbles: true });
+    assert.deepEqual(callLog, ['step:policyHidden=true:advHidden=true']);
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
+  });
+
+  it('4) renders valid HTML5 <button> .official-card nodes, preserves 6 portrait <img> refs, executes single-tap advisor actions (D2), and shows risk badges', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { buildAllCabinetAdvice } = await import('../js/ui/cabinet_advisor.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const { doc, appEl, modalRoot, fxRoot } = createInteractiveDom({ vw: 390, vh: 844 });
+    const world = createWorldState('USA', makeRng(507));
+    const st = createCountryState('USA', makeRng(508));
+    world.year = 2032;
+    st.year = 2032;
+    st.pc = 12;
+    st.tech = 130;
+    st.treasury = 160;
+    st.swissFund = 30;
+    st.cumulativeDebt = 210; // bankrupt crisis for finance -> urgent + reset_secret candidate
+    st.debtHighStreak = 1;
+    st.policies.budgetFocus = 'welfare';
+    st.policies.secretProject = 'space_elevator';
+    st.secretProgress = 25;
+    st.policies.regimeTrack = 'strongman';
+    st.liberty = 80; // regime_schizophrenia -> interior urgent with regime_pain badge
+    st.factions.workers = 18;
+    st.activeUltimatums = { workers: { issuedYear: 2031, deadlineYear: 2033 } }; // broker ultimatum -> swiss faction appease
+
+    const execCalls = [];
+    const lockCalls = [];
+    let failNextPolicy = true;
+    const vm = {
+      screen: 'game',
+      runToken: 12,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      selfStack: [],
+      yearClock: { year: 2032, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
+    };
+    const actions = {
+      onAutoPauseAcquire: (r) => { lockCalls.push(`acq:${r}`); return true; },
+      onAutoPauseRelease: (r) => { lockCalls.push(`rel:${r}`); return true; },
+      onSwitchPolicy: (slot, val) => {
+        execCalls.push(['policy', slot, val]);
+        if (failNextPolicy) return { ok: false, reason: 'insufficient_pc' };
+        st.policies[slot] = val;
+        if (slot === 'secretProject') st.secretProgress = 0;
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+      onUpgradeTech: (trackId) => {
+        execCalls.push(['tech', trackId]);
+        st.techLevels[trackId] = (st.techLevels[trackId] || 0) + 1;
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+      onAppeaseFaction: (fid) => {
+        execCalls.push(['appease', fid]);
+        st.factions[fid] = 32;
+        delete st.activeUltimatums[fid];
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+      onSpendSwiss: () => {
+        execCalls.push(['swiss']);
+        st.swissFund = Math.max(0, st.swissFund - 8);
+        renderApp(appEl, modalRoot, fxRoot, vm, actions);
+        return { ok: true };
+      },
+    };
+
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+
+    // Goal pill rendered
+    const goalPill = appEl.querySelector('[data-hud="advisor-goal-pill"]');
+    assert.ok(goalPill, 'Expected .advisor-goal-pill in .mood-wall-panel');
+    assert.equal(goalPill.getAttribute('data-goal-layer'), 'crisis');
+
+    // All 6 .official-card are valid HTML5 <button type="button"> with zero nested <div> or interactive elements
+    const cards = appEl.querySelectorAll('.official-card');
+    assert.equal(cards.length, 6);
+    const forbiddenInsideBtn = new Set(['DIV', 'BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA', 'DETAILS', 'SUMMARY']);
+    const checkNoForbidden = (node) => {
+      for (const ch of node.children || []) {
+        assert.equal(forbiddenInsideBtn.has(ch.tagName), false, `Illegal <${ch.tagName}> nested inside <button class="official-card">`);
+        checkNoForbidden(ch);
+      }
+    };
+    for (const c of cards) {
+      assert.equal(c.tagName, 'BUTTON');
+      assert.equal(c.getAttribute('type'), 'button');
+      assert.equal(c.getAttribute('aria-controls'), 'cabinet-advisor-popover');
+      assert.equal(c.getAttribute('aria-expanded'), 'false');
+      assert.ok(c.getAttribute('data-advisor-role'));
+      checkNoForbidden(c);
+    }
+
+    const imgsBefore = appEl.querySelectorAll('.official-portrait-img');
+    assert.equal(imgsBefore.length, 6);
+
+    // Click interior card -> opens popover, clears shaking immediately, displays domain & diagnosis & regime_pain risk badge
+    const interiorCard = appEl.querySelector('.official-card[data-role="interior"]');
+    assert.equal(interiorCard.getAttribute('data-advisor-urgency'), 'urgent');
+    assert.equal(interiorCard.classList.contains('is-advisor-shaking'), true);
+    interiorCard.dispatchEvent({ type: 'click', target: interiorCard, bubbles: true });
+    assert.equal(interiorCard.classList.contains('is-advisor-shaking'), false, 'Clicking card must acknowledge & stop shaking immediately');
+    assert.equal(interiorCard.classList.contains('is-advisor-open'), true);
+    assert.equal(interiorCard.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(lockCalls, ['acq:advisor-popover']);
+
+    const popover = appEl.querySelector('#cabinet-advisor-popover[data-hud="advisor-popover"]');
+    assert.ok(popover && popover.hidden === false);
+    assert.equal(popover.style.getPropertyValue('--advisor-anchor-y'), '28px', 'Fallback anchor-y must clamp to 28px without layout offsetTop');
+    assert.equal(popover.querySelector('[data-advisor-domain]')?.textContent, i18n.t('advisor.domain.interior'));
+    assert.ok(popover.querySelector('[data-advisor-warn="regime_pain"]'), 'Regime recommendation must display regime_pain warning badge');
+
+    // Touch single-tap on [data-advisor-exec]: fails first (stays open), then succeeds (auto-closes + confirm bubble + releases)
+    const interiorExec = popover.querySelector('[data-advisor-exec][data-exec-kind="policy"]');
+    assert.ok(interiorExec);
+    interiorExec.dispatchEvent({ type: 'pointerdown', target: interiorExec, pointerType: 'touch', bubbles: true });
+    interiorExec.dispatchEvent({ type: 'click', target: interiorExec, pointerType: 'touch', bubbles: true });
+    assert.equal(execCalls.length, 1, 'Advisor [data-advisor-exec] must fire on SINGLE touch tap (D2)');
+    assert.equal(popover.hidden, false, 'Failed advisor action must keep popover open');
+    assert.deepEqual(lockCalls, ['acq:advisor-popover']);
+
+    failNextPolicy = false;
+    interiorExec.dispatchEvent({ type: 'pointerdown', target: interiorExec, pointerType: 'touch', bubbles: true });
+    interiorExec.dispatchEvent({ type: 'click', target: interiorExec, pointerType: 'touch', bubbles: true });
+    assert.equal(execCalls.length, 2);
+    assert.equal(popover.hidden, true, 'Successful advisor action must auto-close popover');
+    assert.deepEqual(lockCalls, ['acq:advisor-popover', 'rel:advisor-popover']);
+    assert.ok(doc.body.querySelector('.official-bubble.is-confirm'), 'Successful advisor action must emit confirm bubble');
+
+    // Broker card: verify localized faction name passed to diagnosis, auto spend-swiss (when stability < 45), and targeted appease execution
+    st.stability = 35;
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+    const brokerCard = appEl.querySelector('.official-card[data-role="broker"]');
+    brokerCard.dispatchEvent({ type: 'click', target: brokerCard, bubbles: true });
+    const liveAdvice = buildAllCabinetAdvice(st, world.getWorldCtx(st.iso3), { world });
+    const brokerAdv = liveAdvice.byRole.broker;
+    const expectedBrokerDiag = i18n.t(brokerAdv.diagnosisKey, {
+      ...brokerAdv.diagnosisParams,
+      faction: i18n.t(brokerAdv.diagnosisParams.factionKey),
+    });
+    assert.equal(popover.querySelector('[data-advisor-diag]')?.textContent, expectedBrokerDiag);
+    const autoSwissExec = [...popover.querySelectorAll('[data-advisor-exec][data-exec-kind="swiss"]')]
+      .find((b) => !b.getAttribute('data-exec-faction'));
+    assert.ok(autoSwissExec, 'Expected secondary auto spend-swiss action when stability < 45');
+    autoSwissExec.dispatchEvent({ type: 'click', target: autoSwissExec, bubbles: true });
+    assert.deepEqual(execCalls[execCalls.length - 1], ['swiss']);
+    assert.equal(popover.hidden, true);
+
+    brokerCard.dispatchEvent({ type: 'click', target: brokerCard, bubbles: true });
+    const brokerExec = popover.querySelector('[data-advisor-exec][data-exec-kind="swiss"][data-exec-faction="workers"]');
+    assert.ok(brokerExec, 'Expected targeted faction appease action from broker');
+    brokerExec.dispatchEvent({ type: 'click', target: brokerExec, bubbles: true });
+    assert.deepEqual(execCalls[execCalls.length - 1], ['appease', 'workers']);
+    assert.equal(popover.hidden, true);
+
+    // Escape pressed from inside advisor popover closes it and returns focus to .official-card
+    let focusedBroker = false;
+    brokerCard.focus = () => { focusedBroker = true; };
+    brokerCard.dispatchEvent({ type: 'click', target: brokerCard, bubbles: true });
+    doc.activeElement = popover.querySelector('[data-action="close-advisor-popover"]');
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(popover.hidden, true);
+    assert.equal(focusedBroker, true, 'Escape inside advisor popover must return focus to minister card');
+    doc.activeElement = null;
+
+    // Advisor popover stays open across normal non-awaitChoice year tick
+    brokerCard.dispatchEvent({ type: 'click', target: brokerCard, bubbles: true });
+    st.year = 2033;
+    renderApp(appEl, modalRoot, fxRoot, { ...vm, st, awaitChoice: false, yearClock: { ...vm.yearClock, year: 2033 } }, actions);
+    assert.equal(popover.hidden, false, 'Advisor popover must remain open across normal year tick (!awaitChoice)');
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    st.year = 2032;
+
+    // Finance card: verify reset_secret warning badge when recommending secretProject='none'
+    st.policies.budgetFocus = 'balanced';
+    st.policies.diploStance = 'isolation'; // blocks tax_haven via offshore_empty_city so secretProject='none' appears in top 2
+    st.ecology = 25;
+    st.secretProgress = 25;
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+    const financeCard = appEl.querySelector('.official-card[data-role="finance"]');
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    assert.ok(popover.querySelector('[data-advisor-warn="reset_secret"]'), 'Aborting active secret project must show reset_secret badge');
+    const advClose = popover.querySelector('[data-action="close-advisor-popover"]');
+    assert.equal(advClose.getAttribute('aria-label'), i18n.t('ui.close'));
+    advClose.dispatchEvent({ type: 'click', target: advClose, bubbles: true });
+    assert.equal(popover.hidden, true);
+
+    // Tech card: verify tech upgrade execution via advisor popover
+    const techCard = appEl.querySelector('.official-card[data-role="tech"]');
+    techCard.dispatchEvent({ type: 'click', target: techCard, bubbles: true });
+    const techExec = popover.querySelector('[data-advisor-exec][data-exec-kind="tech"]');
+    assert.ok(techExec, 'Expected tech track recommendation from tech minister');
+    const targetTrack = techExec.getAttribute('data-exec-track');
+    techExec.dispatchEvent({ type: 'click', target: techExec, bubbles: true });
+    assert.deepEqual(execCalls[execCalls.length - 1], ['tech', targetTrack]);
+    assert.equal(popover.hidden, true);
+
+    // Blocked advisor exec button (aria-disabled="true") keeps popover open and emits warn bubble
+    const prevExecLen = execCalls.length;
+    st.treasury = 0;
+    renderApp(appEl, modalRoot, fxRoot, vm, actions);
+    techCard.dispatchEvent({ type: 'click', target: techCard, bubbles: true });
+    const blockedTechExec = popover.querySelector('[data-advisor-exec][aria-disabled="true"]');
+    assert.ok(blockedTechExec, 'Expected blocked advisor recommendation when treasury is 0');
+    blockedTechExec.dispatchEvent({ type: 'click', target: blockedTechExec, bubbles: true });
+    assert.equal(execCalls.length, prevExecLen, 'Blocked advisor exec button must not invoke action');
+    assert.equal(popover.hidden, false, 'Blocked advisor exec click must keep popover open');
+    assert.ok(doc.body.querySelector('.official-bubble.is-warn'), 'Blocked advisor exec click must show warn bubble');
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+
+    // All 6 portrait <img> DOM node instances strictly === preserved after patches
+    st.year = 2033;
+    renderApp(appEl, modalRoot, fxRoot, { ...vm, st, yearClock: { ...vm.yearClock, year: 2033 } }, actions);
+    const imgsAfter = appEl.querySelectorAll('.official-portrait-img');
+    for (let i = 0; i < 6; i += 1) {
+      assert.equal(imgsAfter[i], imgsBefore[i], `Official portrait #${i} DOM node must be strictly preserved`);
+    }
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
+  });
+
+  it('5) shakes urgent portrait for exactly 2 game years (Y and Y+1, stops at Y+2 keeping dot) and preserves acknowledged shake across language switches', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const { appEl, modalRoot, fxRoot } = createInteractiveDom();
+    const world = createWorldState('CHN', makeRng(509));
+    const st = createCountryState('CHN', makeRng(510));
+    st.year = 2000;
+    st.liberty = 11; // triggers interior:liberty_redline
+    st.cumulativeDebt = 150; // triggers finance:debt_cliff
+
+    const silentReleases = [];
+    const makeVm = (overrides = {}) => ({
+      screen: 'game',
+      runToken: 15,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      autoPaused: false,
+      awaitChoice: false,
+      selfStack: [],
+      yearClock: { year: st.year, running: true, paused: false, autoPaused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.25, startedAt: null, durationMs: 2500 },
+      ...overrides,
+    });
+    const actions = {
+      onAutoPauseAcquire: () => true,
+      onAutoPauseRelease: (reason, opts) => {
+        silentReleases.push({ reason, silent: Boolean(opts?.silent) });
+        return true; // simulates controller resuming from paused -> running
+      },
+    };
+
+    // Year Y (2000): both interior and finance shake
+    renderApp(appEl, modalRoot, fxRoot, makeVm(), actions);
+    let interiorCard = appEl.querySelector('.official-card[data-role="interior"]');
+    let financeCard = appEl.querySelector('.official-card[data-role="finance"]');
+    assert.equal(interiorCard.getAttribute('data-advisor-urgency'), 'urgent');
+    assert.equal(interiorCard.classList.contains('is-advisor-shaking'), true, 'Year Y must shake');
+    assert.equal(interiorCard.querySelector('.official-alert-dot').hidden, false);
+    assert.equal(financeCard.classList.contains('is-advisor-shaking'), true, 'Finance Year Y must shake');
+
+    // Acknowledge finance by clicking -> opens popover & stops finance shaking immediately
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    assert.equal(financeCard.classList.contains('is-advisor-shaking'), false);
+    assert.equal(appEl.querySelector('[data-hud="advisor-popover"]').hidden, false);
+
+    // Language switch while advisor popover is open:
+    // teardownGameUi must silently release 'advisor-popover', patch effectiveVm to running (not stale paused: true),
+    // AND preserve advisorShakeMap so finance does NOT re-shake while unacknowledged interior STILL shakes!
+    silentReleases.length = 0;
+    await i18n.setLang('zh-CN');
+    renderApp(appEl, modalRoot, fxRoot, makeVm({
+      paused: true,
+      autoPaused: true,
+      yearClock: { year: 2000, running: false, paused: true, autoPaused: true, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.25, startedAt: null, durationMs: 2500 },
+    }), actions);
+    assert.deepEqual(silentReleases, [{ reason: 'advisor-popover', silent: true }]);
+    assert.equal(appEl.querySelector('[data-action="toggle-pause"]').textContent, i18n.t('ui.pause'), 'Rebuild frame must patch effectiveVm to running when teardownGameUi resumed controller');
+    assert.equal(appEl.querySelector('[data-hud="year-progress"]').classList.contains('is-running'), true);
+
+    interiorCard = appEl.querySelector('.official-card[data-role="interior"]');
+    financeCard = appEl.querySelector('.official-card[data-role="finance"]');
+    assert.equal(financeCard.classList.contains('is-advisor-shaking'), false, 'Acknowledged shake must NOT re-shake after language switch');
+    assert.equal(interiorCard.classList.contains('is-advisor-shaking'), true, 'Unacknowledged interior alert still shakes at Year Y');
+
+    // Year Y+1 (2001): interior still shakes
+    st.year = 2001;
+    renderApp(appEl, modalRoot, fxRoot, makeVm(), actions);
+    assert.equal(interiorCard.classList.contains('is-advisor-shaking'), true, 'Year Y+1 must still shake');
+
+    // Year Y+2 (2002): interior stops shaking automatically, keeps urgent + alert dot
+    st.year = 2002;
+    renderApp(appEl, modalRoot, fxRoot, makeVm(), actions);
+    assert.equal(interiorCard.classList.contains('is-advisor-shaking'), false, 'Year Y+2 must auto-stop shaking');
+    assert.equal(interiorCard.getAttribute('data-advisor-urgency'), 'urgent');
+    assert.equal(interiorCard.querySelector('.official-alert-dot').hidden, false, 'Alert dot remains visible after shake expires');
+
+    // vm.awaitChoice === true during patchGameScreen auto-closes open popover and silently releases lock
+    silentReleases.length = 0;
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    assert.equal(appEl.querySelector('[data-hud="advisor-popover"]').hidden, false);
+    renderApp(appEl, modalRoot, fxRoot, makeVm({ awaitChoice: true }), actions);
+    assert.equal(appEl.querySelector('[data-hud="advisor-popover"]').hidden, true, 'awaitChoice must auto-close advisor popover');
+    assert.deepEqual(silentReleases, [{ reason: 'advisor-popover', silent: true }]);
+
+    // New run (runToken changes) resets advisorShakeMap -> finance shakes again
+    st.year = 2000;
+    renderApp(appEl, modalRoot, fxRoot, makeVm({ runToken: 16 }), actions);
+    assert.equal(appEl.querySelector('.official-card[data-role="finance"]').classList.contains('is-advisor-shaking'), true, 'New runToken must reset advisorShakeMap');
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
   });
 });

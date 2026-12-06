@@ -65,14 +65,16 @@ function normalizeMoodObj(role, moodObj) {
 }
 
 /**
- * Render an official's 3:4 (480x640) portrait card with a bottom-end JS-sliced mood badge.
+ * Render an official's 3:4 (480x640) portrait card as a valid HTML5 button with
+ * bottom-end JS-sliced mood badge and optional cabinet advisor alert metadata.
  * @param {string} role
  * @param {string|object} [culture]
  * @param {{ mood: string, reasonKey?: string }|string} [moodObj]
  * @param {string} [variant]
+ * @param {{ urgency?: string, alertKey?: string|null, isShaking?: boolean, isOpen?: boolean }|null} [advisorMeta]
  * @returns {string}
  */
-export function renderOfficialWithMood(role, culture = 'western', moodObj = null, variant = null) {
+export function renderOfficialWithMood(role, culture = 'western', moodObj = null, variant = null, advisorMeta = null) {
   const safeRole = DEFAULT_ROLE_REASON_KEYS[role] ? role : 'interior';
   const resolvedVariant = resolveVariantArg(culture, variant);
   const resolvedMood = normalizeMoodObj(safeRole, moodObj);
@@ -86,18 +88,29 @@ export function renderOfficialWithMood(role, culture = 'western', moodObj = null
     ariaLabel: moodLabel,
   });
 
+  const rawUrgency = advisorMeta?.urgency;
+  const safeUrgency = rawUrgency === 'urgent' || rawUrgency === 'advisory' ? rawUrgency : 'steady';
+  const alertKey = typeof advisorMeta?.alertKey === 'string' && advisorMeta.alertKey ? advisorMeta.alertKey : '';
+  const isShaking = Boolean(advisorMeta?.isShaking);
+  const isOpen = Boolean(advisorMeta?.isOpen);
+  const cardCls = `official-card${isShaking ? ' is-advisor-shaking' : ''}${isOpen ? ' is-advisor-open' : ''}`;
+  const alertAttr = alertKey ? ` data-advisor-alert="${escapeHtml(alertKey)}"` : '';
+  const dotHiddenAttr = safeUrgency === 'urgent' ? '' : ' hidden';
+  const cardTitle = `${roleLabel} · ${t('advisor.card_hint')}`;
+
   return (
-    `<div class="official-card" data-role="${escapeHtml(safeRole)}" data-mood="${escapeHtml(resolvedMood.mood)}">`
-    + '<div class="official-portrait-wrap">'
+    `<button type="button" class="${cardCls}" data-role="${escapeHtml(safeRole)}" data-mood="${escapeHtml(resolvedMood.mood)}" data-advisor-role="${escapeHtml(safeRole)}" data-advisor-urgency="${escapeHtml(safeUrgency)}"${alertAttr} aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="cabinet-advisor-popover" title="${escapeHtml(cardTitle)}">`
+    + `<span class="official-alert-dot" aria-hidden="true"${dotHiddenAttr}></span>`
+    + '<span class="official-portrait-wrap">'
     + `<img class="official-portrait-img" src="${escapeHtml(portraitUrl)}" width="480" height="640" alt="${escapeHtml(roleLabel)}" />`
     + badgeHtml
-    + '</div>'
-    + '<div class="official-meta">'
-    + `<div class="official-role-name">${escapeHtml(roleLabel)}</div>`
-    + `<div class="official-mood-tag">${escapeHtml(moodLabel)}</div>`
-    + `<div class="official-mood-reason" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</div>`
-    + '</div>'
-    + '</div>'
+    + '</span>'
+    + '<span class="official-meta">'
+    + `<span class="official-role-name">${escapeHtml(roleLabel)}</span>`
+    + `<span class="official-mood-tag">${escapeHtml(moodLabel)}</span>`
+    + `<span class="official-mood-reason" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</span>`
+    + '</span>'
+    + '</button>'
   );
 }
 
@@ -164,7 +177,7 @@ export function renderPublicMoodGrid10x10(gridResult) {
  * Render all 6 cabinet officials with live mood overlays and collapsible 10x10 public mood grid.
  * @param {object} st
  * @param {object} [worldCtx]
- * @param {{ openPublicGrid?: boolean }} [opts]
+ * @param {{ openPublicGrid?: boolean, advisorData?: object|null, activeAdvisorRole?: string|null, shakeFlags?: Record<string, boolean>|null, popoverHtml?: string }} [opts]
  * @returns {string}
  */
 export function renderCabinetMoodStrip(st, worldCtx = {}, opts = {}) {
@@ -173,16 +186,33 @@ export function renderCabinetMoodStrip(st, worldCtx = {}, opts = {}) {
   const publicGrid = computePublicMoodGrid(safeSt, worldCtx);
   const variant = resolveOfficialVariant(safeSt);
 
+  const byRole = opts?.advisorData?.byRole || null;
+  const shakeFlags = opts?.shakeFlags || null;
+  const activeRole = typeof opts?.activeAdvisorRole === 'string' ? opts.activeAdvisorRole : null;
+
   const officialsHtml = OFFICIAL_ROLES
-    .map((role) => renderOfficialWithMood(role, safeSt, officialMoods[role], variant))
+    .map((role) => {
+      const adv = byRole?.[role] || null;
+      const advisorMeta = adv
+        ? {
+            urgency: adv.urgency || 'steady',
+            alertKey: adv.alert?.alertKey || null,
+            isShaking: Boolean(shakeFlags?.[role]),
+            isOpen: activeRole === role,
+          }
+        : null;
+      return renderOfficialWithMood(role, safeSt, officialMoods[role], variant, advisorMeta);
+    })
     .join('');
 
   const openAttr = opts.openPublicGrid === false ? '' : ' open';
+  const popoverHtml = typeof opts?.popoverHtml === 'string' ? opts.popoverHtml : '';
 
   return (
     '<div class="cabinet-mood-strip">'
     + `<div class="cabinet-subhead">${escapeHtml(t('game.cabinet_mood'))}</div>`
     + `<div class="cabinet-officials-grid">${officialsHtml}</div>`
+    + popoverHtml
     + `<details class="mood-public-collapse"${openAttr}>`
     + `<summary class="mood-public-summary">${escapeHtml(t('game.public_mood_toggle'))}</summary>`
     + renderPublicMoodGrid10x10(publicGrid)

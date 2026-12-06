@@ -1576,6 +1576,8 @@ export async function bootstrapWorld2100() {
       onGoHome: () => ctrl.goHome(),
       onAcceptSeal: () => ctrl.startGame(ctrl.selectedIso3),
       onTogglePause: () => ctrl.togglePause(),
+      onAutoPauseAcquire: (reason, opts) => ctrl.acquireAutoPause(reason, opts),
+      onAutoPauseRelease: (reason, opts) => ctrl.releaseAutoPause(reason, opts),
       onSetSpeed: (sp) => ctrl.setSpeed(sp),
       onStepToChoice: () => ctrl.stepToChoice(),
       onToggleAuto: () => ctrl.toggleAuto(),
@@ -1590,6 +1592,8 @@ export async function bootstrapWorld2100() {
       onOpenWorldMap: () => openWorldMapWithPause(ctrl, modalRoot),
       onLangChange: async (code) => {
         await setLang(code);
+        ctrl.releaseAutoPause('policy-popover', { silent: true });
+        ctrl.releaseAutoPause('advisor-popover', { silent: true });
         renderNow();
       },
       onToggleFx: () => ctrl.toggleFx(),
