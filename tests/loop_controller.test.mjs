@@ -22,7 +22,13 @@ import {
 } from '../js/ui/mood_view.js';
 import { getSceneStage, renderSceneBannerSVG } from '../js/ui/scene_banner.js';
 import { renderNationWheelSVG } from '../js/ui/nation_wheel.js';
-import { drawWorldMapCanvas, openWorldMapModal, buildWorldMapModel } from '../js/ui/world_map.js';
+import {
+  drawWorldMapCanvas,
+  openWorldMapModal,
+  buildWorldMapModel,
+  buildWorldMapPanelHtml,
+  syncWorldMapPanel,
+} from '../js/ui/world_map.js';
 import { buildPosterCanvas } from '../js/ui/poster.js';
 import { renderScreenHtml, showPeerArchiveModal } from '../js/ui/render.js';
 
@@ -1686,5 +1692,172 @@ describe('Task 3: world.worldLog milestones and GameController yearClock / runTo
     // Exit back to original end screen -> original worldLog completely intact
     ctrl.exitExperience();
     assert.deepEqual(ctrl.world.worldLog, endLogSnapshot);
+  });
+});
+
+describe('Task 5: embeddable world_map panel and in-place sync', () => {
+  it('renders embedded panel HTML without modal backdrop/close button and highlights peer/player rows without Chinese in en/ar', async () => {
+    await initI18n('en');
+    const world = createWorldState('SGP', makeRng(501));
+    world.year = 2032;
+    world.doomsdayClock = 52;
+    world.nations.USA.isPeer = true;
+    refreshRankings(world);
+
+    const model = buildWorldMapModel(world, 'SGP', 'power');
+    const embeddedHtml = buildWorldMapPanelHtml(model, { embedded: true });
+
+    assert.ok(embeddedHtml.includes('world-map-inline'));
+    assert.ok(embeddedHtml.includes('data-hud="world-map-inline"'));
+    assert.ok(embeddedHtml.includes('<canvas class="world-map-canvas" width="960" height="540"></canvas>'));
+    assert.ok(embeddedHtml.includes('data-rank-mode="power"'));
+    assert.ok(embeddedHtml.includes('data-rank-mode="prosperity"'));
+    assert.ok(embeddedHtml.includes('data-num-key="mapYear"'));
+    assert.ok(embeddedHtml.includes('data-num-key="doomsdayClock"'));
+    assert.ok(embeddedHtml.includes('data-num-key="activeNations"'));
+    assert.ok(embeddedHtml.includes('data-num-fmt="active_nations"'));
+    assert.ok(embeddedHtml.includes('world-player-rank'));
+    assert.ok(embeddedHtml.includes('world-rank-list'));
+    assert.ok(embeddedHtml.includes('world-rank-row is-peer') || embeddedHtml.includes('is-peer" data-iso3="USA"'));
+    assert.equal(embeddedHtml.includes('world-close-btn'), false);
+    assert.equal(embeddedHtml.includes('world-map-modal'), false);
+    assert.equal(embeddedHtml.includes('newspaper-backdrop'), false);
+
+    const modalBodyHtml = buildWorldMapPanelHtml(model, { embedded: false });
+    assert.ok(modalBodyHtml.includes('world-close-btn'));
+    assert.equal(modalBodyHtml.includes('world-map-modal'), false);
+
+    for (const lang of ['en', 'ar']) {
+      await setLang(lang);
+      const m = buildWorldMapModel(world, 'SGP', 'power');
+      const h = buildWorldMapPanelHtml(m, { embedded: true });
+      assert.equal(/[\u4E00-\u9FFF]/.test(h), false, `Found Chinese character in ${lang} embedded map`);
+    }
+
+    const src = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/world_map.js'), 'utf8');
+    assert.equal(/[\u4E00-\u9FFF]/.test(src), false, 'world_map.js must contain zero hardcoded Chinese');
+    await setLang('zh-CN');
+  });
+
+  it('syncWorldMapPanel preserves <canvas> and [data-num-key] nodes, updates doomsday/tabs/ranks, honors skipCanvas, and is headless-safe', async () => {
+    await initI18n('en');
+    const world = createWorldState('SGP', makeRng(502));
+    world.nations.SGP.gdp = 8e13;
+    world.nations.SGP.tech = 155;
+    world.nations.USA.isPeer = true;
+    refreshRankings(world);
+
+    let drawCalls = 0;
+    const makeStubEl = (initialClass = '') => {
+      const attrs = {};
+      const styleObj = {
+        props: {},
+        background: '',
+        setProperty(k, v) { this.props[k] = String(v); },
+      };
+      return {
+        className: initialClass,
+        textContent: '',
+        innerHTML: '',
+        hidden: false,
+        dataset: {},
+        style: styleObj,
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k] ?? null; },
+      };
+    };
+
+    const canvasEl = {
+      width: 960,
+      height: 540,
+      dataset: {},
+      getContext(kind) {
+        if (kind !== '2d') return null;
+        drawCalls += 1;
+        return createMockCanvasFactory().canvasFactory(960, 540).getContext('2d');
+      },
+    };
+    const mapYearEl = makeStubEl();
+    const activeNationsEl = makeStubEl();
+    const doomsdayClockEl = makeStubEl();
+    const prefixEl = makeStubEl('world-doomsday-prefix');
+    const suffixEl = makeStubEl('world-doomsday-suffix');
+    const metaEl = makeStubEl('world-doomsday-meta');
+    const barFillEl = makeStubEl('dq-bar__fill');
+    const headingEl = makeStubEl('world-top-heading');
+    const playerRankEl = makeStubEl('world-player-rank');
+    const listEl = makeStubEl('world-rank-list dq-scroll');
+    const tabPower = makeStubEl('dq-btn world-tab-btn dq-btn--primary');
+    tabPower.setAttribute('data-rank-mode', 'power');
+    const tabProsp = makeStubEl('dq-btn world-tab-btn dq-btn--ghost');
+    tabProsp.setAttribute('data-rank-mode', 'prosperity');
+
+    const panelEl = {
+      querySelector(sel) {
+        const map = {
+          '.world-map-canvas': canvasEl,
+          '[data-num-key="mapYear"]': mapYearEl,
+          '[data-num-key="activeNations"]': activeNationsEl,
+          '[data-num-key="doomsdayClock"]': doomsdayClockEl,
+          '.world-doomsday-prefix': prefixEl,
+          '.world-doomsday-suffix': suffixEl,
+          '.world-doomsday-meta': metaEl,
+          '.world-doomsday .dq-bar__fill': barFillEl,
+          '.dq-bar__fill': barFillEl,
+          '.world-top-heading': headingEl,
+          '.world-player-rank': playerRankEl,
+          '.world-rank-list': listEl,
+        };
+        return map[sel] || null;
+      },
+      querySelectorAll(sel) {
+        if (sel === '.world-tab-btn') return [tabPower, tabProsp];
+        return [];
+      },
+    };
+
+    // Year 1 sync (power, doomsday=74 -> #dc2626)
+    world.year = 2045;
+    world.doomsdayClock = 74;
+    world.nations.AFG.status = 'fallen';
+    const m1 = syncWorldMapPanel(panelEl, world, 'SGP', 'power');
+    assert.equal(m1.year, 2045);
+    assert.equal(panelEl.querySelector('.world-map-canvas'), canvasEl);
+    assert.equal(panelEl.querySelector('[data-num-key="mapYear"]'), mapYearEl);
+    assert.equal(panelEl.querySelector('[data-num-key="doomsdayClock"]'), doomsdayClockEl);
+    assert.equal(panelEl.querySelector('[data-num-key="activeNations"]'), activeNationsEl);
+    assert.equal(drawCalls, 1);
+    assert.equal(mapYearEl.textContent, '2045');
+    assert.equal(doomsdayClockEl.textContent, '74');
+    assert.ok(activeNationsEl.textContent.includes('192'));
+    assert.equal(barFillEl.style.props['--bar-pct'], '74%');
+    assert.equal(barFillEl.style.background, '#dc2626');
+    assert.ok(headingEl.textContent.includes('Power'));
+    assert.ok(listEl.innerHTML.includes('is-peer'));
+    assert.ok(tabPower.className.includes('dq-btn--primary'));
+    assert.ok(tabProsp.className.includes('dq-btn--ghost'));
+
+    // Year 2 sync switching to prosperity + skipCanvas: true
+    world.year = 2046;
+    world.doomsdayClock = 45;
+    const m2 = syncWorldMapPanel(panelEl, world, 'SGP', 'prosperity', { skipCanvas: true });
+    assert.equal(drawCalls, 1, 'skipCanvas: true must not redraw canvas');
+    assert.equal(panelEl.querySelector('.world-map-canvas'), canvasEl);
+    assert.equal(mapYearEl.textContent, '2046');
+    assert.equal(doomsdayClockEl.textContent, '45');
+    assert.equal(barFillEl.style.props['--bar-pct'], '45%');
+    assert.equal(barFillEl.style.background, '#d97706');
+    assert.ok(headingEl.textContent.includes('Prosperity'));
+    assert.ok(playerRankEl.textContent.includes(`#${m2.playerEntry.rank}`));
+    assert.ok(tabProsp.className.includes('dq-btn--primary'));
+    assert.ok(tabPower.className.includes('dq-btn--ghost'));
+
+    // Headless Node safety: null panelEl or null 2d context never throws
+    assert.doesNotThrow(() => syncWorldMapPanel(null, world, 'SGP', 'power'));
+    const nullCtxPanel = {
+      querySelector: (sel) => (sel === '.world-map-canvas' ? { width: 960, height: 540, getContext: () => null } : null),
+      querySelectorAll: () => [],
+    };
+    assert.doesNotThrow(() => syncWorldMapPanel(nullCtxPanel, world, 'SGP', 'power'));
   });
 });

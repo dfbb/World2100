@@ -90,6 +90,7 @@ function buildSortedEntries(world, rankMode) {
       atWarWith: n.atWarWith || null,
       singularityTrack: n.singularityTrack || null,
       hasNukes: Boolean(n.hasNukes),
+      isPeer: Boolean(n.isPeer),
     };
   });
 
@@ -179,9 +180,9 @@ function drawFuzzyBlob(ctx, cx, cy, rx, ry, rot, fill) {
  * @param {{ backdropImage?: object }} [options]
  */
 export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {}) {
-  if (!canvas || typeof canvas.getContext !== 'function') return;
+  if (!canvas || typeof canvas.getContext !== 'function') return false;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return false;
 
   const w = Number(canvas.width || 960);
   const h = Number(canvas.height || 540);
@@ -308,27 +309,52 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
     ctx.fillText(label, item.x, Math.max(12, item.y - item.radius - 4));
   }
   ctx.restore();
+  return true;
+}
+
+const DOOMSDAY_CLOCK_SENTINEL = '__DOOMSDAY_CLOCK_TOKEN__';
+
+function resolveClockColor(doomsdayClock) {
+  return doomsdayClock >= 70
+    ? '#dc2626'
+    : (doomsdayClock >= 40 ? '#d97706' : '#16a34a');
+}
+
+function splitDoomsdayMetaParts(model) {
+  const clock = Math.max(5, Math.min(100, Number(model?.doomsdayClock ?? 15)));
+  const mins = model?.minutesToMidnight ?? Math.max(0.5, Number(((105 - clock) * 0.14).toFixed(1)));
+  const raw = t('world.minutes_to_midnight', { mins, clock: DOOMSDAY_CLOCK_SENTINEL });
+  const idx = raw.indexOf(DOOMSDAY_CLOCK_SENTINEL);
+  if (idx < 0) return { prefix: raw, suffix: '' };
+  return {
+    prefix: raw.slice(0, idx),
+    suffix: raw.slice(idx + DOOMSDAY_CLOCK_SENTINEL.length),
+  };
 }
 
 function buildTop15RowsHtml(model) {
   const lang = getLang();
-  return model.top15
+  return (model?.top15 || [])
     .map((row) => {
       const isPlayer = model.playerEntry?.iso3 === row.iso3;
+      const isPeer = !isPlayer && Boolean(row.isPeer);
       const name = countryName(row.iso2, lang);
       const statusBadge = row.status !== 'active'
         ? `<span class="world-row-status">${escapeHtml(t(`game.status_${row.status}`))}</span>`
         : (row.singularityTrack
           ? renderSpriteHtml('icons_tech_status', 'era_3', 14)
           : (row.atWarWith ? renderSpriteHtml('icons_tech_status', 'war_flame', 14) : ''));
+      const peerBadge = isPeer
+        ? ` <span class="rank-badge rank-badge--peer">${escapeHtml(t('end.badge_peer'))}</span>`
+        : '';
       const scoreDisp = model.rankMode === 'prosperity'
         ? row.score.toFixed(1)
         : Math.round(row.score).toLocaleString();
       return (
-        `<div class="world-rank-row${isPlayer ? ' is-player' : ''}" data-iso3="${escapeHtml(row.iso3)}">`
+        `<div class="world-rank-row${isPlayer ? ' is-player' : ''}${isPeer ? ' is-peer' : ''}" data-iso3="${escapeHtml(row.iso3)}">`
         + `<span class="world-rank-num">${biDiNum(`#${row.rank}`)}</span>`
         + `<img class="flag-icon" src="assets/flags/${escapeHtml(row.iso2.toLowerCase())}.svg" alt="${escapeHtml(row.iso3)}" />`
-        + `<span class="world-rank-name">${escapeHtml(name)}</span>`
+        + `<span class="world-rank-name">${escapeHtml(name)}${peerBadge}</span>`
         + `<span class="world-rank-score">${biDiNum(scoreDisp)} ${statusBadge}</span>`
         + '</div>'
       );
@@ -344,25 +370,24 @@ function formatPlayerRankBannerText(model) {
   return t('world.player_rank_delta', { rank: model.playerEntry.rank, delta: deltaStr });
 }
 
-function buildWorldModalHtml(model) {
-  const clockColor = model.doomsdayClock >= 70
-    ? '#dc2626'
-    : (model.doomsdayClock >= 40 ? '#d97706' : '#16a34a');
-  const topTitle = model.rankMode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
-  const playerBannerText = formatPlayerRankBannerText(model);
-  const playerBanner = playerBannerText
-    ? `<div class="world-player-rank">${escapeHtml(playerBannerText)}</div>`
-    : '';
-
+function buildDoomsdayHtml(model, compact = false) {
+  const clock = Math.max(5, Math.min(100, Number(model?.doomsdayClock ?? 15)));
+  const activeCount = Number(model?.activeCount ?? 193);
+  const clockColor = resolveClockColor(clock);
+  const { prefix, suffix } = splitDoomsdayMetaParts(model);
+  const cls = compact ? 'world-doomsday world-doomsday--compact' : 'world-doomsday panel-card';
   return (
-    `<div class="world-map-modal newspaper-backdrop is-open" role="dialog" aria-modal="true" dir="${escapeHtml(model.dir)}">`
-    + '<article class="world-map-sheet panel-card">'
-    + '<header class="world-map-header">'
-    + `<div><h2 class="world-map-title">${escapeHtml(t('world.title'))}</h2><p class="world-map-sub">${escapeHtml(t('world.no_borders_note'))} · ${biDiNum(model.year)}</p></div>`
-    + `<button type="button" class="dq-btn dq-btn--ghost world-close-btn">${escapeHtml(t('ui.close'))}</button>`
-    + '</header>'
-    + '<div class="world-map-grid">'
-    + '<div class="world-map-canvas-col">'
+    `<div class="${cls}">`
+    + `<div class="panel-title"><span>${renderSpriteHtml('icons_metrics', 'doomsday', 18)} ${escapeHtml(t('world.doomsday_clock'))}</span><span><bdi dir="ltr" data-num-key="activeNations" data-num-fmt="active_nations">${escapeHtml(t('world.active_nations', { active: activeCount }))}</bdi></span></div>`
+    + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${clock}%;background:${clockColor};"></div></div>`
+    + `<div class="world-doomsday-meta"><span class="world-doomsday-prefix">${escapeHtml(prefix)}</span><bdi dir="ltr" data-num-key="doomsdayClock">${escapeHtml(clock)}</bdi><span class="world-doomsday-suffix">${escapeHtml(suffix)}</span></div>`
+    + '</div>'
+  );
+}
+
+function buildCanvasColHtml() {
+  return (
+    '<div class="world-map-canvas-col">'
     + '<canvas class="world-map-canvas" width="960" height="540"></canvas>'
     + '<div class="world-legend-row">'
     + `<span class="pill-badge"><i class="wl-dot wl-dot--active"></i>${escapeHtml(t('world.legend_active'))}</span>`
@@ -372,26 +397,213 @@ function buildWorldModalHtml(model) {
     + `<span class="pill-badge"><i class="wl-dot wl-dot--fallen"></i>${escapeHtml(t('world.legend_fallen'))}</span>`
     + '</div>'
     + '</div>'
-    + '<aside class="world-map-side">'
-    + '<div class="world-doomsday panel-card">'
-    + `<div class="panel-title"><span>${renderSpriteHtml('icons_metrics', 'doomsday', 18)} ${escapeHtml(t('world.doomsday_clock'))}</span><span>${biDiNum(t('world.active_nations', { active: model.activeCount }))}</span></div>`
-    + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${model.doomsdayClock}%;background:${clockColor};"></div></div>`
-    + `<div class="world-doomsday-meta">${escapeHtml(t('world.minutes_to_midnight', { mins: model.minutesToMidnight, clock: model.doomsdayClock }))}</div>`
-    + '</div>'
-    + '<div class="world-leaderboard panel-card">'
+  );
+}
+
+function buildLeaderboardHtml(model) {
+  const mode = model?.rankMode === 'prosperity' ? 'prosperity' : 'power';
+  const topTitle = mode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
+  const playerBannerText = formatPlayerRankBannerText(model);
+  const playerBanner = playerBannerText
+    ? `<div class="world-player-rank">${escapeHtml(playerBannerText)}</div>`
+    : '';
+  return (
+    '<div class="world-leaderboard panel-card">'
     + '<div class="world-tab-row">'
-    + `<button type="button" class="dq-btn world-tab-btn${model.rankMode === 'power' ? ' dq-btn--primary' : ' dq-btn--ghost'}" data-rank-mode="power">${escapeHtml(t('world.tab_power'))}</button>`
-    + `<button type="button" class="dq-btn world-tab-btn${model.rankMode === 'prosperity' ? ' dq-btn--primary' : ' dq-btn--ghost'}" data-rank-mode="prosperity">${escapeHtml(t('world.tab_prosperity'))}</button>`
+    + `<button type="button" class="dq-btn world-tab-btn${mode === 'power' ? ' dq-btn--primary' : ' dq-btn--ghost'}" data-rank-mode="power">${escapeHtml(t('world.tab_power'))}</button>`
+    + `<button type="button" class="dq-btn world-tab-btn${mode === 'prosperity' ? ' dq-btn--primary' : ' dq-btn--ghost'}" data-rank-mode="prosperity">${escapeHtml(t('world.tab_prosperity'))}</button>`
     + '</div>'
     + `<h3 class="world-top-heading">${escapeHtml(topTitle)}</h3>`
     + playerBanner
     + `<div class="world-rank-list dq-scroll">${buildTop15RowsHtml(model)}</div>`
     + '</div>'
-    + '</aside>'
-    + '</div>'
-    + '</article>'
+  );
+}
+
+/**
+ * Build reusable HTML for either the embedded inline world situation panel
+ * or the inner body of the modal dialog.
+ * @param {object} model
+ * @param {{ embedded?: boolean }} [opts]
+ * @returns {string}
+ */
+export function buildWorldMapPanelHtml(model, opts = {}) {
+  const safeModel = model && typeof model === 'object' ? model : buildWorldMapModel(null);
+  const embedded = Boolean(opts?.embedded);
+  const dir = escapeHtml(safeModel.dir || getDir());
+  const yearHtml = `<bdi dir="ltr" data-num-key="mapYear">${escapeHtml(Number(safeModel.year ?? 2000))}</bdi>`;
+
+  if (embedded) {
+    return (
+      `<section class="panel-card world-map-inline" data-hud="world-map-inline" dir="${dir}">`
+      + '<header class="world-map-header world-map-header--inline">'
+      + '<div class="world-map-header-info">'
+      + `<h3 class="world-map-title">${escapeHtml(t('world.title'))}</h3>`
+      + `<p class="world-map-sub">${escapeHtml(t('world.no_borders_note'))} · ${yearHtml}</p>`
+      + '</div>'
+      + buildDoomsdayHtml(safeModel, true)
+      + '</header>'
+      + '<div class="world-map-grid world-map-grid--inline">'
+      + buildCanvasColHtml()
+      + `<aside class="world-map-side">${buildLeaderboardHtml(safeModel)}</aside>`
+      + '</div>'
+      + '</section>'
+    );
+  }
+
+  return (
+    '<header class="world-map-header">'
+    + `<div><h2 class="world-map-title">${escapeHtml(t('world.title'))}</h2><p class="world-map-sub">${escapeHtml(t('world.no_borders_note'))} · ${yearHtml}</p></div>`
+    + `<button type="button" class="dq-btn dq-btn--ghost world-close-btn">${escapeHtml(t('ui.close'))}</button>`
+    + '</header>'
+    + '<div class="world-map-grid">'
+    + buildCanvasColHtml()
+    + `<aside class="world-map-side">${buildDoomsdayHtml(safeModel, false)}${buildLeaderboardHtml(safeModel)}</aside>`
     + '</div>'
   );
+}
+
+function buildWorldModalHtml(model) {
+  const dir = escapeHtml(model?.dir || getDir());
+  return (
+    `<div class="world-map-modal newspaper-backdrop is-open" role="dialog" aria-modal="true" dir="${dir}">`
+    + `<article class="world-map-sheet panel-card">${buildWorldMapPanelHtml(model, { embedded: false })}</article>`
+    + '</div>'
+  );
+}
+
+function paintCanvasNode(canvas, world, playerIso3, opts = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const explicitImg = opts?.backdropImage;
+  const cachedImg = !explicitImg && canvas._worldBackdropImg && canvas._worldBackdropImg.complete !== false
+    && (canvas._worldBackdropImg.naturalWidth === undefined || canvas._worldBackdropImg.naturalWidth > 0)
+    ? canvas._worldBackdropImg
+    : null;
+  const backdropImg = explicitImg || cachedImg;
+
+  if (backdropImg) {
+    drawWorldMapCanvas(canvas, world, playerIso3, { backdropImage: backdropImg });
+    return;
+  }
+
+  const drawn = drawWorldMapCanvas(canvas, world, playerIso3);
+  if (!drawn) return;
+
+  canvas._worldLatestPaintArgs = { world, playerIso3 };
+  if (typeof Image !== 'undefined' && !canvas._worldBackdropLoading) {
+    canvas._worldBackdropLoading = true;
+    const img = new Image();
+    const mapUrl = getWorldMapUrl();
+    img.onload = () => {
+      canvas._worldBackdropLoading = false;
+      if (img.naturalWidth !== undefined && img.naturalWidth <= 0) return;
+      canvas._worldBackdropImg = img;
+      if (canvas.dataset) {
+        canvas.dataset.backdropLoaded = '1';
+        canvas.dataset.backdropWidth = String(img.naturalWidth || 1600);
+        canvas.dataset.backdropHeight = String(img.naturalHeight || 900);
+        canvas.dataset.backdropSrc = mapUrl;
+      }
+      const latest = canvas._worldLatestPaintArgs || { world, playerIso3 };
+      drawWorldMapCanvas(canvas, latest.world, latest.playerIso3, { backdropImage: img });
+    };
+    img.onerror = () => {
+      canvas._worldBackdropLoading = false;
+    };
+    img.src = mapUrl;
+  }
+}
+
+/**
+ * Synchronize an existing world-map panel DOM node in place (preserving <canvas> and [data-num-key] nodes).
+ * Safe in headless Node when panelEl or Canvas 2D context is absent.
+ * @param {Element|object|null} panelEl
+ * @param {object} world
+ * @param {string|null} [playerIso3]
+ * @param {'power'|'prosperity'} [rankMode='power']
+ * @param {{ skipCanvas?: boolean, backdropImage?: object }} [opts]
+ * @returns {object}
+ */
+export function syncWorldMapPanel(panelEl, world, playerIso3 = null, rankMode = 'power', opts = {}) {
+  const mode = rankMode === 'prosperity' ? 'prosperity' : 'power';
+  const model = buildWorldMapModel(world, playerIso3, mode);
+  if (!panelEl || typeof panelEl.querySelector !== 'function') {
+    return model;
+  }
+
+  const mapYearEl = panelEl.querySelector('[data-num-key="mapYear"]');
+  if (mapYearEl) {
+    mapYearEl.textContent = String(model.year);
+  }
+
+  const activeEl = panelEl.querySelector('[data-num-key="activeNations"]');
+  if (activeEl) {
+    activeEl.textContent = t('world.active_nations', { active: model.activeCount });
+  }
+
+  const clockColor = resolveClockColor(model.doomsdayClock);
+  const barFillEl = panelEl.querySelector('.world-doomsday .dq-bar__fill')
+    || panelEl.querySelector('.dq-bar__fill');
+  if (barFillEl) {
+    if (barFillEl.style && typeof barFillEl.style.setProperty === 'function') {
+      barFillEl.style.setProperty('--bar-pct', `${model.doomsdayClock}%`);
+      barFillEl.style.background = clockColor;
+    } else {
+      if (barFillEl.style && typeof barFillEl.style === 'object') {
+        barFillEl.style['--bar-pct'] = `${model.doomsdayClock}%`;
+        barFillEl.style.background = clockColor;
+      }
+      barFillEl.setAttribute?.('style', `--bar-pct:${model.doomsdayClock}%;background:${clockColor};`);
+    }
+  }
+
+  const { prefix, suffix } = splitDoomsdayMetaParts(model);
+  const prefixEl = panelEl.querySelector('.world-doomsday-prefix');
+  const suffixEl = panelEl.querySelector('.world-doomsday-suffix');
+  const clockEl = panelEl.querySelector('[data-num-key="doomsdayClock"]');
+  const metaEl = panelEl.querySelector('.world-doomsday-meta');
+  if (prefixEl) prefixEl.textContent = prefix;
+  if (suffixEl) suffixEl.textContent = suffix;
+  if (clockEl) {
+    clockEl.textContent = String(model.doomsdayClock);
+  } else if (metaEl && !prefixEl && !suffixEl) {
+    metaEl.textContent = t('world.minutes_to_midnight', {
+      mins: model.minutesToMidnight,
+      clock: model.doomsdayClock,
+    });
+  }
+
+  const headingEl = panelEl.querySelector('.world-top-heading');
+  if (headingEl) {
+    headingEl.textContent = mode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
+  }
+
+  const playerRankEl = panelEl.querySelector('.world-player-rank');
+  if (playerRankEl) {
+    const bannerText = formatPlayerRankBannerText(model);
+    playerRankEl.textContent = bannerText;
+    if ('hidden' in playerRankEl) {
+      playerRankEl.hidden = !bannerText;
+    }
+  }
+
+  const tabBtns = panelEl.querySelectorAll?.('.world-tab-btn') || [];
+  for (const btn of tabBtns) {
+    const m = btn.getAttribute?.('data-rank-mode') || btn.dataset?.rankMode;
+    btn.className = `dq-btn world-tab-btn${m === mode ? ' dq-btn--primary' : ' dq-btn--ghost'}`;
+  }
+
+  const listEl = panelEl.querySelector('.world-rank-list');
+  if (listEl) {
+    listEl.innerHTML = buildTop15RowsHtml(model);
+  }
+
+  if (!opts?.skipCanvas) {
+    const canvas = panelEl.querySelector('.world-map-canvas');
+    paintCanvasNode(canvas, world, playerIso3, opts);
+  }
+
+  return model;
 }
 
 export function closeWorldMapModal() {
@@ -434,24 +646,7 @@ export function openWorldMapModal(world, playerIso3 = null, handlers = {}) {
   const backdrop = wrapper.children?.[0] || wrapper.firstElementChild || wrapper;
 
   const paintCanvas = () => {
-    const canvas = backdrop.querySelector?.('.world-map-canvas');
-    if (!canvas) return;
-    drawWorldMapCanvas(canvas, world, playerIso3);
-    if (typeof Image !== 'undefined') {
-      const img = new Image();
-      const mapUrl = getWorldMapUrl();
-      img.onload = () => {
-        if (img.naturalWidth !== undefined && img.naturalWidth <= 0) return;
-        if (canvas.dataset) {
-          canvas.dataset.backdropLoaded = '1';
-          canvas.dataset.backdropWidth = String(img.naturalWidth || 1600);
-          canvas.dataset.backdropHeight = String(img.naturalHeight || 900);
-          canvas.dataset.backdropSrc = mapUrl;
-        }
-        drawWorldMapCanvas(canvas, world, playerIso3, { backdropImage: img });
-      };
-      img.src = mapUrl;
-    }
+    paintCanvasNode(backdrop.querySelector?.('.world-map-canvas'), world, playerIso3);
   };
 
   const rebind = () => {
@@ -465,17 +660,7 @@ export function openWorldMapModal(world, playerIso3 = null, handlers = {}) {
         const nextMode = btn.getAttribute?.('data-rank-mode') || btn.dataset?.rankMode;
         if (!nextMode || nextMode === currentMode) return;
         currentMode = nextMode === 'prosperity' ? 'prosperity' : 'power';
-        const nextModel = buildWorldMapModel(world, playerIso3, currentMode);
-        const listEl = backdrop.querySelector?.('.world-rank-list');
-        const headingEl = backdrop.querySelector?.('.world-top-heading');
-        const playerRankEl = backdrop.querySelector?.('.world-player-rank');
-        if (listEl) listEl.innerHTML = buildTop15RowsHtml(nextModel);
-        if (headingEl) headingEl.textContent = currentMode === 'prosperity' ? t('world.top15_prosperity') : t('world.top15');
-        if (playerRankEl) playerRankEl.textContent = formatPlayerRankBannerText(nextModel);
-        for (const b of backdrop.querySelectorAll?.('.world-tab-btn') || []) {
-          const m = b.getAttribute?.('data-rank-mode') || b.dataset?.rankMode;
-          b.className = `dq-btn world-tab-btn${m === currentMode ? ' dq-btn--primary' : ' dq-btn--ghost'}`;
-        }
+        syncWorldMapPanel(backdrop, world, playerIso3, currentMode, { skipCanvas: true });
       };
     }
   };
