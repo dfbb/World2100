@@ -899,12 +899,20 @@ describe('v6-P1 three-column game screen & detailed end screen rendering', () =>
     assert.ok(html.includes('game-col--left'));
     assert.ok(html.includes('game-col--center'));
     assert.ok(html.includes('game-col--right'));
+    assert.ok(html.includes('data-hud="year-progress"'));
+    assert.ok(html.includes('data-policy-menu="budgetFocus"'));
+    assert.ok(html.includes('data-policy-menu="diploStance"'));
+    assert.ok(html.includes('data-policy-menu="tech"'));
+    assert.ok(html.includes('data-policy-menu="regimeTrack"'));
+    assert.ok(html.includes('data-policy-menu="secretProject"'));
     assert.ok(html.includes('data-quick-policy-slot="budgetFocus"'));
     assert.ok(html.includes('data-quick-policy-slot="diploStance"'));
-    assert.ok(html.includes('policy-drawer-collapse'));
-    assert.ok(html.includes('data-drawer-tab="tech"'));
-    assert.ok(html.includes('data-drawer-tab="regime"'));
-    assert.ok(html.includes('data-drawer-tab="project"'));
+    assert.ok(html.includes('data-quick-policy-slot="regimeTrack"'));
+    assert.ok(html.includes('data-quick-policy-slot="secretProject"'));
+    assert.equal(html.includes('data-action="open-world-map"'), false);
+    assert.ok(html.includes('data-hud="chronicle-player"'));
+    assert.ok(html.includes('data-hud="chronicle-world"'));
+    assert.ok(html.includes('data-hud="world-map-inline"'));
     assert.ok(html.includes('chronicle-item--headline'));
     assert.ok(html.includes('chronicle-item--ambient'));
     assert.ok(html.includes('chronicle-cat-pill'));
@@ -1118,5 +1126,708 @@ describe('v6-P1 three-column game screen & detailed end screen rendering', () =>
       await atlas.initAtlasManifests({ reset: true });
       await i18n.setLang('zh-CN');
     }
+  });
+});
+
+function createInteractiveDom({ vw = 1440, vh = 900 } = {}) {
+  const win = { innerWidth: vw, innerHeight: vh };
+  const byId = new Map();
+  const docListeners = new Map();
+
+  const VOID_TAGS = new Set(['img', 'input', 'br', 'hr', 'meta', 'link']);
+
+  const decodeEntities = (str) => String(str || '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+
+  const makeClassList = (el) => {
+    const set = new Set();
+    const sync = () => {
+      el._className = [...set].join(' ');
+      el.attributes.class = el._className;
+    };
+    return {
+      add: (...cls) => {
+        cls.filter(Boolean).forEach((c) => set.add(c));
+        sync();
+      },
+      remove: (...cls) => {
+        cls.forEach((c) => set.delete(c));
+        sync();
+      },
+      toggle: (c, force) => {
+        if (force === true) set.add(c);
+        else if (force === false) set.delete(c);
+        else if (set.has(c)) set.delete(c);
+        else set.add(c);
+        sync();
+        return set.has(c);
+      },
+      contains: (c) => set.has(c),
+      _syncFromString(str) {
+        set.clear();
+        String(str || '').split(/\s+/).filter(Boolean).forEach((c) => set.add(c));
+      },
+    };
+  };
+
+  const makeStyle = () => {
+    const map = new Map();
+    return {
+      setProperty: (k, v) => map.set(k, String(v)),
+      getPropertyValue: (k) => map.get(k) || '',
+      removeProperty: (k) => map.delete(k),
+    };
+  };
+
+  const matchesSimple = (el, s) => {
+    if (!el || !el.tagName) return false;
+    let rest = s.trim();
+    if (!rest) return false;
+    const tagMatch = rest.match(/^[a-zA-Z0-9_-]+/);
+    if (tagMatch) {
+      if (el.tagName !== tagMatch[0].toUpperCase()) return false;
+      rest = rest.slice(tagMatch[0].length);
+    }
+    const idMatch = rest.match(/#([a-zA-Z0-9_-]+)/);
+    if (idMatch) {
+      if (el.id !== idMatch[1]) return false;
+      rest = rest.replace(idMatch[0], '');
+    }
+    const classMatches = [...rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)];
+    for (const m of classMatches) {
+      if (!el.classList.contains(m[1])) return false;
+      rest = rest.replace(m[0], '');
+    }
+    const attrMatches = [...rest.matchAll(/\[([a-zA-Z0-9_-]+)(?:(\^|\*)?="([^"]*)")?\]/g)];
+    for (const m of attrMatches) {
+      const attrName = m[1];
+      const op = m[2];
+      const attrVal = m[3];
+      const actual = el.getAttribute(attrName);
+      if (actual === null) return false;
+      if (attrVal !== undefined) {
+        if (op === '^') {
+          if (!actual.startsWith(attrVal)) return false;
+        } else if (op === '*') {
+          if (!actual.includes(attrVal)) return false;
+        } else if (actual !== attrVal) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const matchesSelector = (el, selGroup) => {
+    for (const sel of selGroup.split(',')) {
+      const parts = sel.trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) continue;
+      if (!matchesSimple(el, parts[parts.length - 1])) continue;
+      let ok = true;
+      let cur = el.parentNode;
+      for (let i = parts.length - 2; i >= 0; i -= 1) {
+        const part = parts[i];
+        if (part === '>') {
+          continue;
+        }
+        const needDirect = parts[i + 1] === '>';
+        if (needDirect) {
+          if (!cur || !matchesSimple(cur, part)) {
+            ok = false;
+            break;
+          }
+          cur = cur.parentNode;
+        } else {
+          while (cur && !matchesSimple(cur, part)) {
+            cur = cur.parentNode;
+          }
+          if (!cur) {
+            ok = false;
+            break;
+          }
+          cur = cur.parentNode;
+        }
+      }
+      if (ok) return true;
+    }
+    return false;
+  };
+
+  const collectAll = (root, sel, out = []) => {
+    for (const child of root.children || []) {
+      if (matchesSelector(child, sel)) out.push(child);
+      collectAll(child, sel, out);
+    }
+    return out;
+  };
+
+  const parseHtmlInto = (parent, htmlStr) => {
+    parent.children = [];
+    const stack = [parent];
+    const tokenRe = /<\/([a-zA-Z0-9_-]+)\s*>|<([a-zA-Z0-9_-]+)((?:\s+[a-zA-Z0-9_:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+    let m;
+    while ((m = tokenRe.exec(String(htmlStr || ''))) !== null) {
+      if (m[1]) {
+        const closeTag = m[1].toUpperCase();
+        for (let i = stack.length - 1; i >= 1; i -= 1) {
+          if (stack[i].tagName === closeTag) {
+            stack.length = i;
+            break;
+          }
+        }
+      } else if (m[2]) {
+        const tag = m[2].toLowerCase();
+        const attrStr = m[3] || '';
+        const selfClose = Boolean(m[4]) || VOID_TAGS.has(tag);
+        const node = makeElement(tag);
+        const attrRe = /([a-zA-Z0-9_:-]+)(?:="([^"]*)")?/g;
+        let am;
+        while ((am = attrRe.exec(attrStr)) !== null) {
+          node.setAttribute(am[1], am[2] !== undefined ? decodeEntities(am[2]) : '');
+        }
+        stack[stack.length - 1].appendChild(node);
+        if (!selfClose) {
+          stack.push(node);
+        }
+      } else if (m[5]) {
+        const txt = decodeEntities(m[5]);
+        const cur = stack[stack.length - 1];
+        cur._textContent = (cur._textContent || '') + txt;
+      }
+    }
+  };
+
+  const doc = {
+    defaultView: win,
+    documentElement: null,
+    body: null,
+    getElementById(id) {
+      return byId.get(id) || null;
+    },
+    createElement(tag) {
+      return makeElement(tag);
+    },
+    querySelector(sel) {
+      return doc.body?.querySelector(sel) || null;
+    },
+    querySelectorAll(sel) {
+      return doc.body?.querySelectorAll(sel) || [];
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(evt) {
+      for (const fn of [...(docListeners.get(evt.type) || [])]) {
+        fn(evt);
+      }
+    },
+    getListenerCount(type) {
+      return docListeners.get(type)?.size || 0;
+    },
+  };
+
+  const makeElement = (tagName = 'div') => {
+    const listeners = new Map();
+    const el = {
+      tagName: String(tagName).toUpperCase(),
+      ownerDocument: doc,
+      _id: '',
+      _className: '',
+      classList: null,
+      style: makeStyle(),
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      _textContent: '',
+      _innerHTML: '',
+      dir: '',
+      open: false,
+      hidden: false,
+      disabled: false,
+      scrollTop: 0,
+      value: '',
+      src: '',
+      alt: '',
+      width: 960,
+      height: 540,
+      _rect: { left: 100, top: 100, width: 90, height: 28, right: 190, bottom: 128 },
+      get id() { return this._id; },
+      set id(val) {
+        if (this._id && byId.get(this._id) === this) byId.delete(this._id);
+        this._id = String(val || '');
+        if (this._id) byId.set(this._id, this);
+        this.attributes.id = this._id;
+      },
+      get className() { return this._className; },
+      set className(val) {
+        this._className = String(val || '');
+        this.classList._syncFromString(this._className);
+        this.attributes.class = this._className;
+      },
+      get firstChild() { return this.children[0] || null; },
+      get firstElementChild() { return this.children[0] || null; },
+      get textContent() {
+        if (this.children.length === 0) return this._textContent;
+        return this._textContent + this.children.map((c) => c.textContent).join('');
+      },
+      set textContent(val) {
+        this.children = [];
+        this._textContent = String(val ?? '');
+      },
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(val) {
+        this._innerHTML = String(val ?? '');
+        this._textContent = '';
+        parseHtmlInto(this, this._innerHTML);
+      },
+      setAttribute(name, val) {
+        const str = String(val ?? '');
+        this.attributes[name] = str;
+        if (name === 'id') this.id = str;
+        if (name === 'class') this.className = str;
+        if (name === 'dir') this.dir = str;
+        if (name === 'src') this.src = str;
+        if (name === 'alt') this.alt = str;
+        if (name === 'open') this.open = true;
+        if (name === 'hidden') this.hidden = true;
+        if (name === 'disabled') this.disabled = true;
+        if (name === 'value') this.value = str;
+        if (name.startsWith('data-')) {
+          const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+          this.dataset[camel] = str;
+        }
+      },
+      removeAttribute(name) {
+        delete this.attributes[name];
+        if (name === 'open') this.open = false;
+        if (name === 'hidden') this.hidden = false;
+        if (name === 'disabled') this.disabled = false;
+      },
+      getAttribute(name) {
+        return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+      },
+      appendChild(child) {
+        if (child.parentNode && Array.isArray(child.parentNode.children)) {
+          const idx = child.parentNode.children.indexOf(child);
+          if (idx >= 0) child.parentNode.children.splice(idx, 1);
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(newNode, refNode) {
+        if (!refNode) return this.appendChild(newNode);
+        if (newNode.parentNode && Array.isArray(newNode.parentNode.children)) {
+          const oldIdx = newNode.parentNode.children.indexOf(newNode);
+          if (oldIdx >= 0) newNode.parentNode.children.splice(oldIdx, 1);
+        }
+        const idx = this.children.indexOf(refNode);
+        newNode.parentNode = this;
+        if (idx >= 0) this.children.splice(idx, 0, newNode);
+        else this.children.push(newNode);
+        return newNode;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx >= 0) {
+          this.children.splice(idx, 1);
+          child.parentNode = null;
+        }
+        return child;
+      },
+      remove() {
+        if (this.parentNode && Array.isArray(this.parentNode.children)) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx >= 0) this.parentNode.children.splice(idx, 1);
+          this.parentNode = null;
+        }
+      },
+      contains(target) {
+        let cur = target;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      querySelector(sel) {
+        return collectAll(this, sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        return collectAll(this, sel);
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (matchesSelector(cur, sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchEvent(evt) {
+        if (!evt.target) evt.target = this;
+        evt.currentTarget = this;
+        let cur = evt.target;
+        while (cur) {
+          for (const fn of [...(cur._listeners?.get(evt.type) || [])]) {
+            fn(evt);
+          }
+          cur = cur.parentNode;
+        }
+        if (evt.bubbles !== false) {
+          doc.dispatchEvent(evt);
+        }
+      },
+      getContext(type) {
+        if (this.tagName === 'CANVAS' && type === '2d') {
+          return {
+            save() {},
+            restore() {},
+            beginPath() {},
+            ellipse() {},
+            arc() {},
+            fill() {},
+            stroke() {},
+            fillRect() {},
+            moveTo() {},
+            lineTo() {},
+            fillText() {},
+            drawImage() {},
+          };
+        }
+        return null;
+      },
+      getBoundingClientRect() {
+        return { ...this._rect };
+      },
+      _listeners: listeners,
+    };
+    el.classList = makeClassList(el);
+    return el;
+  };
+
+  doc.documentElement = makeElement('html');
+  doc.body = makeElement('body');
+  doc.documentElement.appendChild(doc.body);
+
+  const appEl = makeElement('div');
+  appEl.id = 'app';
+  const modalRoot = makeElement('div');
+  modalRoot.id = 'modal-root';
+  const fxRoot = makeElement('div');
+  fxRoot.id = 'fx-root';
+  doc.body.appendChild(appEl);
+  doc.body.appendChild(modalRoot);
+  doc.body.appendChild(fxRoot);
+
+  return { doc, win, appEl, modalRoot, fxRoot };
+}
+
+describe('Task 6 center column layout, dual chronicles, inline world map, and live patchGameScreen', () => {
+  it('places .year-progress after .macro-pills, renders 5-btn policy bar without open-world-map, places .world-map-inline after .game-media-section, and evaluates .synergy-strip purely from policies', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderScreenHtml } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('SGP', makeRng(71));
+    const st = createCountryState('SGP', makeRng(72));
+    st.year = 2012;
+    st.policies = {
+      ...st.policies,
+      budgetFocus: 'tax_haven',
+      diploStance: 'neutral',
+    };
+    st.activeSynergies = []; // Empty engine field; display must compute world_vault purely
+
+    const html = renderScreenHtml('game', {
+      screen: 'game',
+      runToken: 3,
+      st,
+      world,
+      peers: [],
+      speed: 2,
+      paused: false,
+      autoMode: false,
+      selfStack: [],
+      yearClock: {
+        year: 2012,
+        running: true,
+        paused: false,
+        waiting: false,
+        stepping: false,
+        ended: false,
+        speed: 2,
+        baseProgress: 0.4,
+        startedAt: null,
+        durationMs: 1250,
+      },
+      pendingMedia: null,
+    });
+
+    assert.ok(html.includes('macro-pills'));
+    assert.ok(html.includes('data-hud="year-progress"'));
+    assert.ok(html.indexOf('data-hud="year-progress"') > html.indexOf('macro-pills'), '.year-progress must appear after .macro-pills');
+    assert.ok(html.indexOf('data-hud="year-progress"') < html.indexOf('quick-policy-panel'), '.year-progress must sit inside .scene-panel before .quick-policy-panel');
+
+    for (const menuKey of ['budgetFocus', 'diploStance', 'tech', 'regimeTrack', 'secretProject']) {
+      assert.ok(html.includes(`data-policy-menu="${menuKey}"`), `Missing policy menu button: ${menuKey}`);
+      assert.ok(html.includes(`data-policy-panel="${menuKey}"`), `Missing policy popover panel: ${menuKey}`);
+    }
+    for (const slotKey of ['budgetFocus', 'diploStance', 'regimeTrack', 'secretProject']) {
+      assert.ok(html.includes(`data-quick-policy-slot="${slotKey}"`), `Missing quick chip group: ${slotKey}`);
+    }
+    assert.equal(html.includes('data-action="open-world-map"'), false, 'open-world-map button must be removed');
+    assert.ok(html.indexOf('world-map-inline') > html.indexOf('game-media-section'), '.world-map-inline must follow .game-media-section');
+    assert.ok(html.includes('synergy-strip'), 'Pure display .synergy-strip must render for tax_haven + neutral');
+    assert.ok(html.includes('World Safe-Deposit Vault'), 'Expected world_vault synergy label');
+
+    await i18n.setLang('zh-CN');
+  });
+
+  it('splits dual chronicles 50/50, deduplicates world_headline across st.historyLog and world.worldLog, and formats all 17 world.worldLog kinds with XSS escaping', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderScreenHtml, formatWorldLogItem } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const sampleEv = ALL_EVENTS.find((e) => e.id === 'hist_2000_dotcom_bust') || ALL_EVENTS[0];
+    const worldOnlyHeadline = ALL_EVENTS.find((e) => e.id !== sampleEv.id) || sampleEv;
+
+    // Case 1: world_headline ONLY in st.historyLog -> renders ONCE in chronicle-world, ZERO in chronicle-player
+    const worldA = createWorldState('JPN', makeRng(81));
+    const stA = createCountryState('JPN', makeRng(82));
+    stA.year = 2005;
+    stA.historyLog = [
+      { year: 2003, kind: 'world_headline', eventId: sampleEv.id, category: 'economy', subtype: 'market' },
+      { year: 2004, kind: 'policy', slot: 'budgetFocus', value: 'industry' },
+    ];
+    worldA.worldLog = [];
+
+    const htmlA = renderScreenHtml('game', { screen: 'game', st: stA, world: worldA, peers: [], selfStack: [] });
+    const playerStartA = htmlA.indexOf('data-hud="chronicle-player"');
+    const worldStartA = htmlA.indexOf('data-hud="chronicle-world"');
+    const mediaStartA = htmlA.indexOf('data-hud="media-section"');
+    assert.ok(playerStartA > 0 && worldStartA > playerStartA && mediaStartA > worldStartA);
+    const playerSliceA = htmlA.slice(playerStartA, worldStartA);
+    const worldSliceA = htmlA.slice(worldStartA, mediaStartA);
+    assert.equal((playerSliceA.match(/chronicle-item--headline/g) || []).length, 0, 'chronicle-player must exclude world_headline');
+    assert.equal((worldSliceA.match(/chronicle-item--headline/g) || []).length, 1, 'chronicle-world must include st.historyLog-only world_headline once');
+
+    // Case 2: duplicated in both world.worldLog AND st.historyLog -> STILL renders only ONCE
+    worldA.worldLog = [
+      { year: 2003, kind: 'world_headline', eventId: sampleEv.id, category: 'economy', subtype: 'market' },
+    ];
+    const htmlB = renderScreenHtml('game', { screen: 'game', st: stA, world: worldA, peers: [], selfStack: [] });
+    const worldSliceB = htmlB.slice(htmlB.indexOf('data-hud="chronicle-world"'), htmlB.indexOf('data-hud="media-section"'));
+    assert.equal((worldSliceB.match(/chronicle-item--headline/g) || []).length, 1, 'Duplicate world_headline across worldLog & historyLog must render once');
+
+    // Case 3: all 17 worldLog kinds format cleanly with 18x13 flags, peer badge, singularity track->wonder mapping, and XSS escaping
+    const allKinds = [
+      { year: 2004, kind: 'world_headline', eventId: worldOnlyHeadline.id, category: 'tech', subtype: 'ai_robot' },
+      { year: 2028, kind: 'war_start', attacker: 'POL', defender: 'DEU', involvesPeer: true },
+      { year: 2029, kind: 'war_treaty', victor: 'DEU', loser: 'POL', involvesPeer: true },
+      { year: 2032, kind: 'war_annex', victor: 'FRA', loser: 'BEL', involvesPeer: false },
+      { year: 2035, kind: 'war_nuke', victor: 'USA', target: 'RUS', winter: 18.4, involvesPeer: false },
+      { year: 2042, kind: 'singularity', iso3: 'SGP', track: 'agi', isPeer: true },
+      { year: 2075, kind: 'nation_submerged', iso3: 'TUV', isPeer: false },
+      { year: 2065, kind: 'nation_dissolved', iso3: 'VEN', isPeer: false },
+      { year: 2050, kind: 'global_alert', alertKind: 'doomsday_50', value: 52 },
+      { year: 2051, kind: 'global_alert', alertKind: 'nuclear_winter_20', value: 24.5 },
+      { year: 2030, kind: 'peer_bankruptcy', iso3: 'ARG', bankruptCount: 2, isPeer: true },
+      { year: 2031, kind: 'peer_coup', iso3: 'ARG', factionId: 'hawks', regime: 'strongman', isPeer: true },
+      { year: 2032, kind: 'peer_ultimatum', iso3: 'ARG', factionId: 'workers', isPeer: true },
+      { year: 2033, kind: 'peer_scandal', iso3: 'ARG', ledgerCount: 3, isPeer: true },
+      { year: 2034, kind: 'peer_project', iso3: 'SGP', projectId: 'space_elevator', isPeer: true },
+      { year: 2035, kind: 'peer_regime', iso3: 'SGP', from: 'parliament', to: 'technocracy', isPeer: true },
+      { year: 2036, kind: 'peer_rank_jump', iso3: 'SGP', rankBefore: 42, rankAfter: 25, isPeer: true },
+      { year: 2037, kind: 'peer_rank_jump', iso3: 'ARG', rankBefore: 20, rankAfter: 35, isPeer: true },
+      { year: 2038, kind: 'peer_death', iso3: 'ARG', reason: 'dissolved', isPeer: true },
+    ];
+    for (const entry of allKinds) {
+      const rendered = formatWorldLogItem(entry, 'en');
+      assert.ok(rendered.includes('chronicle-meta-row'), `Missing meta-row for ${entry.kind}`);
+      assert.ok(rendered.includes('chronicle-body'), `Missing body for ${entry.kind}`);
+      assert.equal(/undefined|NaN|\{[a-zA-Z0-9_]+\}/.test(rendered), false, `Unresolved placeholder in ${entry.kind}: ${rendered}`);
+      if (entry.isPeer || entry.involvesPeer) {
+        assert.ok(rendered.includes('>Peer<'), `Missing peer badge for ${entry.kind}`);
+      }
+      if (entry.kind === 'singularity') {
+        assert.ok(rendered.includes('AGI Global Dominance'), 'Singularity track must resolve to wonder label');
+      }
+    }
+    const xssEntry = { year: 2030, kind: 'peer_bankruptcy', iso3: '<script>alert(1)</script>', bankruptCount: 1, isPeer: true };
+    const xssOut = formatWorldLogItem(xssEntry, 'en');
+    assert.equal(xssOut.includes('<script>'), false, 'formatWorldLogItem must escape HTML payloads');
+
+    await i18n.setLang('zh-CN');
+  });
+
+  it('uses aria-disabled + .is-disabled on blocked policy chips, rejects clicks with warn bubble + ! PC float, preserves DOM nodes on patchGameScreen, and cleans document listeners on remount', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { renderApp } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { resetHudFx } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const { doc, appEl, modalRoot, fxRoot } = createInteractiveDom();
+    const world = createWorldState('USA', makeRng(91));
+    const st = createCountryState('USA', makeRng(92));
+    st.year = 2005;
+    st.pc = 0; // Insufficient PC for budget switch
+    const sampleEv = ALL_EVENTS.find((e) => e.category && e.subtype) || ALL_EVENTS[0];
+    st.historyLog = [
+      { year: 2003, kind: 'event', eventId: sampleEv.id, category: sampleEv.category, subtype: sampleEv.subtype },
+    ];
+
+    let policySwitches = 0;
+    const actions = {
+      onSwitchPolicy: () => {
+        policySwitches += 1;
+        return { ok: false, reason: 'insufficient_pc' };
+      },
+      onUpgradeTech: () => ({ ok: false, reason: 'era_locked' }),
+      onSpendSwiss: () => ({ ok: false, reason: 'insufficient_swiss_fund' }),
+    };
+
+    const vm1 = {
+      screen: 'game',
+      runToken: 1,
+      st,
+      world,
+      peers: [],
+      speed: 1,
+      paused: false,
+      selfStack: [],
+      yearClock: { year: 2005, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
+    };
+
+    renderApp(appEl, modalRoot, fxRoot, vm1, actions);
+
+    // Verify aria-disabled + .is-disabled without native disabled on insufficient-PC chip
+    const blockedChip = appEl.querySelector('[data-quick-policy-slot="budgetFocus"][data-quick-policy-value="industry"]');
+    assert.ok(blockedChip);
+    assert.equal(blockedChip.getAttribute('aria-disabled'), 'true');
+    assert.equal(blockedChip.classList.contains('is-disabled'), true);
+    assert.equal(blockedChip.getAttribute('disabled'), null, 'Blocked chip must not use native disabled attribute');
+
+    // Switch worldMap rank mode, then open menu & expand details, scroll chronicles
+    const prosperityTab = appEl.querySelector('.world-tab-btn[data-rank-mode="prosperity"]');
+    prosperityTab.dispatchEvent({ type: 'click', target: prosperityTab, bubbles: true });
+
+    const budgetMenuBtn = appEl.querySelector('[data-policy-menu="budgetFocus"]');
+    budgetMenuBtn.dispatchEvent({ type: 'click', target: budgetMenuBtn, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Menu click must open popover');
+
+    const facDetails = appEl.querySelector('.factions-collapse');
+    facDetails.open = true;
+
+    const playerScroll = appEl.querySelector('.chronicle-list--player');
+    const worldScroll = appEl.querySelector('.chronicle-list--world');
+    playerScroll.scrollTop = 120;
+    worldScroll.scrollTop = 85;
+
+    // Clicking blocked chip must NOT call onSwitchPolicy or mutate st.policies, and must show warn bubble + ! PC float
+    blockedChip.dispatchEvent({ type: 'click', target: blockedChip, bubbles: true });
+    assert.equal(policySwitches, 0, 'Blocked aria-disabled chip must not invoke onSwitchPolicy');
+    assert.equal(st.policies.budgetFocus, 'balanced');
+    assert.equal(blockedChip.classList.contains('anim-shake-x'), true, 'Blocked chip must trigger shake animation');
+    const warnBubble = doc.body.querySelector('.official-bubble.is-warn');
+    assert.ok(warnBubble, 'Blocked chip click must show warn official bubble');
+    const warnFloat = doc.body.querySelector('.combat-float.is-warn');
+    assert.ok(warnFloat, 'Insufficient PC click must emit ! PC warning float');
+
+    // Capture exact DOM node references before incremental patchGameScreen
+    const sceneImgBefore = appEl.querySelector('.scene-banner-art img');
+    const portraitImgsBefore = appEl.querySelectorAll('.official-portrait-img');
+    const canvasBefore = appEl.querySelector('.world-map-canvas');
+    assert.ok(sceneImgBefore && portraitImgsBefore.length === 6 && canvasBefore);
+
+    // Advance year without changing runKey -> patchGameScreen runs
+    st.year = 2006;
+    st.pc = 5;
+    st.policies = { ...st.policies, budgetFocus: 'tax_haven', diploStance: 'neutral' };
+    st.historyLog.push({ year: 2006, kind: 'policy', slot: 'budgetFocus', value: 'tax_haven' });
+    world.worldLog.push({ year: 2006, kind: 'war_start', attacker: 'POL', defender: 'DEU', involvesPeer: true });
+
+    renderApp(appEl, modalRoot, fxRoot, {
+      ...vm1,
+      st,
+      world,
+      yearClock: { ...vm1.yearClock, year: 2006 },
+    }, actions);
+
+    assert.equal(appEl.querySelector('.scene-banner-art img'), sceneImgBefore, 'Scene <img> must be preserved when src unchanged');
+    const portraitImgsAfter = appEl.querySelectorAll('.official-portrait-img');
+    for (let i = 0; i < 6; i += 1) {
+      assert.equal(portraitImgsAfter[i], portraitImgsBefore[i], `Official portrait #${i} must be preserved`);
+    }
+    assert.equal(appEl.querySelector('.world-map-canvas'), canvasBefore, 'World map <canvas> must be preserved');
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'activePolicyMenu must persist across year ticks');
+    assert.equal(appEl.querySelector('.world-tab-btn[data-rank-mode="prosperity"]').classList.contains('dq-btn--primary'), true, 'worldMapRankMode must persist');
+    assert.equal(appEl.querySelector('.factions-collapse').open, true, '<details>.open must persist');
+    assert.equal(appEl.querySelector('.chronicle-list--player').scrollTop, 120, 'Player chronicle scrollTop must persist');
+    assert.equal(appEl.querySelector('.chronicle-list--world').scrollTop, 85, 'World chronicle scrollTop must persist');
+    assert.ok(appEl.querySelector('.chronicle-list--player .chronicle-item.is-new-entry'), 'New player entry must get .is-new-entry');
+    assert.ok(appEl.querySelector('.chronicle-list--world .chronicle-item.is-new-entry'), 'New world entry must get .is-new-entry');
+    assert.ok(appEl.querySelector('.synergy-strip')?.textContent.includes('World Safe-Deposit Vault'), 'Pure display synergy-strip must update on patch');
+
+    // Touch double-tap arming: 1st touch arms without executing; 2nd touch executes and clears arm
+    const readyChip = appEl.querySelector('[data-quick-policy-slot="budgetFocus"][data-quick-policy-value="industry"]');
+    assert.equal(readyChip.getAttribute('aria-disabled'), null, 'Chip must become enabled once PC >= cost');
+    readyChip.dispatchEvent({ type: 'pointerdown', target: readyChip, pointerType: 'touch', bubbles: true });
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: 'touch', bubbles: true });
+    assert.equal(policySwitches, 0, 'First touch must arm without executing action');
+    assert.equal(readyChip.classList.contains('is-touch-armed'), true, 'First touch must add .is-touch-armed');
+    assert.ok(doc.body.querySelector('.official-bubble__touch-hint'), 'First touch preview bubble must show confirm hint');
+
+    readyChip.dispatchEvent({ type: 'pointerdown', target: readyChip, pointerType: 'touch', bubbles: true });
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: 'touch', bubbles: true });
+    assert.equal(policySwitches, 1, 'Second touch on armed chip must execute action');
+    assert.equal(readyChip.classList.contains('is-touch-armed'), false, 'Executing must clear .is-touch-armed');
+
+    // Escape and outside-click close popover; remounting / leaving to home cleans up document listeners without leak
+    const listenersDuringGame = doc.getListenerCount('click') + doc.getListenerCount('keydown');
+    assert.ok(listenersDuringGame >= 2, 'Expected active document listeners during game');
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true, 'Escape must close popover');
+
+    budgetMenuBtn.dispatchEvent({ type: 'click', target: budgetMenuBtn, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
+    prosperityTab.dispatchEvent({ type: 'click', target: prosperityTab, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true, 'Outside click must close popover');
+
+    renderApp(appEl, modalRoot, fxRoot, { ...vm1, runToken: 2 }, actions);
+    assert.equal(doc.getListenerCount('click') + doc.getListenerCount('keydown'), listenersDuringGame, 'Remounting game must not leak duplicate document listeners');
+
+    // End screen emits data-num-key / data-num-target / data-bar-key counters cleanly and cleans game document listeners
+    st.year = 2100;
+    renderApp(appEl, modalRoot, fxRoot, { screen: 'end', st, world, peers: [], selfStack: [] }, actions);
+    assert.equal(doc.getListenerCount('click'), 0, 'Transitioning to end must clean up game document click listener');
+    assert.equal(doc.getListenerCount('keydown'), 0, 'Transitioning to end must clean up game document keydown listener');
+    assert.ok(appEl.querySelector('[data-num-key="endSurvived"][data-num-target]'));
+    assert.ok(appEl.querySelector('[data-num-key="endContinentRank"][data-num-total]'));
+    assert.ok(appEl.querySelector('[data-num-key="endSizePct"][data-num-target]'));
+    assert.equal(appEl.querySelectorAll('[data-num-key^="reviewScore:"]').length, 6);
+    assert.equal(appEl.querySelectorAll('[data-bar-key^="reviewGrade:"]').length, 6);
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
   });
 });

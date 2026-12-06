@@ -4,8 +4,9 @@
  */
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
-import { POLICY_SLOTS, FACTION_PAIRS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
-import { TECH_TRACKS, TECH_TRACK_IDS, isTechTrackUnlocked } from '../data/techs.js';
+import { POLICY_SLOTS, FACTION_PAIRS } from '../data/factions.js';
+import { TECH_TRACKS, TECH_TRACK_IDS, SINGULARITY_WONDERS, isTechTrackUnlocked } from '../data/techs.js';
+import { compileCausalGraph } from '../data/causal_graph.js';
 import { evaluateEnding } from '../data/endings.js';
 import { EVENTS_BY_ID } from '../data/events/index.js';
 import { METRIC_KEYS, ANNUAL_REVENUE_BASE, getPendingInertiaHints } from '../engine/sim.js';
@@ -26,12 +27,39 @@ import {
 import { isReducedMotion } from './era_themes.js';
 import {
   renderSpriteHtml,
+  renderMoodBadge,
   getEventArtUrl,
   getEventArtFallbackDataUri,
+  resolveOfficialVariant,
+  getOfficialPortraitUrl,
 } from './atlas.js';
+import { computeOfficialMoods, computePublicMoodGrid } from '../engine/mood.js';
 import { renderCabinetMoodStrip } from './mood_view.js';
 import { renderSceneBannerSVG } from './scene_banner.js';
 import { renderNationWheelSVG } from './nation_wheel.js';
+import {
+  computePolicyPcCost,
+  buildPolicyBriefModel,
+  buildTechBriefModel,
+  buildSwissBriefModel,
+} from './policy_brief.js';
+import {
+  buildWorldMapModel,
+  buildWorldMapPanelHtml,
+  syncWorldMapPanel,
+} from './world_map.js';
+import {
+  computeYearProgressPct,
+  resetHudFx,
+  syncGameHudFx,
+  showOfficialBubble,
+  schedulePreviewBubble,
+  scheduleHidePreviewBubble,
+  hideOfficialBubble,
+  emitAnchorWarnFloat,
+  animateEndEntrance,
+  createTouchArmState,
+} from './hud_fx.js';
 
 const COMEBACK_PICKS = Object.freeze([
   'SGP',
@@ -71,10 +99,18 @@ const KNOWN_EVENT_CATEGORIES = new Set([
   'weird',
 ]);
 
-const DRAWER_TABS = Object.freeze(['tech', 'regime', 'project']);
+const POLICY_MENU_KEYS = Object.freeze([
+  'budgetFocus',
+  'diploStance',
+  'tech',
+  'regimeTrack',
+  'secretProject',
+]);
+
+const CAUSAL_GRAPH = compileCausalGraph();
+const GAME_UI_STATES = new WeakMap();
 
 let activeSimpleModal = null;
-let activeDrawerTab = 'tech';
 let endRankRunKey = null;
 let endRankState = createDefaultEndRankState();
 
@@ -436,165 +472,267 @@ function resolveActionIconKey(slotId, optionVal) {
   return optionVal || 'parliament';
 }
 
-function computePolicyPcCost(slot, st) {
-  const isSmall = Number(st.initPop ?? st.pop ?? 0) < SMALL_NATION_POP_THRESHOLD;
-  const powerRank = Number(st.powerRank ?? st.initPowerRank ?? 999);
-  let pcCost = slot.pcCost;
-  if (slot.smallNationPcDiscount > 0 && isSmall && powerRank > 10) {
-    pcCost = Math.max(0, pcCost - slot.smallNationPcDiscount);
+function renderTokenizedText(i18nKey, params, tokenMap) {
+  let out = escapeHtml(t(i18nKey, params));
+  for (const [token, html] of Object.entries(tokenMap)) {
+    out = out.replace(token, html);
   }
-  return pcCost;
+  return out;
 }
 
-function isPolicyOptionLocked(slot, opt, st, year) {
-  if (year < (opt.minYear ?? 2000)) return true;
-  if (opt.requiredTech) {
-    for (const [track, lvl] of Object.entries(opt.requiredTech)) {
-      if (Number(st.techLevels?.[track] ?? 0) < lvl) return true;
-    }
+function resolveYearProgressState(yearClock) {
+  if (!yearClock) {
+    return { cls: 'is-paused', statusKey: 'hud.year_state_paused' };
   }
-  if (slot.id === 'secretProject' && opt.id !== 'none') {
-    if ((opt.id === 'nuke' && st.hasNukes) || st.wonders?.has?.(opt.id)) return true;
+  if (yearClock.ended) {
+    return { cls: 'is-ended', statusKey: 'hud.year_state_ended' };
   }
-  return false;
+  if (yearClock.waiting) {
+    return { cls: 'is-waiting', statusKey: 'hud.year_state_waiting' };
+  }
+  if (yearClock.stepping) {
+    return { cls: 'is-stepping', statusKey: 'hud.year_state_stepping' };
+  }
+  if (yearClock.running) {
+    return { cls: 'is-running', statusKey: 'hud.year_state_running' };
+  }
+  return { cls: 'is-paused', statusKey: 'hud.year_state_paused' };
 }
 
-function renderSinglePolicySlot(st, slot) {
-  const year = Number(st.year ?? 2000);
-  const current = st.policies?.[slot.id];
-  const actionIcon = renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, current), 18);
-  const pcCost = computePolicyPcCost(slot, st);
-  const cdYears = slot.cooldownYears > 0 ? Math.max(0, Number(st.diploCooldownUntil ?? 0) - year) : 0;
-  const painYears = slot.id === 'regimeTrack' ? Math.max(0, Number(st.regimePainYearsRemaining ?? 0)) : 0;
-
-  const tags = [
-    `<span class="pill-badge">${biDiNum(t('policy.cost_pc', { cost: pcCost }))}</span>`,
-    cdYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.cooldown_years', { years: cdYears }))}</span>` : '',
-    painYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.pain_years', { years: painYears }))}</span>` : '',
-  ].filter(Boolean).join('');
-
-  const optionsHtml = Object.values(slot.options).map((opt) => {
-    const selected = current === opt.id ? ' selected' : '';
-    const locked = isPolicyOptionLocked(slot, opt, st, year);
-    const disabledAttr = locked && current !== opt.id ? ' disabled' : '';
-    return `<option value="${escapeHtml(opt.id)}"${selected}${disabledAttr}>${escapeHtml(t(opt.labelKey))}</option>`;
-  }).join('');
-
-  const slotDisabled = cdYears > 0 ? ' disabled' : '';
-  const extraSecretBar = slot.id === 'secretProject' && current && current !== 'none'
-    ? `<div class="secret-progress-wrap"><div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${Math.round(st.secretProgress || 0)}%;"></div></div><small>${escapeHtml(t('game.project_progress', { pct: Math.round(st.secretProgress || 0) }))} · ${escapeHtml(t('game.project_reset_warn'))}</small></div>`
-    : '';
+function renderYearProgressHtml(vm, st) {
+  const year = Number(st?.year ?? 2000);
+  const yc = vm?.yearClock || {
+    year,
+    running: !vm?.paused && !st?.dead && year < 2100,
+    paused: Boolean(vm?.paused),
+    waiting: Boolean(vm?.awaitChoice),
+    stepping: false,
+    ended: Boolean(st?.dead || year >= 2100),
+    speed: Number(vm?.speed ?? 1),
+    baseProgress: 0,
+    startedAt: null,
+    durationMs: 2500,
+  };
+  const pct = computeYearProgressPct(yc);
+  const pctInt = Math.round(pct);
+  const { cls, statusKey } = resolveYearProgressState(yc);
+  const statusText = t(statusKey, { speed: Number(yc.speed) || 1, pct: pctInt });
+  const ariaLabel = t('hud.year_progress_aria', { year, pct: pctInt });
 
   return (
-    `<div class="policy-slot-row" data-slot="${escapeHtml(slot.id)}">`
-    + `<div class="policy-slot-head"><strong>${actionIcon} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row">${tags}</div></div>`
-    + `<select class="dq-select policy-select" data-policy-slot="${escapeHtml(slot.id)}"${slotDisabled}>${optionsHtml}</select>`
-    + extraSecretBar
+    `<div class="year-progress ${cls}" data-hud="year-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctInt}" aria-label="${escapeHtml(ariaLabel)}">`
+    + '<div class="year-progress__meta">'
+    + `<bdi dir="ltr" class="year-progress__year" data-num-key="barYear" data-num-fmt="year_label">${escapeHtml(t('ui.year_label', { year }))}</bdi>`
+    + `<span class="year-progress__status" data-hud="year-progress-status">${escapeHtml(statusText)}</span>`
+    + '</div>'
+    + '<div class="year-progress__track">'
+    + `<div class="year-progress__fill" data-hud="year-progress-fill" data-pct="${pct.toFixed(1)}" style="--bar-pct:${pct.toFixed(2)}%;"></div>`
+    + '</div>'
     + '</div>'
   );
+}
+
+function renderTechRowActionHtml(st, trackId, year) {
+  const track = TECH_TRACKS[trackId];
+  const lvl = Number(st.techLevels?.[trackId] ?? 0);
+  if (lvl >= track.maxLevel) {
+    return `<span class="pill-badge" data-tech-max="${escapeHtml(trackId)}">${escapeHtml(t('game.tech_max'))}</span>`;
+  }
+  const model = buildTechBriefModel(st, trackId);
+  const unlocked = isTechTrackUnlocked(trackId, year);
+  const label = unlocked
+    ? t('game.tech_upgrade', { cost: model.treasuryCost, reqTech: model.reqTech })
+    : t('game.tech_locked', { year: track.minYear, reqTech: model.reqTech });
+  const blocked = model.status !== 'ready';
+  const ariaDis = blocked ? ` aria-disabled="true" data-block-reason="${escapeHtml(model.status)}"` : '';
+  const cls = `dq-btn dq-btn--ghost tech-upgrade-btn${blocked ? ' is-disabled' : ''}`;
+  return `<button type="button" class="${cls}" data-upgrade-tech="${escapeHtml(trackId)}"${ariaDis}>${escapeHtml(label)}</button>`;
 }
 
 function renderTechTracksHtml(st, year) {
   return TECH_TRACK_IDS.map((trackId) => {
     const track = TECH_TRACKS[trackId];
     const lvl = Number(st.techLevels?.[trackId] ?? 0);
-    const unlocked = isTechTrackUnlocked(trackId, year);
-    let btnHtml = '';
-    if (lvl >= track.maxLevel) {
-      btnHtml = `<span class="pill-badge">${escapeHtml(t('game.tech_max'))}</span>`;
-    } else {
-      const reqTech = track.minTechByLevel[lvl];
-      const cost = track.treasuryCostByLevel[lvl];
-      const canBuy = unlocked && Number(st.tech ?? 0) >= reqTech && Number(st.treasury ?? 0) >= cost;
-      const label = unlocked
-        ? t('game.tech_upgrade', { cost, reqTech })
-        : t('game.tech_locked', { year: track.minYear, reqTech });
-      btnHtml = `<button type="button" class="dq-btn dq-btn--ghost tech-upgrade-btn" data-upgrade-tech="${escapeHtml(trackId)}"${canBuy ? '' : ' disabled'}>${escapeHtml(label)}</button>`;
-    }
+    const levelHtml = renderTokenizedText(
+      'game.tech_level',
+      { lvl: '__LVL__' },
+      { __LVL__: `<bdi dir="ltr" data-num-key="techLevel:${escapeHtml(trackId)}" data-num-fmt="int">${lvl}</bdi>` },
+    );
     return (
-      '<div class="tech-track-row">'
-      + `<span>${renderSpriteHtml('icons_tech_status', trackId, 16)} ${escapeHtml(t(track.labelKey))} <strong>${biDiNum(t('game.tech_level', { lvl }))}</strong></span>`
-      + btnHtml
+      `<div class="tech-track-row" data-tech-row="${escapeHtml(trackId)}">`
+      + `<span>${renderSpriteHtml('icons_tech_status', trackId, 16)} ${escapeHtml(t(track.labelKey))} <strong>${levelHtml}</strong></span>`
+      + `<span class="tech-action-slot" data-tech-action-slot="${escapeHtml(trackId)}">${renderTechRowActionHtml(st, trackId, year)}</span>`
       + '</div>'
     );
   }).join('');
 }
 
-function renderQuickPolicyRow(st, slot, labelKey) {
+function buildPolicySlotMetaHtml(st, slot) {
   const year = Number(st.year ?? 2000);
-  const current = st.policies?.[slot.id];
   const pcCost = computePolicyPcCost(slot, st);
   const cdYears = slot.cooldownYears > 0 ? Math.max(0, Number(st.diploCooldownUntil ?? 0) - year) : 0;
+  const painYears = slot.id === 'regimeTrack' ? Math.max(0, Number(st.regimePainYearsRemaining ?? 0)) : 0;
+  return [
+    `<span class="pill-badge">${biDiNum(t('policy.cost_pc', { cost: pcCost }))}</span>`,
+    cdYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.cooldown_years', { years: cdYears }))}</span>` : '',
+    painYears > 0 ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.pain_years', { years: painYears }))}</span>` : '',
+  ].filter(Boolean).join('');
+}
 
+function renderPolicyPopoverSlotHtml(st, slot) {
+  const current = st.policies?.[slot.id];
   const chipsHtml = Object.values(slot.options).map((opt) => {
-    const isActive = current === opt.id;
-    const locked = isPolicyOptionLocked(slot, opt, st, year);
-    const disabled = !isActive && (locked || cdYears > 0);
-    const cls = isActive
-      ? 'quick-chip dq-btn dq-btn--primary is-active'
-      : 'quick-chip dq-btn dq-btn--ghost';
+    const model = buildPolicyBriefModel(st, slot.id, opt.id);
+    const isActive = model.status === 'current';
+    const isBlocked = model.status !== 'ready' && model.status !== 'current';
+    const cls = [
+      'quick-chip',
+      'dq-btn',
+      isActive ? 'dq-btn--primary is-active' : 'dq-btn--ghost',
+      isBlocked ? 'is-disabled' : '',
+    ].filter(Boolean).join(' ');
+    const ariaDis = isBlocked ? ` aria-disabled="true" data-block-reason="${escapeHtml(model.status)}"` : '';
     return (
-      `<button type="button" class="${cls}" data-quick-policy-slot="${escapeHtml(slot.id)}" data-quick-policy-value="${escapeHtml(opt.id)}" aria-pressed="${isActive ? 'true' : 'false'}"${disabled ? ' disabled' : ''}>`
+      `<button type="button" class="${cls}" data-quick-policy-slot="${escapeHtml(slot.id)}" data-quick-policy-value="${escapeHtml(opt.id)}" aria-pressed="${isActive ? 'true' : 'false'}"${ariaDis}>`
       + `${renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, opt.id), 14)}`
       + `<span>${escapeHtml(t(opt.labelKey))}</span>`
       + '</button>'
     );
   }).join('');
 
-  const metaTag = cdYears > 0
-    ? `<span class="pill-badge pill-badge--warn">${biDiNum(t('policy.cooldown_years', { years: cdYears }))}</span>`
-    : `<span class="pill-badge">${biDiNum(t('policy.cost_pc', { cost: pcCost }))}</span>`;
+  let secretBarHtml = '';
+  if (slot.id === 'secretProject') {
+    const projPct = Math.round(st.secretProgress || 0);
+    const showBar = Boolean(current && current !== 'none');
+    secretBarHtml = (
+      `<div class="secret-progress-wrap" data-hud="secret-progress-wrap"${showBar ? '' : ' hidden'}>`
+      + `<div class="dq-bar"><div class="dq-bar__fill" data-bar-key="secretProgress" style="--bar-pct:${projPct}%;"></div></div>`
+      + `<small><bdi dir="ltr" data-num-key="secretProgress" data-num-fmt="project_progress">${escapeHtml(t('game.project_progress', { pct: projPct }))}</bdi> · ${escapeHtml(t('game.project_reset_warn'))}</small>`
+      + '</div>'
+    );
+  }
 
   return (
-    `<div class="quick-strip-row" data-quick-slot="${escapeHtml(slot.id)}">`
-    + `<div class="quick-strip-head"><span class="quick-strip-label">${escapeHtml(t(labelKey))}</span>${metaTag}</div>`
-    + `<div class="quick-chip-group">${chipsHtml}</div>`
-    + '</div>'
+    `<div class="quick-popover-head"><strong>${renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, current), 16)} ${escapeHtml(t(slot.labelKey))}</strong><div class="pill-row quick-popover-meta" data-popover-meta="${escapeHtml(slot.id)}">${buildPolicySlotMetaHtml(st, slot)}</div></div>`
+    + `<div class="quick-chip-group" data-quick-slot="${escapeHtml(slot.id)}">${chipsHtml}</div>`
+    + secretBarHtml
   );
 }
 
-function renderQuickPolicyStrip(st, world, drawerTab = 'tech') {
-  const year = Number(st.year ?? 2000);
-  const clock = Math.round(Number(world?.doomsdayClock ?? 15));
-  const safeTab = DRAWER_TABS.includes(drawerTab) ? drawerTab : 'tech';
-  const regimeKey = st.policies?.regimeTrack || 'parliament';
-  const projKey = st.policies?.secretProject || 'none';
-  const projPct = Math.round(st.secretProgress || 0);
-  const summaryTag = projKey !== 'none'
-    ? `<span class="pill-badge">${escapeHtml(t(`policy.secretProject.${projKey}`))} ${biDiNum(`${projPct}%`)}</span>`
-    : `<span class="pill-badge">${escapeHtml(t(`policy.regimeTrack.${regimeKey}`))}</span>`;
+function hasAnyUpgradableTech(st, year) {
+  return TECH_TRACK_IDS.some((trackId) => buildTechBriefModel(st, trackId).status === 'ready');
+}
 
-  const tabLabels = {
-    tech: t('game.drawer_tab_tech'),
-    regime: t('game.drawer_tab_regime'),
-    project: t('game.drawer_tab_project'),
-  };
-  const tabsHtml = DRAWER_TABS.map((tid) => {
-    const active = tid === safeTab;
-    return `<button type="button" class="dq-btn drawer-tab-btn${active ? ' dq-btn--primary is-active' : ' dq-btn--ghost'}" data-drawer-tab="${tid}" role="tab" aria-selected="${active ? 'true' : 'false'}">${escapeHtml(tabLabels[tid])}</button>`;
+function renderQuickPolicyStrip(st, activeMenu = null) {
+  const year = Number(st.year ?? 2000);
+  const safeMenu = POLICY_MENU_KEYS.includes(activeMenu) ? activeMenu : null;
+  const curBudget = st.policies?.budgetFocus || 'balanced';
+  const curDiplo = st.policies?.diploStance || 'neutral';
+  const curRegime = st.policies?.regimeTrack || 'parliament';
+  const curProj = st.policies?.secretProject || 'none';
+  const projPct = Math.round(st.secretProgress || 0);
+  const cdYears = Math.max(0, Number(st.diploCooldownUntil ?? 0) - year);
+  const painYears = Math.max(0, Number(st.regimePainYearsRemaining ?? 0));
+  const techTotal = TECH_TRACK_IDS.reduce((acc, id) => acc + Math.round(Number(st.techLevels?.[id] ?? 0)), 0);
+  const techReady = hasAnyUpgradableTech(st, year);
+
+  const menuDefs = [
+    {
+      key: 'budgetFocus',
+      iconKey: resolveActionIconKey('budgetFocus', curBudget),
+      icon: renderSpriteHtml('icons_actions', resolveActionIconKey('budgetFocus', curBudget), 15),
+      title: t('game.quick_budget_label'),
+      badge: '',
+      valueHtml: `<span class="qp-val-text">${escapeHtml(t(`policy.budgetFocus.${curBudget}`))}</span>`,
+    },
+    {
+      key: 'diploStance',
+      iconKey: resolveActionIconKey('diploStance', curDiplo),
+      icon: renderSpriteHtml('icons_actions', resolveActionIconKey('diploStance', curDiplo), 15),
+      title: t('game.quick_diplo_label'),
+      badge: cdYears > 0 ? `<bdi dir="ltr" class="qp-badge qp-badge--warn">CD ${cdYears}</bdi>` : '',
+      valueHtml: `<span class="qp-val-text">${escapeHtml(t(`policy.diploStance.${curDiplo}`))}</span>`,
+    },
+    {
+      key: 'tech',
+      iconKey: 'ai',
+      icon: renderSpriteHtml('icons_tech_status', 'ai', 15),
+      title: t('game.drawer_tab_tech'),
+      badge: `<span class="qp-dot"${techReady ? '' : ' hidden'} aria-hidden="true"></span>`,
+      valueHtml: `<bdi dir="ltr" data-num-key="techTotalLevel" data-num-fmt="lv">Lv.${techTotal}</bdi>`,
+    },
+    {
+      key: 'regimeTrack',
+      iconKey: resolveActionIconKey('regimeTrack', curRegime),
+      icon: renderSpriteHtml('icons_actions', resolveActionIconKey('regimeTrack', curRegime), 15),
+      title: t('game.drawer_tab_regime'),
+      badge: painYears > 0 ? `<bdi dir="ltr" class="qp-badge qp-badge--warn">! ${painYears}</bdi>` : '',
+      valueHtml: `<span class="qp-val-text">${escapeHtml(t(`policy.regimeTrack.${curRegime}`))}</span>`,
+    },
+    {
+      key: 'secretProject',
+      iconKey: 'secret_gear',
+      icon: renderSpriteHtml('icons_actions', 'secret_gear', 15),
+      title: t('game.drawer_tab_project'),
+      badge: `<bdi dir="ltr" class="qp-badge" data-num-key="secretProgress" data-num-fmt="pct"${curProj !== 'none' ? '' : ' hidden'}>${projPct}%</bdi>`,
+      valueHtml: `<span class="qp-val-text">${escapeHtml(t(`policy.secretProject.${curProj}`))}</span>`,
+    },
+  ];
+
+  const barButtonsHtml = menuDefs.map((m) => {
+    const isOpen = safeMenu === m.key;
+    const cls = `dq-btn quick-policy-menu-btn${isOpen ? ' dq-btn--primary is-open' : ' dq-btn--ghost'}`;
+    return (
+      `<button type="button" class="${cls}" data-policy-menu="${escapeHtml(m.key)}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="quick-policy-panel-${escapeHtml(m.key)}">`
+      + `<span class="qp-head"><span class="qp-icon" data-qp-icon="${escapeHtml(m.iconKey)}">${m.icon}</span><span class="qp-label">${escapeHtml(m.title)}</span><span class="qp-head-badge" data-qp-badge="${escapeHtml(m.key)}">${m.badge}</span></span>`
+      + `<span class="qp-val">${m.valueHtml}</span>`
+      + '</button>'
+    );
   }).join('');
 
+  const panesHtml = [
+    `<div id="quick-policy-panel-budgetFocus" class="quick-popover-panel" data-policy-panel="budgetFocus" role="region"${safeMenu === 'budgetFocus' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.budgetFocus)}</div>`,
+    `<div id="quick-policy-panel-diploStance" class="quick-popover-panel" data-policy-panel="diploStance" role="region"${safeMenu === 'diploStance' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.diploStance)}</div>`,
+    `<div id="quick-policy-panel-tech" class="quick-popover-panel" data-policy-panel="tech" role="region"${safeMenu === 'tech' ? '' : ' hidden'}>`
+      + `<div class="quick-popover-head"><strong>${renderSpriteHtml('icons_tech_status', 'ai', 16)} ${escapeHtml(t('game.tech_tracks'))}</strong></div>`
+      + `<div class="tech-tracks-list">${renderTechTracksHtml(st, year)}</div>`
+      + '</div>',
+    `<div id="quick-policy-panel-regimeTrack" class="quick-popover-panel" data-policy-panel="regimeTrack" role="region"${safeMenu === 'regimeTrack' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.regimeTrack)}</div>`,
+    `<div id="quick-policy-panel-secretProject" class="quick-popover-panel" data-policy-panel="secretProject" role="region"${safeMenu === 'secretProject' ? '' : ' hidden'}>${renderPolicyPopoverSlotHtml(st, POLICY_SLOTS.secretProject)}</div>`,
+  ].join('');
+
   return (
-    '<section class="panel-card quick-policy-panel">'
-    + '<div class="panel-title">'
-    + `<span>${renderSpriteHtml('icons_actions', 'secret_gear', 18)} ${escapeHtml(t('game.quick_focus_label'))}</span>`
-    + `<button type="button" class="dq-btn dq-btn--gold quick-map-btn" data-action="open-world-map">${renderSpriteHtml('icons_metrics', clock >= 50 ? 'doomsday' : 'prestige', 16)} ${escapeHtml(t('game.world_map_btn'))} (${biDiNum(clock)})</button>`
-    + '</div>'
-    + '<div class="quick-strip-grid">'
-    + renderQuickPolicyRow(st, POLICY_SLOTS.budgetFocus, 'game.quick_budget_label')
-    + renderQuickPolicyRow(st, POLICY_SLOTS.diploStance, 'game.quick_diplo_label')
-    + '</div>'
-    + '<details class="policy-drawer-collapse">'
-    + `<summary class="policy-drawer-summary"><span>${escapeHtml(t('game.policy_drawer_toggle'))}</span>${summaryTag}</summary>`
-    + '<div class="policy-drawer-body">'
-    + `<div class="drawer-tab-bar" role="tablist">${tabsHtml}</div>`
-    + `<div class="drawer-panel" data-drawer-panel="tech" role="tabpanel"${safeTab === 'tech' ? '' : ' hidden'}><div class="tech-tracks-list">${renderTechTracksHtml(st, year)}</div></div>`
-    + `<div class="drawer-panel" data-drawer-panel="regime" role="tabpanel"${safeTab === 'regime' ? '' : ' hidden'}>${renderSinglePolicySlot(st, POLICY_SLOTS.regimeTrack)}</div>`
-    + `<div class="drawer-panel" data-drawer-panel="project" role="tabpanel"${safeTab === 'project' ? '' : ' hidden'}>${renderSinglePolicySlot(st, POLICY_SLOTS.secretProject)}</div>`
-    + '</div>'
-    + '</details>'
+    '<section class="panel-card quick-policy-panel" data-hud="quick-policy-panel">'
+    + `<div class="quick-policy-bar" role="toolbar" aria-label="${escapeHtml(t('game.quick_focus_label'))}">${barButtonsHtml}</div>`
+    + `<div class="quick-policy-popover panel-card" data-hud="quick-policy-popover"${safeMenu ? '' : ' hidden'}>${panesHtml}</div>`
     + '</section>'
   );
+}
+
+function buildInertiaArrowHtml(key, hints, country, year) {
+  const hint = hints?.[key];
+  if (!hint || hint.netDelta === 0) return '';
+  const up = hint.netDelta > 0;
+  const tipLines = hint.items.map((it) => {
+    const originLabel = it.originTitle && it.originTitle.includes('.')
+      ? t(it.originTitle, { country, year: it.originYear ?? year })
+      : (it.originTitle || t('inertia.unknown'));
+    const deltaStr = `${it.delta > 0 ? '+' : ''}${it.delta}`;
+    return t(up ? 'metric.inertia_up' : 'metric.inertia_down', {
+      delta: deltaStr,
+      year: it.originYear,
+      origin: originLabel,
+    });
+  }).join(' | ');
+  return `<span class="inertia-arrow ${up ? 'inertia-arrow--up' : 'inertia-arrow--down'}" title="${escapeHtml(tipLines)}">${up ? '▲' : '▼'}</span>`;
+}
+
+function renderSynergyStripHtml(st) {
+  const liveSynergies = CAUSAL_GRAPH.evalSynergies(st);
+  if (liveSynergies.length === 0) return '';
+  const sig = liveSynergies.map((s) => s.id).join(',');
+  const listStr = liveSynergies.map((s) => t(`synergy.${s.id}`)).join(' · ');
+  return `<div class="synergy-strip" data-hud="synergy-strip" data-synergy-sig="${escapeHtml(sig)}">${escapeHtml(t('game.synergies', { list: listStr }))}</div>`;
 }
 
 function renderMetricsBlock(st) {
@@ -605,42 +743,36 @@ function renderMetricsBlock(st) {
     const val = Number(st[key] ?? 0);
     const cap = key === 'tech' && year >= 2026 ? 200 : 100;
     const pct = Math.max(0, Math.min(100, (val / cap) * 100));
-    const hint = hints[key];
-    let arrowHtml = '';
-    if (hint && hint.netDelta !== 0) {
-      const up = hint.netDelta > 0;
-      const tipLines = hint.items.map((it) => {
-        const originLabel = it.originTitle && it.originTitle.includes('.')
-          ? t(it.originTitle, { country, year: it.originYear ?? st.year })
-          : (it.originTitle || t('inertia.unknown'));
-        const deltaStr = `${it.delta > 0 ? '+' : ''}${it.delta}`;
-        return t(up ? 'metric.inertia_up' : 'metric.inertia_down', {
-          delta: deltaStr,
-          year: it.originYear,
-          origin: originLabel,
-        });
-      }).join(' | ');
-      arrowHtml = `<span class="inertia-arrow ${up ? 'inertia-arrow--up' : 'inertia-arrow--down'}" title="${escapeHtml(tipLines)}">${up ? '▲' : '▼'}</span>`;
-    }
+    const arrowHtml = buildInertiaArrowHtml(key, hints, country, year);
     return (
       `<div class="metric-row" data-metric="${escapeHtml(key)}">`
-      + `<div class="metric-row-head"><span>${renderSpriteHtml('icons_metrics', key, 16)} ${escapeHtml(t(`metric.${key}`))}</span><span>${biDiNum(Math.round(val))}${arrowHtml}</span></div>`
-      + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${pct.toFixed(1)}%;"></div></div>`
+      + `<div class="metric-row-head"><span>${renderSpriteHtml('icons_metrics', key, 16)} ${escapeHtml(t(`metric.${key}`))}</span><span class="metric-row-val"><bdi dir="ltr" data-num-key="${escapeHtml(key)}">${Math.round(val)}</bdi><span class="metric-inertia-slot" data-metric-inertia="${escapeHtml(key)}">${arrowHtml}</span></span></div>`
+      + `<div class="dq-bar"><div class="dq-bar__fill" data-bar-key="metric:${escapeHtml(key)}" style="--bar-pct:${pct.toFixed(1)}%;"></div></div>`
       + '</div>'
     );
   }).join('');
 
-  const synergiesHtml = Array.isArray(st.activeSynergies) && st.activeSynergies.length > 0
-    ? `<div class="synergy-strip">${escapeHtml(t('game.synergies', { list: st.activeSynergies.map((id) => t(`synergy.${id}`)).join(' · ') }))}</div>`
-    : '';
-
   return (
-    '<section class="panel-card resident-block">'
+    '<section class="panel-card resident-block" data-hud="metrics-panel">'
     + `<div class="panel-title"><span>📊 ${escapeHtml(t('game.metrics_group'))}</span></div>`
     + `<div class="metric-list">${rows}</div>`
-    + synergiesHtml
+    + renderSynergyStripHtml(st)
     + '</section>'
   );
+}
+
+function buildFactionActionsHtml(f, ult, warn, swissFund) {
+  const ultBadge = ult
+    ? `<span class="pill-badge pill-badge--danger">${renderSpriteHtml('icons_tech_status', 'ultimatum_hourglass', 14)} ${escapeHtml(t('faction.ultimatum_warning', { faction: t(f.labelKey), year: ult.deadlineYear }))}</span>`
+    : '';
+  let appeaseBtn = '';
+  if (warn) {
+    const disabled = Number(swissFund ?? 0) < 8;
+    const cls = `dq-btn dq-btn--ghost faction-appease-btn${disabled ? ' is-disabled' : ''}`;
+    const ariaDis = disabled ? ' aria-disabled="true" data-block-reason="insufficient_swiss"' : '';
+    appeaseBtn = `<button type="button" class="${cls}" data-appease-faction="${escapeHtml(f.id)}"${ariaDis}>${escapeHtml(t('game.appease_swiss'))}</button>`;
+  }
+  return `${ultBadge}${appeaseBtn}`;
 }
 
 function renderFactionsBlock(st) {
@@ -656,7 +788,9 @@ function renderFactionsBlock(st) {
     const icon = warn ? renderSpriteHtml('icons_tech_status', 'faction_angry', 16) : renderSpriteHtml('icons_tech_status', 'faction_happy', 16);
     return (
       `<span class="pill-badge${warn ? ' pill-badge--danger' : ''}" data-pair="${escapeHtml(pair.id)}">`
-      + `${icon} ${escapeHtml(t(pair.labelKey))} ${biDiNum(`${lVal}/${rVal}`)}`
+      + `<span class="pair-icon-slot" data-pair-icon="${escapeHtml(pair.id)}">${icon}</span>`
+      + ` <span class="pair-label-text">${escapeHtml(t(pair.labelKey))}</span> `
+      + `<bdi dir="ltr" class="pair-nums"><span data-num-key="pair:${escapeHtml(pair.id)}:left">${lVal}</span>/<span data-num-key="pair:${escapeHtml(pair.id)}:right">${rVal}</span></bdi>`
       + '</span>'
     );
   }).join('');
@@ -665,27 +799,21 @@ function renderFactionsBlock(st) {
     const val = Math.round(Number(factions[f.id] ?? 50));
     const ult = ultimatums[f.id];
     const warn = val < 30 || Boolean(ult);
-    const ultBadge = ult
-      ? `<span class="pill-badge pill-badge--danger">${renderSpriteHtml('icons_tech_status', 'ultimatum_hourglass', 14)} ${escapeHtml(t('faction.ultimatum_warning', { faction: t(f.labelKey), year: ult.deadlineYear }))}</span>`
-      : '';
-    const appeaseBtn = warn && Number(st.swissFund ?? 0) >= 8
-      ? `<button type="button" class="dq-btn dq-btn--ghost faction-appease-btn" data-appease-faction="${escapeHtml(f.id)}">${escapeHtml(t('game.appease_swiss'))}</button>`
-      : '';
     return (
-      `<div class="faction-detail-row${warn ? ' is-warning' : ''}">`
-      + `<div class="metric-row-head"><span>${escapeHtml(t(f.labelKey))}</span><span>${biDiNum(val)}</span></div>`
-      + `<div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${val}%;"></div></div>`
-      + `${ultBadge}${appeaseBtn}`
+      `<div class="faction-detail-row${warn ? ' is-warning' : ''}" data-faction="${escapeHtml(f.id)}">`
+      + `<div class="metric-row-head"><span>${escapeHtml(t(f.labelKey))}</span><bdi dir="ltr" data-num-key="faction:${escapeHtml(f.id)}">${val}</bdi></div>`
+      + `<div class="dq-bar"><div class="dq-bar__fill" data-bar-key="faction:${escapeHtml(f.id)}" style="--bar-pct:${val}%;"></div></div>`
+      + `<div class="faction-actions-slot" data-faction-actions="${escapeHtml(f.id)}">${buildFactionActionsHtml(f, ult, warn, st.swissFund)}</div>`
       + '</div>'
     );
   }).join('');
 
   const alertHtml = hasAlert
-    ? `<div class="faction-alert-banner">⚠️ ${escapeHtml(t('game.factions_alert', { count: Math.max(lowList.length, Object.keys(ultimatums).length) }))}</div>`
-    : '';
+    ? `<div class="faction-alert-banner" data-hud="faction-alert">⚠️ ${escapeHtml(t('game.factions_alert', { count: Math.max(lowList.length, Object.keys(ultimatums).length) }))}</div>`
+    : '<div class="faction-alert-banner" data-hud="faction-alert" hidden></div>';
 
   return (
-    '<section class="panel-card factions-block">'
+    '<section class="panel-card factions-block" data-hud="factions-panel">'
     + `<div class="panel-title"><span>⚖️ ${escapeHtml(t('game.factions_group'))}</span></div>`
     + alertHtml
     + `<div class="pill-row">${pairBadges}</div>`
@@ -704,27 +832,30 @@ function renderPeersMiniBar(peers, world) {
     const c = COUNTRIES_BY_ISO3[iso3];
     const name = countryName(c?.iso2 || iso3, lang);
     const rank = world?.powerRankMap?.[iso3] || peer.state?.powerRank || 193;
-    const statusText = peer.dead
-      ? t('game.peers_dead', { year: peer.deathYear || peer.state?.year, reason: t(`game.status_${peer.deathReason === 'annexed' ? 'fallen' : (peer.deathReason || 'dissolved')}`) })
-      : t('game.peers_alive', { rank });
+    const statusHtml = peer.dead
+      ? biDiNum(t('game.peers_dead', {
+          year: peer.deathYear || peer.state?.year,
+          reason: t(`game.status_${peer.deathReason === 'annexed' ? 'fallen' : (peer.deathReason || 'dissolved')}`),
+        }))
+      : `<bdi dir="ltr" data-num-key="peerRank:${escapeHtml(iso3)}" data-num-fmt="peers_alive">${escapeHtml(t('game.peers_alive', { rank }))}</bdi>`;
     return (
-      `<div class="peer-mini-row${peer.dead ? ' is-dead' : ''}" data-peer="${escapeHtml(iso3)}">`
+      `<div class="peer-mini-row${peer.dead ? ' is-dead' : ''}" data-peer="${escapeHtml(iso3)}" data-peer-rank="${rank}">`
       + `<img class="flag-icon" src="assets/flags/${escapeHtml((c?.iso2 || 'un').toLowerCase())}.svg" alt="${escapeHtml(name)}" />`
       + `<span class="peer-mini-name">${escapeHtml(name)}</span>`
-      + `<span class="peer-mini-status">${biDiNum(statusText)}</span>`
+      + `<span class="peer-mini-status">${statusHtml}</span>`
       + '</div>'
     );
   }).join('');
 
   return (
-    '<section class="panel-card peers-mini-panel">'
+    '<section class="panel-card peers-mini-panel" data-hud="peers-panel">'
     + `<div class="panel-title"><span>🧭 ${escapeHtml(t('game.peers_group'))}</span></div>`
     + `<div class="peers-mini-list">${rows}</div>`
     + '</section>'
   );
 }
 
-function renderCenturyGridHtml(st) {
+function buildCenturyGridCells(st) {
   const curYear = Number(st.year ?? 2000);
   const markByYear = new Map();
   for (const m of st.yearMarks || []) {
@@ -752,14 +883,24 @@ function renderCenturyGridHtml(st) {
         tone = 'calm';
       }
     }
-    const isCurrent = curYear >= 2001 && y === curYear ? ' is-current' : '';
-    cells.push(`<span class="century-cell century-cell--${tone}${isCurrent}" data-year="${y}" title="${y}"></span>`);
+    const isCurrent = curYear >= 2001 && y === curYear;
+    cells.push({ y, tone, isCurrent });
   }
+  return cells;
+}
+
+function renderCenturyGridHtml(st) {
+  const curYear = Number(st.year ?? 2000);
+  const cells = buildCenturyGridCells(st)
+    .map(({ y, tone, isCurrent }) => (
+      `<span class="century-cell century-cell--${tone}${isCurrent ? ' is-current' : ''}" data-year="${y}" title="${y}"></span>`
+    ))
+    .join('');
   const elapsed = Math.max(0, Math.min(100, curYear - 2000));
   return (
-    '<section class="panel-card century-grid-panel">'
-    + `<div class="panel-title"><span>🗓️ ${escapeHtml(t('game.century_grid'))}</span><span class="pill-badge">${biDiNum(t('game.century_progress', { years: elapsed }))}</span></div>`
-    + `<div class="century-grid">${cells.join('')}</div>`
+    '<section class="panel-card century-grid-panel" data-hud="century-panel">'
+    + `<div class="panel-title"><span>🗓️ ${escapeHtml(t('game.century_grid'))}</span><span class="pill-badge"><bdi dir="ltr" data-num-key="centuryElapsed" data-num-fmt="century_progress">${escapeHtml(t('game.century_progress', { years: elapsed }))}</bdi></span></div>`
+    + `<div class="century-grid">${cells}</div>`
     + '</section>'
   );
 }
@@ -874,7 +1015,26 @@ function renderDeltaChipsHtml(deltas) {
   return chips.length > 0 ? `<div class="chronicle-deltas">${chips.join('')}</div>` : '';
 }
 
-function formatChronicleItem(item, country, lang) {
+function buildChronicleCardHtml({
+  cls = '',
+  kind = '',
+  entrySig = '',
+  extraClass = '',
+  metaHtml = '',
+  bodyHtml = '',
+}) {
+  const fullCls = ['chronicle-item', cls, extraClass].filter(Boolean).join(' ');
+  const kindAttr = kind ? ` data-kind="${escapeHtml(kind)}"` : '';
+  const sigAttr = entrySig ? ` data-entry-sig="${escapeHtml(entrySig)}"` : '';
+  return (
+    `<div class="${fullCls}"${kindAttr}${sigAttr}>`
+    + `<div class="chronicle-meta-row">${metaHtml}</div>`
+    + `<div class="chronicle-body">${bodyHtml}</div>`
+    + '</div>'
+  );
+}
+
+function formatChronicleItem(item, country, lang, entrySig = '', extraClass = '') {
   const yearBadge = `<span class="chronicle-year">${biDiNum(t('game.year_entry', { year: item.year }))}</span>`;
   if (item.kind === 'inertia') {
     const originTitle = item.originTitle && item.originTitle.includes('.')
@@ -884,24 +1044,29 @@ function formatChronicleItem(item, country, lang) {
       year: item.originYear ?? item.year,
       origin: originTitle,
     });
-    return (
-      '<div class="chronicle-item chronicle-item--inertia" data-kind="inertia">'
-      + `${yearBadge}<div class="chronicle-body"><span class="boomerang-tag">${escapeHtml(boomerangText)}</span>${renderDeltaChipsHtml(item.deltas)}</div>`
-      + '</div>'
-    );
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--inertia',
+      kind: 'inertia',
+      entrySig,
+      extraClass,
+      metaHtml: yearBadge,
+      bodyHtml: `<span class="boomerang-tag">${escapeHtml(boomerangText)}</span>${renderDeltaChipsHtml(item.deltas)}`,
+    });
   }
   if (item.kind === 'world_headline') {
     const evMeta = item.eventId ? EVENTS_BY_ID[item.eventId] : null;
     const copy = tEvent(item.eventId, { country, year: item.year });
     const catPill = renderCategorySubtypePill(item.category || evMeta?.category, item.subtype || evMeta?.subtype);
     const tag = `<span class="chronicle-tag chronicle-tag--headline">${escapeHtml(t('game.world_headline_tag'))}</span>`;
-    return (
-      '<div class="chronicle-item chronicle-item--headline" data-kind="world_headline">'
-      + `${yearBadge}<div class="chronicle-body">`
-      + `<div class="chronicle-title">${tag}${catPill}<strong>${escapeHtml(copy.title)}</strong></div>`
-      + (copy.text ? `<p class="chronicle-text chronicle-text--headline">${escapeHtml(copy.text)}</p>` : '')
-      + '</div></div>'
-    );
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--headline',
+      kind: 'world_headline',
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}${tag}${catPill}`,
+      bodyHtml: `<div class="chronicle-title"><strong>${escapeHtml(copy.title)}</strong></div>`
+        + (copy.text ? `<p class="chronicle-text chronicle-text--headline">${escapeHtml(copy.text)}</p>` : ''),
+    });
   }
   if (item.kind === 'event' || item.kind === 'ambient') {
     const evMeta = item.eventId ? EVENTS_BY_ID[item.eventId] : null;
@@ -914,47 +1079,391 @@ function formatChronicleItem(item, country, lang) {
     const detail = optCopy?.[outcomeField] || optCopy?.outcome || copy.text || '';
     const isCrisis = item.kind === 'event' && (evType === 'ultimatum' || cat === 'war' || cat === 'disaster');
     const itemCls = item.kind === 'ambient'
-      ? 'chronicle-item chronicle-item--ambient'
-      : (isCrisis ? 'chronicle-item chronicle-item--choice chronicle-item--warn' : 'chronicle-item chronicle-item--choice');
+      ? 'chronicle-item--ambient'
+      : (isCrisis ? 'chronicle-item--choice chronicle-item--warn' : 'chronicle-item--choice');
     const tag = item.kind === 'ambient'
       ? `<span class="chronicle-tag chronicle-tag--ambient">${escapeHtml(t('game.ambient_tag'))}</span>`
       : `<span class="chronicle-tag ${isCrisis ? 'chronicle-tag--crisis' : 'chronicle-tag--choice'}">${escapeHtml(t(isCrisis ? 'game.crisis_tag' : 'game.choice_tag'))}</span>`;
     const catPill = renderCategorySubtypePill(cat, sub);
     const deltaHtml = renderDeltaChipsHtml(item.deltas);
-    return (
-      `<div class="${itemCls}" data-kind="${escapeHtml(item.kind)}">`
-      + `${yearBadge}<div class="chronicle-body">`
-      + `<div class="chronicle-title">${tag}${catPill}<strong>${escapeHtml(copy.title)}</strong></div>`
-      + (detail ? `<p class="chronicle-text">${escapeHtml(detail)}</p>` : '')
-      + deltaHtml
-      + '</div></div>'
-    );
+    return buildChronicleCardHtml({
+      cls: itemCls,
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}${tag}${catPill}`,
+      bodyHtml: `<div class="chronicle-title"><strong>${escapeHtml(copy.title)}</strong></div>`
+        + (detail ? `<p class="chronicle-text">${escapeHtml(detail)}</p>` : '')
+        + deltaHtml,
+    });
   }
   if (item.kind === 'bankruptcy') {
-    return `<div class="chronicle-item chronicle-item--warn">${yearBadge}<div class="chronicle-body">${escapeHtml(t('sim.bankruptcy_log', { count: item.bankruptCount ?? 1 }))}</div></div>`;
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--warn',
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('hud.float_bankrupt'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t('sim.bankruptcy_log', { count: item.bankruptCount ?? 1 }))}</p>`,
+    });
   }
   if (item.kind === 'ultimatum') {
-    return `<div class="chronicle-item chronicle-item--warn">${yearBadge}<div class="chronicle-body">${escapeHtml(t('sim.ultimatum_log', { faction: t(`faction.${item.factionId}`) }))}</div></div>`;
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--warn',
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.crisis_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t('sim.ultimatum_log', { faction: t(`faction.${item.factionId}`) }))}</p>`,
+    });
   }
   if (item.kind === 'coup_reset') {
-    return `<div class="chronicle-item chronicle-item--warn">${yearBadge}<div class="chronicle-body">${escapeHtml(t('sim.coup_reset_log', { faction: t(`faction.${item.factionId}`), regime: t(`policy.regimeTrack.${item.regime}`) }))}</div></div>`;
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--warn',
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.crisis_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t('sim.coup_reset_log', { faction: t(`faction.${item.factionId}`), regime: t(`policy.regimeTrack.${item.regime}`) }))}</p>`,
+    });
   }
   if (item.kind === 'scandal_leak') {
-    return `<div class="chronicle-item chronicle-item--warn">${yearBadge}<div class="chronicle-body">${escapeHtml(t('sim.scandal_leak_log', { count: item.ledgerCount ?? 1 }))}</div></div>`;
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--warn',
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.crisis_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t('sim.scandal_leak_log', { count: item.ledgerCount ?? 1 }))}</p>`,
+    });
   }
   if (item.kind === 'secret_project_complete') {
-    return `<div class="chronicle-item chronicle-item--gold">${yearBadge}<div class="chronicle-body">${escapeHtml(t('sim.project_complete_log', { project: t(`policy.secretProject.${item.projectId}`) }))}</div></div>`;
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--gold',
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="chronicle-tag chronicle-tag--gold">${escapeHtml(t('game.drawer_tab_project'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t('sim.project_complete_log', { project: t(`policy.secretProject.${item.projectId}`) }))}</p>`,
+    });
   }
   if (item.kind === 'reflect') {
-    return `<div class="chronicle-item chronicle-item--gold">${yearBadge}<div class="chronicle-body"><span class="pill-badge">${escapeHtml(t('game.reflect_tag'))}</span> “${escapeHtml(item.text)}”</div></div>`;
+    return buildChronicleCardHtml({
+      cls: 'chronicle-item--gold',
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="pill-badge">${escapeHtml(t('game.reflect_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">“${escapeHtml(item.text)}”</p>`,
+    });
   }
   if (item.kind === 'policy') {
-    return `<div class="chronicle-item">${yearBadge}<div class="chronicle-body"><span class="pill-badge">${escapeHtml(t('game.policy_tag'))}</span> ${escapeHtml(t(`policy.slot.${item.slot}`))} → <strong>${escapeHtml(t(`policy.${item.slot}.${item.value}`))}</strong></div></div>`;
+    return buildChronicleCardHtml({
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="pill-badge">${escapeHtml(t('game.policy_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t(`policy.slot.${item.slot}`))} → <strong>${escapeHtml(t(`policy.${item.slot}.${item.value}`))}</strong></p>`,
+    });
   }
   if (item.kind === 'tech_upgrade') {
-    return `<div class="chronicle-item">${yearBadge}<div class="chronicle-body"><span class="pill-badge">${escapeHtml(t('game.tech_tag'))}</span> ${escapeHtml(t(`tech.track.${item.trackId}`))} ${biDiNum(`Lv.${item.level}`)}</div></div>`;
+    return buildChronicleCardHtml({
+      kind: item.kind,
+      entrySig,
+      extraClass,
+      metaHtml: `${yearBadge}<span class="pill-badge">${escapeHtml(t('game.tech_tag'))}</span>`,
+      bodyHtml: `<p class="chronicle-text">${escapeHtml(t(`tech.track.${item.trackId}`))} ${biDiNum(`Lv.${item.level}`)}</p>`,
+    });
   }
-  return `<div class="chronicle-item">${yearBadge}<div class="chronicle-body">${escapeHtml(countryName(country, lang))}</div></div>`;
+  return buildChronicleCardHtml({
+    kind: item.kind || 'entry',
+    entrySig,
+    extraClass,
+    metaHtml: yearBadge,
+    bodyHtml: `<p class="chronicle-text">${escapeHtml(countryName(country, lang))}</p>`,
+  });
+}
+
+function resolveWorldCountryMeta(iso3, lang) {
+  const c = COUNTRIES_BY_ISO3[iso3] || null;
+  const name = c ? countryName(c.iso2, lang) : String(iso3 || '');
+  const iso2 = (c?.iso2 || 'un').toLowerCase();
+  const flagHtml = c
+    ? `<img class="flag-icon worldlog-flag" src="assets/flags/${escapeHtml(iso2)}.svg" width="18" height="13" alt="${escapeHtml(name)}" loading="lazy" />`
+    : '';
+  return {
+    name,
+    pillHtml: `<span class="worldlog-country">${flagHtml}<span class="worldlog-country-name">${escapeHtml(name)}</span></span>`,
+  };
+}
+
+function resolveSingularityWonderLabel(item) {
+  const wonderKey = item.wonder || item.track;
+  const wonder = Object.values(SINGULARITY_WONDERS).find((w) => w.track === item.track || w.id === wonderKey);
+  if (wonder?.labelKey) return t(wonder.labelKey);
+  return String(wonderKey || '');
+}
+
+/**
+ * Format a single world.worldLog entry into two-tier chronicle HTML.
+ * Supports all 17 worldLog kinds, 18x13 flags, peer badges, and XSS escaping.
+ * @param {object} item
+ * @param {string} [lang]
+ * @param {string} [playerCountry]
+ * @param {string} [entrySig]
+ * @param {string} [extraClass]
+ * @returns {string}
+ */
+export function formatWorldLogItem(item, lang = getLang(), playerCountry = '', entrySig = '', extraClass = '') {
+  if (!item || typeof item !== 'object') return '';
+  if (item.kind === 'world_headline') {
+    const resolvedCountry = playerCountry || resolveWorldCountryMeta(item.iso3 || 'UN', lang).name;
+    return formatChronicleItem(item, resolvedCountry, lang, entrySig, extraClass);
+  }
+
+  const yearBadge = `<span class="chronicle-year">${biDiNum(t('game.year_entry', { year: item.year }))}</span>`;
+  const isPeer = Boolean(item.isPeer || item.involvesPeer);
+  const peerBadge = isPeer
+    ? `<span class="chronicle-tag chronicle-tag--peer">${escapeHtml(t('game.peer_tag'))}</span>`
+    : '';
+  const peerCls = isPeer ? 'chronicle-item--peer' : '';
+
+  let severityCls = 'chronicle-item--ambient';
+  let tagHtml = '';
+  let countryHtml = '';
+  let text = '';
+
+  switch (item.kind) {
+    case 'war_start': {
+      const att = resolveWorldCountryMeta(item.attacker, lang);
+      const def = resolveWorldCountryMeta(item.defender, lang);
+      severityCls = 'chronicle-item--warn';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.cat.war'))}</span>`;
+      countryHtml = `${att.pillHtml}<span class="worldlog-vs" aria-hidden="true">⚔️</span>${def.pillHtml}`;
+      text = t('worldlog.war_start', { attacker: att.name, defender: def.name });
+      break;
+    }
+    case 'war_treaty': {
+      const vic = resolveWorldCountryMeta(item.victor, lang);
+      const los = resolveWorldCountryMeta(item.loser, lang);
+      severityCls = 'chronicle-item--ambient';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--ambient">${escapeHtml(t('game.cat.diplomacy'))}</span>`;
+      countryHtml = `${vic.pillHtml}<span class="worldlog-vs" aria-hidden="true">·</span>${los.pillHtml}`;
+      text = t('worldlog.war_treaty', { victor: vic.name, loser: los.name });
+      break;
+    }
+    case 'war_annex': {
+      const vic = resolveWorldCountryMeta(item.victor, lang);
+      const los = resolveWorldCountryMeta(item.loser, lang);
+      severityCls = 'chronicle-item--crisis';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.cat.war'))}</span>`;
+      countryHtml = `${vic.pillHtml}<span class="worldlog-vs" aria-hidden="true">→</span>${los.pillHtml}`;
+      text = t('worldlog.war_annex', { victor: vic.name, loser: los.name });
+      break;
+    }
+    case 'war_nuke': {
+      const vic = resolveWorldCountryMeta(item.victor, lang);
+      const tgt = resolveWorldCountryMeta(item.target, lang);
+      severityCls = 'chronicle-item--crisis';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('subtype.war_nuke'))}</span>`;
+      countryHtml = `${vic.pillHtml}<span class="worldlog-vs" aria-hidden="true">☢️</span>${tgt.pillHtml}`;
+      text = t('worldlog.war_nuke', { victor: vic.name, target: tgt.name, winter: item.winter ?? 0 });
+      break;
+    }
+    case 'singularity': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--gold';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--gold">${escapeHtml(t('game.cat.tech'))}</span>`;
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.singularity', { country: cm.name, wonder: resolveSingularityWonderLabel(item) });
+      break;
+    }
+    case 'nation_submerged': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--crisis';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.status_submerged'))}</span>`;
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.submerged', { country: cm.name });
+      break;
+    }
+    case 'nation_dissolved': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--warn';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.status_dissolved'))}</span>`;
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.dissolved', { country: cm.name });
+      break;
+    }
+    case 'global_alert': {
+      severityCls = 'chronicle-item--crisis';
+      tagHtml = `<span class="chronicle-tag chronicle-tag--crisis">${escapeHtml(t('game.crisis_tag'))}</span>`;
+      text = item.alertKind === 'nuclear_winter_20'
+        ? t('worldlog.alert_nuclear_winter', { level: item.value ?? 20 })
+        : t('worldlog.alert_doomsday', { clock: item.value ?? 50 });
+      break;
+    }
+    case 'peer_bankruptcy': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--warn';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_bankrupt', { country: cm.name, count: item.bankruptCount ?? 1 });
+      break;
+    }
+    case 'peer_coup': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--warn';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_coup', {
+        country: cm.name,
+        faction: t(`faction.${item.factionId}`),
+        regime: formatRegimeLabel(item.regime),
+      });
+      break;
+    }
+    case 'peer_ultimatum': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--warn';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_ultimatum', {
+        country: cm.name,
+        faction: t(`faction.${item.factionId}`),
+      });
+      break;
+    }
+    case 'peer_scandal': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--warn';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_scandal', { country: cm.name, count: item.ledgerCount ?? 1 });
+      break;
+    }
+    case 'peer_project': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--gold';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_project', {
+        country: cm.name,
+        project: t(`policy.secretProject.${item.projectId}`),
+      });
+      break;
+    }
+    case 'peer_regime': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--info';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_regime', {
+        country: cm.name,
+        from: formatRegimeLabel(item.from),
+        to: formatRegimeLabel(item.to),
+      });
+      break;
+    }
+    case 'peer_rank_jump': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      const before = Number(item.rankBefore ?? 193);
+      const after = Number(item.rankAfter ?? 193);
+      const isUp = after < before;
+      severityCls = isUp ? 'chronicle-item--gold' : 'chronicle-item--warn';
+      countryHtml = cm.pillHtml;
+      text = t(isUp ? 'worldlog.peer_rank_up' : 'worldlog.peer_rank_down', {
+        country: cm.name,
+        from: before,
+        to: after,
+      });
+      break;
+    }
+    case 'peer_death': {
+      const cm = resolveWorldCountryMeta(item.iso3, lang);
+      severityCls = 'chronicle-item--crisis';
+      countryHtml = cm.pillHtml;
+      text = t('worldlog.peer_death', {
+        country: cm.name,
+        reason: t(getStatusLabelKey(item.reason)),
+      });
+      break;
+    }
+    default: {
+      const cm = resolveWorldCountryMeta(item.iso3 || 'UN', lang);
+      countryHtml = cm.pillHtml;
+      text = cm.name;
+      break;
+    }
+  }
+
+  return buildChronicleCardHtml({
+    cls: `${severityCls}${peerCls ? ` ${peerCls}` : ''}`,
+    kind: item.kind,
+    entrySig,
+    extraClass,
+    metaHtml: `${yearBadge}${countryHtml}${peerBadge}${tagHtml}`,
+    bodyHtml: `<p class="chronicle-text">${escapeHtml(text)}</p>`,
+  });
+}
+
+function buildEntrySigBase(item) {
+  return [
+    item.year ?? '',
+    item.kind ?? '',
+    item.eventId ?? item.iso3 ?? item.slot ?? item.trackId ?? item.alertKind ?? item.factionId ?? item.projectId ?? '',
+    item.attacker ?? item.victor ?? item.from ?? '',
+    item.defender ?? item.loser ?? item.target ?? item.to ?? '',
+    item.rankAfter ?? item.bankruptCount ?? item.level ?? item.value ?? item.optionKey ?? '',
+  ].join(':');
+}
+
+function attachEntrySigs(itemsChronological) {
+  const recent = itemsChronological.slice(-120);
+  const counts = new Map();
+  const withSigs = recent.map((item) => {
+    const base = buildChronicleSigSafe(item);
+    const occ = counts.get(base) || 0;
+    counts.set(base, occ + 1);
+    return { item, sig: `${base}#${occ}` };
+  });
+  return withSigs.reverse();
+}
+
+function buildChronicleSigSafe(item) {
+  if (!item || typeof item !== 'object') return 'invalid';
+  return buildEntrySigBase(item);
+}
+
+function buildDualChronicleLists(st, world) {
+  const playerChrono = [];
+  const seenHeadlines = new Set();
+  const mergedWorld = [];
+
+  for (const item of world?.worldLog || []) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'world_headline') {
+      const dKey = `${item.year}:${item.eventId || ''}`;
+      if (seenHeadlines.has(dKey)) continue;
+      seenHeadlines.add(dKey);
+    }
+    mergedWorld.push(item);
+  }
+
+  for (const item of st?.historyLog || []) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'world_headline') {
+      const dKey = `${item.year}:${item.eventId || ''}`;
+      if (!seenHeadlines.has(dKey)) {
+        seenHeadlines.add(dKey);
+        mergedWorld.push(item);
+      }
+    } else {
+      playerChrono.push(item);
+    }
+  }
+
+  mergedWorld.sort((a, b) => Number(a.year ?? 0) - Number(b.year ?? 0));
+
+  return {
+    playerCount: playerChrono.length,
+    worldCount: mergedWorld.length,
+    playerItems: attachEntrySigs(playerChrono),
+    worldItems: attachEntrySigs(mergedWorld),
+  };
 }
 
 function resolveMediaBarStrings(pendingMedia, st) {
@@ -979,11 +1488,26 @@ function resolveMediaBarStrings(pendingMedia, st) {
   };
 }
 
-function renderGameScreen(vm) {
+function annotateMoodLegendHtml(html) {
+  return String(html || '').replace(
+    /(<div class="mood-legend-item"[^>]*>[\s\S]*?data-key="([a-z0-9_]+)"[\s\S]*?<span class="mood-legend-pct">)(?:<bdi[^>]*>)?([^<]*)(?:<\/bdi>)?(<\/span>)/g,
+    (_, p1, moodKey, inner, p4) => `${p1}<bdi dir="ltr" data-num-key="moodLegend:${escapeHtml(moodKey)}" data-num-fmt="pct">${inner}</bdi>${p4}`,
+  );
+}
+
+function buildGameRunKey(vm, lang = getLang(), dir = getDir(lang)) {
+  const iso3 = vm?.st?.iso3 || 'UN';
+  const token = vm?.runToken ?? 0;
+  const depth = (vm?.selfStack || []).length;
+  return `${iso3}:${token}:${lang}:${dir}:${depth}`;
+}
+
+function renderGameScreen(vm, opts = {}) {
   const st = vm.st;
   const world = vm.world || {};
   const lang = getLang();
   const dir = getDir(lang);
+  const runKey = buildGameRunKey(vm, lang, dir);
   const country = countryName(st.iso2 || st.iso3, lang);
   const year = Number(st.year ?? 2000);
   const nuclearWinter = Number(world.nuclearWinter ?? 0);
@@ -997,6 +1521,7 @@ function renderGameScreen(vm) {
   const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
   const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
   const fxEnabled = vm.fxEnabled !== false;
+  const swissLow = Number(st.swissFund ?? 0) < 8;
 
   const experienceBanner = (vm.selfStack && vm.selfStack.length > 0)
     ? `<div class="experience-banner"><span>🧭 ${escapeHtml(t('game.experience_banner', { country, year }))}</span><button type="button" class="dq-btn dq-btn--gold" data-action="exit-experience">← ${escapeHtml(t('end.return_self'))}</button></div>`
@@ -1008,23 +1533,39 @@ function renderGameScreen(vm) {
     return `<button type="button" class="${cls}" data-speed="${sp}" aria-pressed="${isSelected ? 'true' : 'false'}">${escapeHtml(t('ui.speed_x', { speed: sp }))}</button>`;
   }).join('');
 
-  const reversedLogs = [...(st.historyLog || [])].reverse().slice(0, 120);
-  const chronicleHtml = reversedLogs.length > 0
-    ? reversedLogs.map((item) => formatChronicleItem(item, country, lang)).join('')
+  const { playerCount, worldCount, playerItems, worldItems } = buildDualChronicleLists(st, world);
+  const playerChronicleHtml = playerItems.length > 0
+    ? playerItems.map(({ item, sig }) => formatChronicleItem(item, country, lang, sig)).join('')
     : `<div class="chronicle-empty">${escapeHtml(t('game.chronicle_empty'))}</div>`;
+  const worldChronicleHtml = worldItems.length > 0
+    ? worldItems.map(({ item, sig }) => formatWorldLogItem(item, lang, country, sig)).join('')
+    : `<div class="chronicle-empty">${escapeHtml(t('game.world_chronicle_empty'))}</div>`;
 
   const media = resolveMediaBarStrings(vm.pendingMedia, st);
+  const mediaSig = `${media.state}\n${media.market}\n${media.tabloid}`;
+
+  const rankBadgeHtml = renderTokenizedText(
+    'game.rank_badge',
+    { power: '__POWER_TOKEN__', prosperity: '__PROSP_TOKEN__' },
+    {
+      __POWER_TOKEN__: `<bdi dir="ltr" data-num-key="powerRank" data-num-fmt="int">${powerRank}</bdi>`,
+      __PROSP_TOKEN__: `<bdi dir="ltr" data-num-key="prosperityRank" data-num-fmt="int">${prospRank}</bdi>`,
+    },
+  );
+
+  const worldMapModel = buildWorldMapModel(world, st.iso3, opts.worldMapRankMode || vm.worldMapRankMode || 'power');
+  const worldMapHtml = buildWorldMapPanelHtml(worldMapModel, { embedded: true });
 
   return (
-    `<div class="screen-game" dir="${escapeHtml(dir)}">`
+    `<div class="screen-game" data-run-key="${escapeHtml(runKey)}" dir="${escapeHtml(dir)}">`
     + experienceBanner
     + '<header class="topbar">'
     + '<div class="topbar-group">'
     + `<div class="flag-badge"><img class="flag-icon" src="assets/flags/${escapeHtml((st.iso2 || 'un').toLowerCase())}.svg" alt="${escapeHtml(country)}" /><span>${escapeHtml(country)}</span></div>`
-    + `<span class="pill-badge">${biDiNum(t('ui.year_label', { year }))}</span>`
-    + `<span class="pill-badge">${renderSpriteHtml('icons_tech_status', eraSpriteKey, 16)} ${escapeHtml(t(eraKey))}</span>`
-    + `<span class="pill-badge">${renderSpriteHtml('icons_actions', regimeKey, 16)} ${escapeHtml(t(`policy.regimeTrack.${regimeKey}`))}</span>`
-    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'crown', 16)} ${biDiNum(t('game.rank_badge', { power: powerRank, prosperity: prospRank }))}</span>`
+    + `<span class="pill-badge"><bdi dir="ltr" data-num-key="year" data-num-fmt="year_label">${escapeHtml(t('ui.year_label', { year }))}</bdi></span>`
+    + `<span class="pill-badge" data-hud="era-badge" data-era-key="${escapeHtml(eraKey)}">${renderSpriteHtml('icons_tech_status', eraSpriteKey, 16)} ${escapeHtml(t(eraKey))}</span>`
+    + `<span class="pill-badge" data-hud="regime-badge" data-regime-key="${escapeHtml(regimeKey)}">${renderSpriteHtml('icons_actions', regimeKey, 16)} ${escapeHtml(t(`policy.regimeTrack.${regimeKey}`))}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'crown', 16)} ${rankBadgeHtml}</span>`
     + '</div>'
     + '<div class="topbar-group">'
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-pause">${escapeHtml(t(vm.paused ? 'ui.play' : 'ui.pause'))}</button>`
@@ -1039,15 +1580,15 @@ function renderGameScreen(vm) {
     + '<main class="app-shell app-shell--game game-layout">'
     + `<aside class="game-col game-col--left sidebar-stack" aria-label="${escapeHtml(t('game.col_left_title'))}">`
     + `<div class="game-col-kicker">${escapeHtml(t('game.col_left_title'))}</div>`
-    + '<section class="panel-card resident-block">'
-    + `<div class="panel-title"><span>💼 ${escapeHtml(t('game.resources_group'))}</span><span class="pill-badge">${biDiNum(t('game.secret_ledger_count', { count: (st.secretLedger || []).length }))}</span></div>`
+    + '<section class="panel-card resident-block" data-hud="resources-panel">'
+    + `<div class="panel-title"><span>💼 ${escapeHtml(t('game.resources_group'))}</span><span class="pill-badge"><bdi dir="ltr" data-num-key="secretLedgerCount" data-num-fmt="secret_ledger_count">${escapeHtml(t('game.secret_ledger_count', { count: (st.secretLedger || []).length }))}</bdi></span></div>`
     + '<div class="resource-trio">'
-    + `<div class="resource-cell"><i>${escapeHtml(t('metric.treasury'))}</i><b>${renderSpriteHtml('icons_metrics', 'treasury', 16)} ${biDiNum(Math.round(st.treasury ?? 0))}</b></div>`
-    + `<div class="resource-cell"><i>${escapeHtml(t('metric.pc'))}</i><b>${renderSpriteHtml('icons_metrics', 'pc', 16)} ${biDiNum(Math.round(st.pc ?? 0))}</b></div>`
-    + `<div class="resource-cell"><i>${escapeHtml(t('metric.swissFund'))}</i><b>${renderSpriteHtml('icons_metrics', 'swissFund', 16)} ${biDiNum(Math.round(st.swissFund ?? 0))}</b></div>`
+    + `<div class="resource-cell"><i>${escapeHtml(t('metric.treasury'))}</i><b>${renderSpriteHtml('icons_metrics', 'treasury', 16)} <bdi dir="ltr" data-num-key="treasury">${Math.round(st.treasury ?? 0)}</bdi></b></div>`
+    + `<div class="resource-cell"><i>${escapeHtml(t('metric.pc'))}</i><b>${renderSpriteHtml('icons_metrics', 'pc', 16)} <bdi dir="ltr" data-num-key="pc">${Math.round(st.pc ?? 0)}</bdi></b></div>`
+    + `<div class="resource-cell"><i>${escapeHtml(t('metric.swissFund'))}</i><b>${renderSpriteHtml('icons_metrics', 'swissFund', 16)} <bdi dir="ltr" data-num-key="swissFund">${Math.round(st.swissFund ?? 0)}</bdi></b></div>`
     + '</div>'
-    + `<div class="pill-row"><span class="pill-badge">${renderSpriteHtml('icons_metrics', 'debt', 14)} ${escapeHtml(t('metric.debtRatio'))} ${biDiNum(`${debtRatioPct}%`)}</span>${Number(st.bankruptCount ?? 0) > 0 ? `<span class="pill-badge pill-badge--danger">${biDiNum(t('game.bankrupt_badge', { count: st.bankruptCount }))}</span>` : ''}</div>`
-    + `<div class="swiss-action-row"><button type="button" class="dq-btn dq-btn--ghost" data-action="spend-swiss"${Number(st.swissFund ?? 0) >= 8 ? '' : ' disabled'}>🕶️ ${escapeHtml(t('game.swiss_action'))}</button><small class="muted-text">${escapeHtml(t('game.swiss_action_desc'))}</small></div>`
+    + `<div class="pill-row" data-hud="resource-debt-row"><span class="pill-badge${debtRatioPct >= 100 ? ' is-debt-danger' : ''}" data-hud="debt-badge">${renderSpriteHtml('icons_metrics', 'debt', 14)} ${escapeHtml(t('metric.debtRatio'))} <bdi dir="ltr" data-num-key="debtRatio" data-num-fmt="pct">${debtRatioPct}%</bdi></span>${Number(st.bankruptCount ?? 0) > 0 ? `<span class="pill-badge pill-badge--danger" data-hud="bankrupt-badge"><bdi dir="ltr" data-num-key="bankruptCount" data-num-fmt="bankrupt_badge">${escapeHtml(t('game.bankrupt_badge', { count: st.bankruptCount }))}</bdi></span>` : ''}</div>`
+    + `<div class="swiss-action-row"><button type="button" class="dq-btn dq-btn--ghost${swissLow ? ' is-disabled' : ''}" data-action="spend-swiss"${swissLow ? ' aria-disabled="true" data-block-reason="insufficient_swiss"' : ''}>🕶️ ${escapeHtml(t('game.swiss_action'))}</button><small class="muted-text">${escapeHtml(t('game.swiss_action_desc'))}</small></div>`
     + '</section>'
     + renderMetricsBlock(st)
     + renderFactionsBlock(st)
@@ -1055,33 +1596,41 @@ function renderGameScreen(vm) {
     + `<section class="game-col game-col--center chronicle-stack" aria-label="${escapeHtml(t('game.col_center_title'))}">`
     + `<div class="game-col-kicker">${escapeHtml(t('game.col_center_title'))}</div>`
     + '<div class="panel-card scene-panel">'
-    + `<div class="scene-banner-stage">${renderSceneBannerStageHtml(vm, st, worldCtx, country)}</div>`
+    + `<div class="scene-banner-stage" data-hud="scene-stage">${renderSceneBannerStageHtml(vm, st, worldCtx, country)}</div>`
     + '<div class="pill-row macro-pills">'
-    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'economy', 14)} ${escapeHtml(t('metric.gdp'))}: ${biDiNum(`$${formatCompactNumber(st.gdp)}`)}</span>`
-    + `<span class="pill-badge">${escapeHtml(t('metric.gdpPpp'))}: ${biDiNum(`$${formatCompactNumber(st.gdpPpp)}`)}</span>`
-    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'pop', 14)} ${escapeHtml(t('metric.pop'))}: ${biDiNum(formatCompactNumber(st.pop))}</span>`
-    + `<span class="pill-badge">${escapeHtml(t('metric.le'))}: ${biDiNum(Math.round(st.le ?? 70))}</span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'economy', 14)} ${escapeHtml(t('metric.gdp'))}: <bdi dir="ltr" data-num-key="gdp" data-num-fmt="compact_usd">$${escapeHtml(formatCompactNumber(st.gdp))}</bdi></span>`
+    + `<span class="pill-badge">${escapeHtml(t('metric.gdpPpp'))}: <bdi dir="ltr" data-num-key="gdpPpp" data-num-fmt="compact_usd">$${escapeHtml(formatCompactNumber(st.gdpPpp))}</bdi></span>`
+    + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'pop', 14)} ${escapeHtml(t('metric.pop'))}: <bdi dir="ltr" data-num-key="pop" data-num-fmt="compact">${escapeHtml(formatCompactNumber(st.pop))}</bdi></span>`
+    + `<span class="pill-badge">${escapeHtml(t('metric.le'))}: <bdi dir="ltr" data-num-key="le">${Math.round(st.le ?? 70)}</bdi></span>`
     + '</div>'
+    + renderYearProgressHtml(vm, st)
     + '</div>'
-    + renderQuickPolicyStrip(st, world, vm.drawerTab || activeDrawerTab)
-    + '<section class="panel-card chronicle-panel">'
-    + `<div class="panel-title"><span>📜 ${escapeHtml(t('game.chronicle_group'))}</span><span class="pill-badge">${biDiNum(t('game.chronicle_count', { count: (st.historyLog || []).length }))}</span></div>`
-    + `<div class="chronicle-list dq-scroll">${chronicleHtml}</div>`
-    + '<div class="game-media-section">'
+    + renderQuickPolicyStrip(st, opts.activePolicyMenu || null)
+    + '<section class="chronicle-dual-grid" data-hud="chronicle-dual-grid">'
+    + '<section class="panel-card chronicle-panel chronicle-panel--player" data-hud="chronicle-player">'
+    + `<div class="panel-title"><span>📜 ${escapeHtml(t('game.chronicle_group'))}</span><span class="pill-badge"><bdi dir="ltr" data-num-key="chroniclePlayerCount" data-num-fmt="chronicle_count">${escapeHtml(t('game.chronicle_count', { count: playerCount }))}</bdi></span></div>`
+    + `<div class="chronicle-list chronicle-list--player dq-scroll" data-chronicle-scroll="player">${playerChronicleHtml}</div>`
+    + '</section>'
+    + '<section class="panel-card chronicle-panel chronicle-panel--world" data-hud="chronicle-world">'
+    + `<div class="panel-title"><span>🌐 ${escapeHtml(t('game.world_chronicle_group'))}</span><span class="pill-badge"><bdi dir="ltr" data-num-key="chronicleWorldCount" data-num-fmt="chronicle_count">${escapeHtml(t('game.chronicle_count', { count: worldCount }))}</bdi></span></div>`
+    + `<div class="chronicle-list chronicle-list--world dq-scroll" data-chronicle-scroll="world">${worldChronicleHtml}</div>`
+    + '</section>'
+    + '</section>'
+    + '<section class="panel-card game-media-section" data-hud="media-section">'
     + `<div class="game-media-title">${escapeHtml(t('game.media_strip_title'))}</div>`
-    + '<div class="game-media-bar">'
-    + `<div class="newspaper-media-card"><div class="newspaper-media-outlet">${escapeHtml(t('media.state'))}</div><div>${escapeHtml(media.state)}</div></div>`
-    + `<div class="newspaper-media-card"><div class="newspaper-media-outlet">${escapeHtml(t('media.market'))}</div><div>${escapeHtml(media.market)}</div></div>`
-    + `<div class="newspaper-media-card"><div class="newspaper-media-outlet">${escapeHtml(t('media.tabloid'))}</div><div>${escapeHtml(media.tabloid)}</div></div>`
-    + '</div>'
+    + `<div class="game-media-bar" data-media-sig="${escapeHtml(mediaSig)}">`
+    + `<div class="newspaper-media-card" data-media-slot="state"><div class="newspaper-media-outlet">${escapeHtml(t('media.state'))}</div><div class="media-card-text">${escapeHtml(media.state)}</div></div>`
+    + `<div class="newspaper-media-card" data-media-slot="market"><div class="newspaper-media-outlet">${escapeHtml(t('media.market'))}</div><div class="media-card-text">${escapeHtml(media.market)}</div></div>`
+    + `<div class="newspaper-media-card" data-media-slot="tabloid"><div class="newspaper-media-outlet">${escapeHtml(t('media.tabloid'))}</div><div class="media-card-text">${escapeHtml(media.tabloid)}</div></div>`
     + '</div>'
     + '</section>'
+    + worldMapHtml
     + '</section>'
     + `<aside class="game-col game-col--right" aria-label="${escapeHtml(t('game.col_right_title'))}">`
     + `<div class="game-col-kicker">${escapeHtml(t('game.col_right_title'))}</div>`
-    + '<section class="panel-card mood-wall-panel">'
+    + '<section class="panel-card mood-wall-panel" data-hud="mood-wall-panel">'
     + `<div class="panel-title"><span>🎭 ${escapeHtml(t('game.mood_wall_title'))}</span></div>`
-    + renderCabinetMoodStrip(st, worldCtx, { openPublicGrid: false })
+    + annotateMoodLegendHtml(renderCabinetMoodStrip(st, worldCtx, { openPublicGrid: false }))
     + '</section>'
     + renderPeersMiniBar(vm.peers, world)
     + renderCenturyGridHtml(st)
@@ -1139,12 +1688,12 @@ function renderEndSummaryStrip(fullRankings, world, lang) {
 
   return (
     '<div class="end-summary-strip" role="region">'
-    + `<span class="pill-badge end-sum-pill">${biDiNum(t('end.summary_survived', { active: fullRankings.totalActive }))}</span>`
-    + `<span class="pill-badge end-sum-pill${fullRankings.totalFallen > 0 ? ' pill-badge--warn' : ''}">${biDiNum(t('end.summary_fallen', { fallen: fullRankings.totalFallen }))}</span>`
-    + `<span class="pill-badge end-sum-pill${nucLevel >= 20 ? ' pill-badge--danger' : ''}">${biDiNum(t('end.summary_nuclear', { level: nucLevel }))}</span>`
+    + `<span class="pill-badge end-sum-pill"><bdi dir="ltr" data-num-key="endSurvived" data-num-fmt="summary_survived" data-num-target="${fullRankings.totalActive}">${escapeHtml(t('end.summary_survived', { active: fullRankings.totalActive }))}</bdi></span>`
+    + `<span class="pill-badge end-sum-pill${fullRankings.totalFallen > 0 ? ' pill-badge--warn' : ''}"><bdi dir="ltr" data-num-key="endFallen" data-num-fmt="summary_fallen" data-num-target="${fullRankings.totalFallen}">${escapeHtml(t('end.summary_fallen', { fallen: fullRankings.totalFallen }))}</bdi></span>`
+    + `<span class="pill-badge end-sum-pill${nucLevel >= 20 ? ' pill-badge--danger' : ''}"><bdi dir="ltr" data-num-key="endNuclear" data-num-fmt="summary_nuclear" data-num-target="${nucLevel}">${escapeHtml(t('end.summary_nuclear', { level: nucLevel }))}</bdi></span>`
     + `<span class="pill-badge end-sum-pill">${escapeHtml(t('end.summary_singularity', { holders: holderStr }))}</span>`
-    + `<span class="pill-badge end-sum-pill">${biDiNum(t('end.summary_continent_rank', { rank: fullRankings.continentRank, total: fullRankings.continentTotal }))}</span>`
-    + `<span class="pill-badge end-sum-pill">${biDiNum(t('end.summary_size_pct', { pct: fullRankings.sizeGroupPercentile }))}</span>`
+    + `<span class="pill-badge end-sum-pill"><bdi dir="ltr" data-num-key="endContinentRank" data-num-fmt="summary_continent_rank" data-num-target="${fullRankings.continentRank}" data-num-total="${fullRankings.continentTotal}">${escapeHtml(t('end.summary_continent_rank', { rank: fullRankings.continentRank, total: fullRankings.continentTotal }))}</bdi></span>`
+    + `<span class="pill-badge end-sum-pill"><bdi dir="ltr" data-num-key="endSizePct" data-num-fmt="summary_size_pct" data-num-target="${fullRankings.sizeGroupPercentile}">${escapeHtml(t('end.summary_size_pct', { pct: fullRankings.sizeGroupPercentile }))}</bdi></span>`
     + '</div>'
   );
 }
@@ -1163,7 +1712,7 @@ function renderEndReviewPanel(review) {
       + `<span class="review-grade-label">${escapeHtml(t(g.labelKey))}</span>`
       + `<span class="grade-badge grade-badge--${escapeHtml(gCls)}">${biDiNum(g.grade)}</span>`
       + '</div>'
-      + `<div class="review-grade-bar-row"><div class="dq-bar"><div class="dq-bar__fill" style="--bar-pct:${score}%;"></div></div><span class="review-grade-score">${biDiNum(score)}</span></div>`
+      + `<div class="review-grade-bar-row"><div class="dq-bar"><div class="dq-bar__fill" data-bar-key="reviewGrade:${escapeHtml(g.id)}" style="--bar-pct:${score}%;"></div></div><span class="review-grade-score"><bdi dir="ltr" data-num-key="reviewScore:${escapeHtml(g.id)}" data-num-target="${score}">${score}</bdi></span></div>`
       + `<p class="review-grade-comment">${escapeHtml(t(g.commentKey, g.params || {}))}</p>`
       + '</div>'
     );
@@ -1656,29 +2205,1084 @@ export function triggerEndTransitionFx(fxRoot, kind, reducedMotion = false) {
   }, 1900);
 }
 
+function setElHidden(el, hidden) {
+  if (!el) return;
+  if ('hidden' in el) el.hidden = Boolean(hidden);
+  if (hidden) el.setAttribute?.('hidden', '');
+  else el.removeAttribute?.('hidden');
+}
+
+function setBtnDisabled(btn, blocked, reason = '') {
+  if (!btn) return;
+  btn.classList?.toggle('is-disabled', Boolean(blocked));
+  if (blocked) {
+    btn.setAttribute?.('aria-disabled', 'true');
+    if (reason) btn.setAttribute?.('data-block-reason', reason);
+  } else {
+    btn.removeAttribute?.('aria-disabled');
+    btn.removeAttribute?.('data-block-reason');
+  }
+}
+
+function triggerAnimClass(uiState, el, cls, durationMs = 450) {
+  if (!el?.classList) return;
+  el.classList.remove(cls);
+  el.classList.add(cls);
+  if (!uiState) return;
+  const tid = setTimeout(() => {
+    uiState.animTimers?.delete(tid);
+    el.classList?.remove(cls);
+  }, durationMs);
+  uiState.animTimers?.add(tid);
+}
+
+function clearTouchArm(appEl, uiState) {
+  uiState?.touchArm?.clear();
+  for (const el of appEl?.querySelectorAll?.('.is-touch-armed') || []) {
+    el.classList?.remove('is-touch-armed');
+  }
+}
+
+function setActivePolicyMenu(appEl, uiState, nextMenu) {
+  const safeNext = POLICY_MENU_KEYS.includes(nextMenu) ? nextMenu : null;
+  uiState.activePolicyMenu = safeNext;
+  const popover = appEl?.querySelector?.('[data-hud="quick-policy-popover"]');
+  if (popover) setElHidden(popover, !safeNext);
+  for (const btn of appEl?.querySelectorAll?.('[data-policy-menu]') || []) {
+    const k = btn.dataset?.policyMenu || btn.getAttribute?.('data-policy-menu');
+    const isOpen = k === safeNext;
+    btn.setAttribute?.('aria-expanded', isOpen ? 'true' : 'false');
+    btn.classList?.toggle('is-open', isOpen);
+    btn.classList?.toggle('dq-btn--primary', isOpen);
+    btn.classList?.toggle('dq-btn--ghost', !isOpen);
+  }
+  for (const pane of appEl?.querySelectorAll?.('[data-policy-panel]') || []) {
+    const k = pane.dataset?.policyPanel || pane.getAttribute?.('data-policy-panel');
+    setElHidden(pane, k !== safeNext);
+  }
+}
+
+function bindSceneImageFallback(appEl) {
+  const sceneImg = appEl?.querySelector?.('.scene-banner-art img[data-fallback-src]');
+  if (!sceneImg) return;
+  sceneImg.onerror = () => {
+    const fb = sceneImg.dataset?.fallbackSrc || sceneImg.getAttribute?.('data-fallback-src');
+    sceneImg.onerror = null;
+    if (fb && sceneImg.src !== fb) sceneImg.src = fb;
+  };
+}
+
+function parseHtmlNodes(doc, htmlStr) {
+  const wrapper = doc.createElement('div');
+  wrapper.innerHTML = htmlStr;
+  return [...(wrapper.children || [])];
+}
+
+function resolveBubbleControl(target) {
+  if (!target?.closest) return null;
+  const policyBtn = target.closest('[data-quick-policy-slot]');
+  if (policyBtn) {
+    const slot = policyBtn.dataset?.quickPolicySlot || policyBtn.getAttribute?.('data-quick-policy-slot');
+    const val = policyBtn.dataset?.quickPolicyValue || policyBtn.getAttribute?.('data-quick-policy-value');
+    if (!slot || !val) return null;
+    return {
+      el: policyBtn,
+      kind: 'policy',
+      slot,
+      val,
+      armId: `policy:${slot}:${val}`,
+      buildModel: (curSt) => buildPolicyBriefModel(curSt, slot, val),
+    };
+  }
+  const techBtn = target.closest('[data-upgrade-tech]');
+  if (techBtn) {
+    const trackId = techBtn.dataset?.upgradeTech || techBtn.getAttribute?.('data-upgrade-tech');
+    if (!trackId) return null;
+    return {
+      el: techBtn,
+      kind: 'tech',
+      trackId,
+      armId: `tech:${trackId}`,
+      buildModel: (curSt) => buildTechBriefModel(curSt, trackId),
+    };
+  }
+  const swissBtn = target.closest('[data-action="spend-swiss"]');
+  if (swissBtn) {
+    return {
+      el: swissBtn,
+      kind: 'swiss',
+      factionId: null,
+      armId: 'swiss:auto',
+      buildModel: (curSt) => buildSwissBriefModel(curSt, null, 8),
+    };
+  }
+  const appeaseBtn = target.closest('[data-appease-faction]');
+  if (appeaseBtn) {
+    const factionId = appeaseBtn.dataset?.appeaseFaction || appeaseBtn.getAttribute?.('data-appease-faction');
+    if (!factionId) return null;
+    return {
+      el: appeaseBtn,
+      kind: 'swiss',
+      factionId,
+      armId: `swiss:${factionId}`,
+      buildModel: (curSt) => buildSwissBriefModel(curSt, factionId, 8),
+    };
+  }
+  return null;
+}
+
+function teardownGameUi(appEl) {
+  const uiState = GAME_UI_STATES.get(appEl);
+  if (!uiState) return;
+  if (typeof uiState.cleanupListeners === 'function') {
+    uiState.cleanupListeners();
+    uiState.cleanupListeners = null;
+  }
+  for (const tid of uiState.animTimers || []) {
+    clearTimeout(tid);
+  }
+  uiState.animTimers?.clear();
+  uiState.hoveredTarget = null;
+  uiState.touchArm?.clear();
+  uiState.runKey = null;
+}
+
+function getOrCreateGameUiState(appEl, actions, vm, modalRoot) {
+  let uiState = GAME_UI_STATES.get(appEl);
+  if (!uiState) {
+    uiState = {
+      runKey: null,
+      actionsRef: { current: actions || {} },
+      vmRef: { current: vm || {} },
+      modalRootRef: { current: modalRoot || null },
+      activePolicyMenu: null,
+      worldMapRankMode: 'power',
+      touchArm: createTouchArmState(),
+      lastPointerType: '',
+      hoveredTarget: null,
+      cleanupListeners: null,
+      animTimers: new Set(),
+      lastSceneStageSig: '',
+      lastOfficialVariant: '',
+      lastDoomsdayClock: null,
+      lastYear: null,
+    };
+    GAME_UI_STATES.set(appEl, uiState);
+  }
+  uiState.actionsRef.current = actions || {};
+  uiState.vmRef.current = vm || {};
+  uiState.modalRootRef.current = modalRoot || null;
+  return uiState;
+}
+
+function handleActionFailureFeedback(appEl, uiState, btn, model, resReason = null) {
+  const modalRoot = uiState.modalRootRef.current;
+  const vm = uiState.vmRef.current;
+  const effectiveReason = resReason || model?.status || '';
+  const warnModel = model ? { ...model } : null;
+  if (warnModel && effectiveReason && (warnModel.status === 'ready' || warnModel.status === 'current')) {
+    warnModel.status = effectiveReason === 'insufficient_swiss_fund' ? 'insufficient_swiss' : effectiveReason;
+    warnModel.blockReason = warnModel.status;
+  }
+  triggerAnimClass(uiState, btn, 'anim-shake-x', 420);
+  if (warnModel) {
+    showOfficialBubble(appEl, modalRoot, warnModel, 'warn', btn, vm);
+  }
+  if (effectiveReason === 'insufficient_pc' || warnModel?.status === 'insufficient_pc') {
+    emitAnchorWarnFloat(appEl, modalRoot, '[data-num-key="pc"]', t('hud.float_pc_short'), getLang());
+  }
+}
+
+function bindGameScreenDelegation(appEl, uiState) {
+  const doc = appEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  if (typeof uiState.cleanupListeners === 'function') {
+    uiState.cleanupListeners();
+    uiState.cleanupListeners = null;
+  }
+  if (typeof appEl.addEventListener !== 'function') return;
+
+  const onAppPointerDown = (evt) => {
+    uiState.lastPointerType = evt?.pointerType || '';
+  };
+
+  const onAppPointerOver = (evt) => {
+    if (evt?.pointerType === 'touch' || uiState.lastPointerType === 'touch') return;
+    const vm = uiState.vmRef.current;
+    if (vm?.screen !== 'game' || !vm?.st) return;
+    const ctrl = resolveBubbleControl(evt?.target);
+    if (!ctrl) {
+      if (uiState.hoveredTarget) {
+        uiState.hoveredTarget = null;
+        scheduleHidePreviewBubble(appEl, 140);
+      }
+      return;
+    }
+    if (ctrl.el === uiState.hoveredTarget) return;
+    uiState.hoveredTarget = ctrl.el;
+    const model = ctrl.buildModel(vm.st);
+    schedulePreviewBubble(appEl, uiState.modalRootRef.current, model, ctrl.el, vm, false);
+  };
+
+  const onAppPointerOut = (evt) => {
+    if (evt?.pointerType === 'touch' || uiState.lastPointerType === 'touch') return;
+    if (!uiState.hoveredTarget) return;
+    const rel = evt?.relatedTarget;
+    if (rel && typeof uiState.hoveredTarget.contains === 'function' && uiState.hoveredTarget.contains(rel)) {
+      return;
+    }
+    uiState.hoveredTarget = null;
+    scheduleHidePreviewBubble(appEl, 140);
+  };
+
+  const onAppFocusIn = (evt) => {
+    const vm = uiState.vmRef.current;
+    if (vm?.screen !== 'game' || !vm?.st) return;
+    const ctrl = resolveBubbleControl(evt?.target);
+    if (!ctrl) return;
+    const model = ctrl.buildModel(vm.st);
+    schedulePreviewBubble(appEl, uiState.modalRootRef.current, model, ctrl.el, vm, true);
+  };
+
+  const onAppFocusOut = () => {
+    scheduleHidePreviewBubble(appEl, 140);
+  };
+
+  const onAppChange = (evt) => {
+    const target = evt?.target;
+    const sel = target?.closest?.('[data-action="lang-select"]');
+    if (sel) {
+      uiState.actionsRef.current?.onLangChange?.(sel.value);
+    }
+  };
+
+  const onAppClick = (evt) => {
+    const target = evt?.target;
+    if (!target) return;
+    if (evt?.pointerType) uiState.lastPointerType = evt.pointerType;
+    const vm = uiState.vmRef.current;
+    const actions = uiState.actionsRef.current || {};
+    const modalRoot = uiState.modalRootRef.current;
+
+    const actionEl = target.closest?.('[data-action], [data-speed], [data-policy-menu], [data-rank-mode]');
+    const ctrl = resolveBubbleControl(target);
+
+    // Clear touch arm when tapping unrelated targets
+    if (!ctrl || !uiState.touchArm.isArmed(ctrl.armId)) {
+      if (!ctrl || uiState.lastPointerType !== 'touch') {
+        clearTouchArm(appEl, uiState);
+      }
+    }
+
+    if (ctrl && vm?.st) {
+      const model = ctrl.buildModel(vm.st);
+      const isAriaDisabled = ctrl.el.getAttribute?.('aria-disabled') === 'true';
+
+      if (ctrl.kind === 'policy' && model.status === 'current') {
+        clearTouchArm(appEl, uiState);
+        showOfficialBubble(appEl, modalRoot, model, 'preview', ctrl.el, vmRefSafe(vm));
+        return;
+      }
+
+      if (isAriaDisabled || (model.status !== 'ready' && model.status !== 'current')) {
+        clearTouchArm(appEl, uiState);
+        handleActionFailureFeedback(appEl, uiState, ctrl.el, model, model.status);
+        return;
+      }
+
+      if (uiState.lastPointerType === 'touch') {
+        if (!uiState.touchArm.isArmed(ctrl.armId)) {
+          clearTouchArm(appEl, uiState);
+          uiState.touchArm.arm(ctrl.armId);
+          ctrl.el.classList?.add('is-touch-armed');
+          showOfficialBubble(appEl, modalRoot, model, 'preview', ctrl.el, { ...vm, touchArmed: true });
+          return;
+        }
+        clearTouchArm(appEl, uiState);
+      }
+
+      let res = null;
+      if (ctrl.kind === 'policy') {
+        res = actions.onSwitchPolicy?.(ctrl.slot, ctrl.val);
+      } else if (ctrl.kind === 'tech') {
+        const rect = typeof ctrl.el.getBoundingClientRect === 'function' ? ctrl.el.getBoundingClientRect() : null;
+        res = actions.onUpgradeTech?.(ctrl.trackId, rect);
+      } else if (ctrl.kind === 'swiss') {
+        res = ctrl.factionId
+          ? actions.onAppeaseFaction?.(ctrl.factionId)
+          : actions.onSpendSwiss?.();
+      }
+
+      if (res && res.ok === false) {
+        handleActionFailureFeedback(appEl, uiState, ctrl.el, model, res.reason);
+        return;
+      }
+
+      triggerAnimClass(uiState, ctrl.el, 'anim-pop', 320);
+      if (ctrl.kind === 'tech') {
+        const lvlNode = appEl.querySelector?.(`[data-num-key="techLevel:${ctrl.trackId}"]`);
+        if (lvlNode) triggerAnimClass(uiState, lvlNode, 'anim-bump-up', 380);
+      }
+      showOfficialBubble(appEl, modalRoot, model, 'confirm', ctrl.el, uiState.vmRef.current);
+      return;
+    }
+
+    if (!actionEl) return;
+
+    const policyMenuBtn = target.closest?.('[data-policy-menu]');
+    if (policyMenuBtn) {
+      const nextKey = policyMenuBtn.dataset?.policyMenu || policyMenuBtn.getAttribute?.('data-policy-menu');
+      const next = uiState.activePolicyMenu === nextKey ? null : nextKey;
+      setActivePolicyMenu(appEl, uiState, next);
+      if (!next) {
+        clearTouchArm(appEl, uiState);
+        hideOfficialBubble(appEl, false);
+      }
+      return;
+    }
+
+    const rankTabBtn = target.closest?.('.world-tab-btn[data-rank-mode]');
+    if (rankTabBtn) {
+      const mode = rankTabBtn.dataset?.rankMode || rankTabBtn.getAttribute?.('data-rank-mode');
+      uiState.worldMapRankMode = mode === 'prosperity' ? 'prosperity' : 'power';
+      const worldMapEl = appEl.querySelector?.('[data-hud="world-map-inline"]');
+      if (worldMapEl && vm?.st) {
+        syncWorldMapPanel(worldMapEl, vm.world, vm.st.iso3, uiState.worldMapRankMode, { skipCanvas: true });
+      }
+      return;
+    }
+
+    const spdBtn = target.closest?.('[data-speed]');
+    if (spdBtn) {
+      actions.onSetSpeed?.(Number(spdBtn.dataset?.speed || spdBtn.getAttribute?.('data-speed')));
+      return;
+    }
+
+    const act = actionEl.dataset?.action || actionEl.getAttribute?.('data-action');
+    if (act === 'toggle-fx') actions.onToggleFx?.();
+    else if (act === 'toggle-motion') actions.onToggleReducedMotion?.();
+    else if (act === 'toggle-pause') actions.onTogglePause?.();
+    else if (act === 'step-choice') actions.onStepToChoice?.();
+    else if (act === 'toggle-auto') actions.onToggleAuto?.();
+    else if (act === 'exit-experience') actions.onExitExperience?.();
+  };
+
+  const onDocClick = (evt) => {
+    const target = evt?.target;
+    const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
+    if (uiState.activePolicyMenu && panelEl && typeof panelEl.contains === 'function' && !panelEl.contains(target)) {
+      setActivePolicyMenu(appEl, uiState, null);
+    }
+    if (uiState.touchArm.getArmedId()) {
+      const armedEl = appEl.querySelector?.('.is-touch-armed');
+      if (!armedEl || (typeof armedEl.contains === 'function' && !armedEl.contains(target))) {
+        clearTouchArm(appEl, uiState);
+        hideOfficialBubble(appEl, false);
+      }
+    }
+  };
+
+  const onDocKeydown = (evt) => {
+    if (evt?.key !== 'Escape') return;
+    if (uiState.activePolicyMenu) {
+      setActivePolicyMenu(appEl, uiState, null);
+    }
+    if (uiState.touchArm.getArmedId()) {
+      clearTouchArm(appEl, uiState);
+    }
+    hideOfficialBubble(appEl, false);
+  };
+
+  appEl.addEventListener('pointerdown', onAppPointerDown);
+  appEl.addEventListener('pointerover', onAppPointerOver);
+  appEl.addEventListener('pointerout', onAppPointerOut);
+  appEl.addEventListener('focusin', onAppFocusIn);
+  appEl.addEventListener('focusout', onAppFocusOut);
+  appEl.addEventListener('change', onAppChange);
+  appEl.addEventListener('click', onAppClick);
+  if (doc && typeof doc.addEventListener === 'function') {
+    doc.addEventListener('click', onDocClick);
+    doc.addEventListener('keydown', onDocKeydown);
+  }
+
+  uiState.cleanupListeners = () => {
+    appEl.removeEventListener?.('pointerdown', onAppPointerDown);
+    appEl.removeEventListener?.('pointerover', onAppPointerOver);
+    appEl.removeEventListener?.('pointerout', onAppPointerOut);
+    appEl.removeEventListener?.('focusin', onAppFocusIn);
+    appEl.removeEventListener?.('focusout', onAppFocusOut);
+    appEl.removeEventListener?.('change', onAppChange);
+    appEl.removeEventListener?.('click', onAppClick);
+    if (doc && typeof doc.removeEventListener === 'function') {
+      doc.removeEventListener('click', onDocClick);
+      doc.removeEventListener('keydown', onDocKeydown);
+    }
+  };
+}
+
+function vmRefSafe(vm) {
+  return vm && typeof vm === 'object' ? vm : {};
+}
+
+function patchChronicleScroll(doc, listEl, itemsWithSigs, renderItemFn, emptyKey) {
+  if (!listEl) return;
+  const prevScrollTop = Number(listEl.scrollTop || 0);
+  if (itemsWithSigs.length === 0) {
+    listEl.innerHTML = `<div class="chronicle-empty">${escapeHtml(t(emptyKey))}</div>`;
+    listEl.scrollTop = 0;
+    return;
+  }
+
+  const existingChildren = [...(listEl.children || [])].filter((el) => !el.classList?.contains('chronicle-empty'));
+  const existingTopSig = existingChildren[0]?.dataset?.entrySig || existingChildren[0]?.getAttribute?.('data-entry-sig') || null;
+
+  let prependCount = -1;
+  if (existingTopSig) {
+    for (let i = 0; i < Math.min(13, itemsWithSigs.length); i += 1) {
+      if (itemsWithSigs[i].sig === existingTopSig) {
+        prependCount = i;
+        break;
+      }
+    }
+  } else if (existingChildren.length === 0 && itemsWithSigs.length <= 12) {
+    prependCount = itemsWithSigs.length;
+  }
+
+  if (prependCount === 0) {
+    listEl.scrollTop = prevScrollTop;
+    return;
+  }
+
+  if (prependCount > 0 && prependCount <= 12) {
+    for (const emptyEl of [...(listEl.children || [])].filter((el) => el.classList?.contains('chronicle-empty'))) {
+      emptyEl.remove?.();
+    }
+    for (const oldEl of existingChildren) {
+      oldEl.classList?.remove('is-new-entry');
+    }
+    const newHtml = itemsWithSigs
+      .slice(0, prependCount)
+      .map(({ item, sig }) => renderItemFn(item, sig, 'is-new-entry'))
+      .join('');
+    const newNodes = parseHtmlNodes(doc, newHtml);
+    const firstExisting = listEl.firstChild || listEl.children?.[0] || null;
+    for (const node of newNodes) {
+      if (typeof listEl.insertBefore === 'function') {
+        listEl.insertBefore(node, firstExisting);
+      } else {
+        listEl.appendChild?.(node);
+      }
+    }
+    while (listEl.children.length > 120) {
+      const last = listEl.children[listEl.children.length - 1];
+      if (!last) break;
+      last.remove?.();
+    }
+    listEl.scrollTop = prevScrollTop;
+    return;
+  }
+
+  listEl.innerHTML = itemsWithSigs
+    .map(({ item, sig }) => renderItemFn(item, sig, ''))
+    .join('');
+  listEl.scrollTop = prevScrollTop;
+}
+
+function patchSceneBanner(doc, appEl, uiState, vm, st, worldCtx, country, reduced) {
+  const stageEl = appEl.querySelector?.('[data-hud="scene-stage"]');
+  if (!stageEl) return;
+  const latest = resolveLatestSceneEvent(vm, st);
+
+  if (!latest) {
+    const svgStageSig = `svg:${Math.round(Number(st.year ?? 2000) < 2026 ? 1 : (Number(st.year ?? 2000) < 2060 ? 2 : 3))}:${Number(worldCtx?.globalNuclearWinter ?? 0) >= 20 ? 1 : 0}:${Math.round(Number(st.le ?? 70))}`;
+    if (uiState.lastSceneStageSig !== svgStageSig || stageEl.querySelector?.('.scene-banner-art')) {
+      stageEl.innerHTML = renderSceneBannerSVG(st, worldCtx);
+      uiState.lastSceneStageSig = svgStageSig;
+      if (!reduced) triggerAnimClass(uiState, stageEl, 'is-media-swap', 380);
+    }
+    return;
+  }
+
+  const cat = String(latest.category).trim().toLowerCase();
+  const sub = String(latest.subtype || 'other').trim();
+  const artUrl = getEventArtUrl(cat, sub);
+  const existingFig = stageEl.querySelector?.('.scene-banner-art');
+  const existingImg = existingFig?.querySelector?.('img');
+
+  if (existingFig && existingImg && existingImg.getAttribute?.('src') === artUrl) {
+    if (latest.eventId) existingFig.setAttribute?.('data-event-id', latest.eventId);
+    else existingFig.removeAttribute?.('data-event-id');
+    existingFig.setAttribute?.('data-category', cat);
+    existingFig.setAttribute?.('data-subtype', sub);
+    const captionEl = existingFig.querySelector?.('.scene-banner-art__caption');
+    const nextCapSig = `${cat}:${sub}:${latest.year}`;
+    if (captionEl && uiState.lastSceneStageSig !== nextCapSig) {
+      const catPill = renderCategorySubtypePill(cat, sub);
+      const yearBadge = `<span class="scene-banner-art__year">${biDiNum(t('game.year_entry', { year: latest.year }))}</span>`;
+      captionEl.innerHTML = `${catPill}${yearBadge}`;
+    }
+    uiState.lastSceneStageSig = nextCapSig;
+    return;
+  }
+
+  stageEl.innerHTML = renderSceneBannerStageHtml(vm, st, worldCtx, country);
+  uiState.lastSceneStageSig = `art:${artUrl}:${latest.year}`;
+  bindSceneImageFallback(appEl);
+  if (!reduced) triggerAnimClass(uiState, stageEl, 'is-media-swap', 380);
+}
+
+function patchQuickPolicyPanel(appEl, uiState, st) {
+  const year = Number(st.year ?? 2000);
+  const curBudget = st.policies?.budgetFocus || 'balanced';
+  const curDiplo = st.policies?.diploStance || 'neutral';
+  const curRegime = st.policies?.regimeTrack || 'parliament';
+  const curProj = st.policies?.secretProject || 'none';
+  const cdYears = Math.max(0, Number(st.diploCooldownUntil ?? 0) - year);
+  const painYears = Math.max(0, Number(st.regimePainYearsRemaining ?? 0));
+  const techReady = hasAnyUpgradableTech(st, year);
+
+  const menuUpdates = {
+    budgetFocus: { val: t(`policy.budgetFocus.${curBudget}`), icon: resolveActionIconKey('budgetFocus', curBudget), badge: '' },
+    diploStance: {
+      val: t(`policy.diploStance.${curDiplo}`),
+      icon: resolveActionIconKey('diploStance', curDiplo),
+      badge: cdYears > 0 ? `<bdi dir="ltr" class="qp-badge qp-badge--warn">CD ${cdYears}</bdi>` : '',
+    },
+    tech: { val: null, icon: 'ai', badge: null },
+    regimeTrack: {
+      val: t(`policy.regimeTrack.${curRegime}`),
+      icon: resolveActionIconKey('regimeTrack', curRegime),
+      badge: painYears > 0 ? `<bdi dir="ltr" class="qp-badge qp-badge--warn">! ${painYears}</bdi>` : '',
+    },
+    secretProject: { val: t(`policy.secretProject.${curProj}`), icon: 'secret_gear', badge: null },
+  };
+
+  for (const btn of appEl.querySelectorAll?.('[data-policy-menu]') || []) {
+    const key = btn.dataset?.policyMenu || btn.getAttribute?.('data-policy-menu');
+    const info = menuUpdates[key];
+    if (!info) continue;
+    const isOpen = uiState.activePolicyMenu === key;
+    btn.setAttribute?.('aria-expanded', isOpen ? 'true' : 'false');
+    btn.classList?.toggle('is-open', isOpen);
+    btn.classList?.toggle('dq-btn--primary', isOpen);
+    btn.classList?.toggle('dq-btn--ghost', !isOpen);
+
+    if (info.val !== null) {
+      const valEl = btn.querySelector?.('.qp-val-text');
+      if (valEl) valEl.textContent = info.val;
+    }
+    const iconSlot = btn.querySelector?.('.qp-icon');
+    if (iconSlot && iconSlot.getAttribute?.('data-qp-icon') !== info.icon) {
+      iconSlot.setAttribute?.('data-qp-icon', info.icon);
+      const atlasName = key === 'tech' ? 'icons_tech_status' : 'icons_actions';
+      iconSlot.innerHTML = renderSpriteHtml(atlasName, info.icon, 15);
+    }
+    if (key === 'tech') {
+      const dotEl = btn.querySelector?.('.qp-dot');
+      if (dotEl) setElHidden(dotEl, !techReady);
+    } else if (key === 'secretProject') {
+      const pctBadge = btn.querySelector?.('[data-num-key="secretProgress"]');
+      if (pctBadge) setElHidden(pctBadge, curProj === 'none');
+    } else {
+      const badgeSlot = btn.querySelector?.(`[data-qp-badge="${key}"]`);
+      if (badgeSlot && info.badge !== null) badgeSlot.innerHTML = info.badge;
+    }
+  }
+
+  for (const slotId of ['budgetFocus', 'diploStance', 'regimeTrack', 'secretProject']) {
+    const slot = POLICY_SLOTS[slotId];
+    const metaEl = appEl.querySelector?.(`[data-popover-meta="${slotId}"]`);
+    if (metaEl) metaEl.innerHTML = buildPolicySlotMetaHtml(st, slot);
+
+    for (const chip of appEl.querySelectorAll?.(`[data-quick-policy-slot="${slotId}"]`) || []) {
+      const optId = chip.dataset?.quickPolicyValue || chip.getAttribute?.('data-quick-policy-value');
+      if (!optId) continue;
+      const model = buildPolicyBriefModel(st, slotId, optId);
+      const isActive = model.status === 'current';
+      const isBlocked = model.status !== 'ready' && model.status !== 'current';
+      chip.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
+      chip.classList?.toggle('is-active', isActive);
+      chip.classList?.toggle('dq-btn--primary', isActive);
+      chip.classList?.toggle('dq-btn--ghost', !isActive);
+      setBtnDisabled(chip, isBlocked, isBlocked ? model.status : '');
+    }
+
+    if (slotId === 'secretProject') {
+      const wrap = appEl.querySelector?.('[data-hud="secret-progress-wrap"]');
+      if (wrap) setElHidden(wrap, !curProj || curProj === 'none');
+      const barFill = appEl.querySelector?.('[data-bar-key="secretProgress"]');
+      if (barFill) barFill.style?.setProperty?.('--bar-pct', `${Math.round(st.secretProgress || 0)}%`);
+    }
+  }
+
+  for (const trackId of TECH_TRACK_IDS) {
+    const actionSlot = appEl.querySelector?.(`[data-tech-action-slot="${trackId}"]`);
+    if (!actionSlot) continue;
+    const track = TECH_TRACKS[trackId];
+    const lvl = Number(st.techLevels?.[trackId] ?? 0);
+    if (lvl >= track.maxLevel) {
+      if (!actionSlot.querySelector?.('[data-tech-max]')) {
+        actionSlot.innerHTML = renderTechRowActionHtml(st, trackId, year);
+      }
+      continue;
+    }
+    const existingBtn = actionSlot.querySelector?.('[data-upgrade-tech]');
+    const model = buildTechBriefModel(st, trackId);
+    const unlocked = isTechTrackUnlocked(trackId, year);
+    const label = unlocked
+      ? t('game.tech_upgrade', { cost: model.treasuryCost, reqTech: model.reqTech })
+      : t('game.tech_locked', { year: track.minYear, reqTech: model.reqTech });
+    const blocked = model.status !== 'ready';
+    if (existingBtn) {
+      existingBtn.textContent = label;
+      setBtnDisabled(existingBtn, blocked, blocked ? model.status : '');
+    } else {
+      actionSlot.innerHTML = renderTechRowActionHtml(st, trackId, year);
+    }
+  }
+}
+
+function patchMoodWall(appEl, uiState, st, worldCtx, reduced) {
+  const officialMoods = computeOfficialMoods(st, worldCtx);
+  const variant = resolveOfficialVariant(st);
+  const variantChanged = Boolean(uiState.lastOfficialVariant && uiState.lastOfficialVariant !== variant);
+  uiState.lastOfficialVariant = variant;
+
+  for (const card of appEl.querySelectorAll?.('.official-card[data-role]') || []) {
+    const role = card.dataset?.role || card.getAttribute?.('data-role');
+    if (!role) continue;
+    const rawMood = officialMoods[role];
+    const nextMoodKey = (rawMood && typeof rawMood === 'object' ? rawMood.mood : rawMood) || 'calm';
+    const nextReasonKey = (rawMood && typeof rawMood === 'object' ? rawMood.reasonKey : null) || `mood.reason.${role}.balanced`;
+    const prevMoodKey = card.dataset?.mood || card.getAttribute?.('data-mood');
+
+    if (variantChanged) {
+      const img = card.querySelector?.('.official-portrait-img');
+      if (img) img.src = getOfficialPortraitUrl(role, variant);
+    }
+
+    const moodLabel = t(`mood.label.${nextMoodKey}`);
+    const reasonText = t(nextReasonKey);
+
+    if (prevMoodKey !== nextMoodKey) {
+      card.setAttribute?.('data-mood', nextMoodKey);
+      const wrap = card.querySelector?.('.official-portrait-wrap');
+      const oldBadge = wrap?.querySelector?.('.official-mood-badge');
+      const badgeHtml = renderMoodBadge(nextMoodKey, 20, {
+        title: `${moodLabel}: ${reasonText}`,
+        ariaLabel: moodLabel,
+      });
+      if (oldBadge && wrap) {
+        const doc = appEl.ownerDocument;
+        const nodes = doc ? parseHtmlNodes(doc, badgeHtml) : [];
+        if (nodes[0]) {
+          oldBadge.remove?.();
+          wrap.appendChild?.(nodes[0]);
+          if (!reduced) triggerAnimClass(uiState, nodes[0], 'is-mood-pop', 380);
+        }
+      }
+    }
+
+    const tagEl = card.querySelector?.('.official-mood-tag');
+    if (tagEl) tagEl.textContent = moodLabel;
+    const reasonEl = card.querySelector?.('.official-mood-reason');
+    if (reasonEl) {
+      reasonEl.textContent = reasonText;
+      reasonEl.setAttribute?.('title', reasonText);
+    }
+  }
+
+  const publicGrid = computePublicMoodGrid(st, worldCtx);
+  const cells = appEl.querySelectorAll?.('.mood-grid-cell') || [];
+  const rawGrid = Array.isArray(publicGrid?.grid100) ? publicGrid.grid100 : [];
+  for (let i = 0; i < cells.length; i += 1) {
+    const cell = cells[i];
+    const nextMood = rawGrid[i] || publicGrid?.breakdown?.[0]?.mood || 'calm';
+    if (cell.getAttribute?.('data-mood') !== nextMood) {
+      cell.setAttribute?.('data-mood', nextMood);
+      cell.innerHTML = renderSpriteHtml('icons_moods', nextMood, 18);
+      if (!reduced) triggerAnimClass(uiState, cell, 'is-cell-flash', 350);
+    }
+  }
+
+  const legendEl = appEl.querySelector?.('.mood-legend');
+  if (legendEl) {
+    const activeItems = (publicGrid?.breakdown || []).filter((item) => Number(item?.pct ?? 0) > 0);
+    const existingLegendKeys = [...(legendEl.querySelectorAll?.('[data-num-key^="moodLegend:"]') || [])]
+      .map((n) => n.dataset?.numKey || n.getAttribute?.('data-num-key') || '');
+    const nextLegendKeys = activeItems.map((item) => `moodLegend:${item.mood}`);
+    const sameKeys = existingLegendKeys.length === nextLegendKeys.length
+      && existingLegendKeys.every((k, idx) => k === nextLegendKeys[idx]);
+    if (!sameKeys) {
+      legendEl.innerHTML = activeItems.map((item) => {
+        const label = t(`mood.label.${item.mood}`);
+        const reason = item.reasonKey ? t(item.reasonKey) : t(`mood.public.${item.mood}`);
+        const sprite = renderSpriteHtml('icons_moods', item.mood, 16);
+        return (
+          `<div class="mood-legend-item" title="${escapeHtml(reason)}">`
+          + `${sprite}`
+          + `<span class="mood-legend-name">${escapeHtml(label)}</span>`
+          + `<span class="mood-legend-pct"><bdi dir="ltr" data-num-key="moodLegend:${escapeHtml(item.mood)}" data-num-fmt="pct">${item.pct}%</bdi></span>`
+          + `<span class="mood-legend-desc">${escapeHtml(reason)}</span>`
+          + '</div>'
+        );
+      }).join('');
+    }
+  }
+}
+
 /**
- * Mount rendered screen into #app and bind interactive handlers cleanly.
+ * Incrementally patch .screen-game DOM in place when runKey matches,
+ * preserving scene <img> (when src unchanged), 6 official portrait <img>s, <canvas>,
+ * activePolicyMenu, worldMapRankMode, <details>.open, and both chronicle scrollTops.
+ * @param {Element} appEl
+ * @param {Element|null} modalRoot
+ * @param {object} vm
+ * @param {object} [actions]
+ */
+export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
+  if (!appEl || !vm?.st) return;
+  const doc = appEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof doc.createElement !== 'function') return;
+
+  const uiState = getOrCreateGameUiState(appEl, actions, vm, modalRoot);
+  const st = vm.st;
+  const world = vm.world || {};
+  const lang = getLang();
+  const dir = getDir(lang);
+  const runKey = buildGameRunKey(vm, lang, dir);
+  const country = countryName(st.iso2 || st.iso3, lang);
+  const year = Number(st.year ?? 2000);
+  const nuclearWinter = Number(world.nuclearWinter ?? 0);
+  const eraNum = year < 2026 ? 1 : (year < 2060 ? 2 : 3);
+  const eraKey = nuclearWinter >= 20 ? 'era.nuclear' : `era.${eraNum}`;
+  const eraSpriteKey = nuclearWinter >= 20 ? 'war_flame' : `era_${eraNum}`;
+  const regimeKey = st.policies?.regimeTrack || 'parliament';
+  const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
+  const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
+  const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
+  const fxEnabled = vm.fxEnabled !== false;
+
+  // 1. Experience banner & Topbar controls
+  const expSpan = appEl.querySelector?.('.experience-banner span');
+  if (expSpan) expSpan.textContent = `🧭 ${t('game.experience_banner', { country, year })}`;
+
+  const pauseBtn = appEl.querySelector?.('[data-action="toggle-pause"]');
+  if (pauseBtn) pauseBtn.textContent = t(vm.paused ? 'ui.play' : 'ui.pause');
+
+  for (const spdBtn of appEl.querySelectorAll?.('[data-speed]') || []) {
+    const sp = Number(spdBtn.dataset?.speed || spdBtn.getAttribute?.('data-speed'));
+    const isSelected = Number(vm.speed) === sp;
+    spdBtn.setAttribute?.('aria-pressed', isSelected ? 'true' : 'false');
+    spdBtn.classList?.toggle('dq-btn--primary', isSelected && !vm.paused);
+    spdBtn.classList?.toggle('dq-btn--ghost', !isSelected || Boolean(vm.paused));
+  }
+
+  const autoBtn = appEl.querySelector?.('[data-action="toggle-auto"]');
+  if (autoBtn) {
+    autoBtn.classList?.toggle('dq-btn--gold', Boolean(vm.autoMode));
+    autoBtn.classList?.toggle('dq-btn--ghost', !vm.autoMode);
+  }
+  const fxBtn = appEl.querySelector?.('[data-action="toggle-fx"]');
+  if (fxBtn) {
+    fxBtn.setAttribute?.('aria-pressed', fxEnabled ? 'true' : 'false');
+    fxBtn.textContent = t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off');
+  }
+  const motionBtn = appEl.querySelector?.('[data-action="toggle-motion"]');
+  if (motionBtn) motionBtn.textContent = t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off');
+
+  const eraBadge = appEl.querySelector?.('[data-hud="era-badge"]');
+  if (eraBadge && eraBadge.getAttribute?.('data-era-key') !== eraKey) {
+    eraBadge.setAttribute?.('data-era-key', eraKey);
+    eraBadge.innerHTML = `${renderSpriteHtml('icons_tech_status', eraSpriteKey, 16)} ${escapeHtml(t(eraKey))}`;
+  }
+  const regimeBadge = appEl.querySelector?.('[data-hud="regime-badge"]');
+  if (regimeBadge && regimeBadge.getAttribute?.('data-regime-key') !== regimeKey) {
+    regimeBadge.setAttribute?.('data-regime-key', regimeKey);
+    regimeBadge.innerHTML = `${renderSpriteHtml('icons_actions', regimeKey, 16)} ${escapeHtml(t(`policy.regimeTrack.${regimeKey}`))}`;
+  }
+
+  // 2. Left column: Resources, Metrics + pure-display Synergies, Factions
+  const debtBadge = appEl.querySelector?.('[data-hud="debt-badge"]');
+  if (debtBadge) debtBadge.classList?.toggle('is-debt-danger', debtRatioPct >= 100);
+
+  const debtRow = appEl.querySelector?.('[data-hud="resource-debt-row"]');
+  if (debtRow) {
+    const existingBankrupt = debtRow.querySelector?.('[data-hud="bankrupt-badge"]');
+    const bCount = Number(st.bankruptCount ?? 0);
+    if (bCount > 0 && !existingBankrupt) {
+      const nodes = parseHtmlNodes(
+        doc,
+        `<span class="pill-badge pill-badge--danger" data-hud="bankrupt-badge"><bdi dir="ltr" data-num-key="bankruptCount" data-num-fmt="bankrupt_badge">${escapeHtml(t('game.bankrupt_badge', { count: bCount }))}</bdi></span>`,
+      );
+      if (nodes[0]) debtRow.appendChild?.(nodes[0]);
+    } else if (bCount <= 0 && existingBankrupt) {
+      existingBankrupt.remove?.();
+    }
+  }
+
+  const swissBtn = appEl.querySelector?.('[data-action="spend-swiss"]');
+  if (swissBtn) {
+    const swissLow = Number(st.swissFund ?? 0) < 8;
+    setBtnDisabled(swissBtn, swissLow, swissLow ? 'insufficient_swiss' : '');
+  }
+
+  const hints = getPendingInertiaHints(st);
+  for (const key of METRIC_KEYS) {
+    const val = Number(st[key] ?? 0);
+    const cap = key === 'tech' && year >= 2026 ? 200 : 100;
+    const pct = Math.max(0, Math.min(100, (val / cap) * 100));
+    const fill = appEl.querySelector?.(`[data-bar-key="metric:${key}"]`);
+    if (fill) fill.style?.setProperty?.('--bar-pct', `${pct.toFixed(1)}%`);
+    const inertiaSlot = appEl.querySelector?.(`[data-metric-inertia="${key}"]`);
+    if (inertiaSlot) {
+      const nextArrow = buildInertiaArrowHtml(key, hints, country, year);
+      if (inertiaSlot.innerHTML !== nextArrow) {
+        inertiaSlot.innerHTML = nextArrow;
+      }
+    }
+  }
+
+  const metricsPanel = appEl.querySelector?.('[data-hud="metrics-panel"]');
+  if (metricsPanel) {
+    const liveSynergies = CAUSAL_GRAPH.evalSynergies(st);
+    const nextSig = liveSynergies.map((s) => s.id).join(',');
+    const curStrip = metricsPanel.querySelector?.('[data-hud="synergy-strip"]');
+    const prevSig = curStrip?.getAttribute?.('data-synergy-sig') || '';
+    if (liveSynergies.length === 0) {
+      if (curStrip) curStrip.remove?.();
+    } else if (!curStrip) {
+      const nodes = parseHtmlNodes(doc, renderSynergyStripHtml(st));
+      if (nodes[0]) {
+        metricsPanel.appendChild?.(nodes[0]);
+        if (!reduced) triggerAnimClass(uiState, nodes[0], 'is-synergy-pulse', 450);
+      }
+    } else if (prevSig !== nextSig) {
+      curStrip.setAttribute?.('data-synergy-sig', nextSig);
+      curStrip.textContent = t('game.synergies', { list: liveSynergies.map((s) => t(`synergy.${s.id}`)).join(' · ') });
+      if (!reduced) triggerAnimClass(uiState, curStrip, 'is-synergy-pulse', 450);
+    }
+  }
+
+  const factions = st.factions || {};
+  const ultimatums = st.activeUltimatums || {};
+  const lowList = Object.entries(factions).filter(([, v]) => Number(v) < 30);
+  const hasAlert = lowList.length > 0 || Object.keys(ultimatums).length > 0;
+  const alertBanner = appEl.querySelector?.('[data-hud="faction-alert"]');
+  if (alertBanner) {
+    setElHidden(alertBanner, !hasAlert);
+    if (hasAlert) {
+      alertBanner.textContent = `⚠️ ${t('game.factions_alert', { count: Math.max(lowList.length, Object.keys(ultimatums).length) })}`;
+    }
+  }
+  for (const pair of FACTION_PAIRS) {
+    const lVal = Math.round(Number(factions[pair.left] ?? 50));
+    const rVal = Math.round(Number(factions[pair.right] ?? 50));
+    const warn = lVal < 30 || rVal < 30 || Boolean(ultimatums[pair.left]) || Boolean(ultimatums[pair.right]);
+    const badge = appEl.querySelector?.(`[data-pair="${pair.id}"]`);
+    if (badge) {
+      const wasWarn = badge.classList?.contains('pill-badge--danger');
+      badge.classList?.toggle('pill-badge--danger', warn);
+      if (wasWarn !== warn) {
+        const iconSlot = badge.querySelector?.(`[data-pair-icon="${pair.id}"]`);
+        if (iconSlot) {
+          iconSlot.innerHTML = warn
+            ? renderSpriteHtml('icons_tech_status', 'faction_angry', 16)
+            : renderSpriteHtml('icons_tech_status', 'faction_happy', 16);
+        }
+      }
+    }
+  }
+  for (const pair of FACTION_PAIRS) {
+    for (const f of [pair.leftDef, pair.rightDef]) {
+      const val = Math.round(Number(factions[f.id] ?? 50));
+      const ult = ultimatums[f.id];
+      const warn = val < 30 || Boolean(ult);
+      const row = appEl.querySelector?.(`.faction-detail-row[data-faction="${f.id}"]`);
+      if (row) row.classList?.toggle('is-warning', warn);
+      const barFill = appEl.querySelector?.(`[data-bar-key="faction:${f.id}"]`);
+      if (barFill) barFill.style?.setProperty?.('--bar-pct', `${val}%`);
+      const actSlot = appEl.querySelector?.(`[data-faction-actions="${f.id}"]`);
+      if (actSlot) {
+        const nextHtml = buildFactionActionsHtml(f, ult, warn, st.swissFund);
+        if (actSlot.innerHTML !== nextHtml) actSlot.innerHTML = nextHtml;
+      }
+    }
+  }
+
+  // 3. Center column: Scene banner, Quick Policy Bar + Popover, Dual Chronicles, Media Strip, Inline World Map
+  patchSceneBanner(doc, appEl, uiState, vm, st, worldCtx, country, reduced);
+  patchQuickPolicyPanel(appEl, uiState, st);
+
+  const { playerCount, worldCount, playerItems, worldItems } = buildDualChronicleLists(st, world);
+  const playerScrollEl = appEl.querySelector?.('.chronicle-list--player');
+  const worldScrollEl = appEl.querySelector?.('.chronicle-list--world');
+  patchChronicleScroll(
+    doc,
+    playerScrollEl,
+    playerItems,
+    (item, sig, extraCls) => formatChronicleItem(item, country, lang, sig, extraCls),
+    'game.chronicle_empty',
+  );
+  patchChronicleScroll(
+    doc,
+    worldScrollEl,
+    worldItems,
+    (item, sig, extraCls) => formatWorldLogItem(item, lang, country, sig, extraCls),
+    'game.world_chronicle_empty',
+  );
+
+  const media = resolveMediaBarStrings(vm.pendingMedia, st);
+  const mediaSig = `${media.state}\n${media.market}\n${media.tabloid}`;
+  const mediaBar = appEl.querySelector?.('.game-media-bar');
+  if (mediaBar && mediaBar.getAttribute?.('data-media-sig') !== mediaSig) {
+    mediaBar.setAttribute?.('data-media-sig', mediaSig);
+    for (const [slotName, txt] of [['state', media.state], ['market', media.market], ['tabloid', media.tabloid]]) {
+      const slotText = mediaBar.querySelector?.(`[data-media-slot="${slotName}"] .media-card-text`);
+      if (slotText) slotText.textContent = txt;
+    }
+    if (!reduced) triggerAnimClass(uiState, mediaBar, 'is-media-swap', 380);
+  }
+
+  const worldMapEl = appEl.querySelector?.('[data-hud="world-map-inline"]');
+  if (worldMapEl) {
+    const isStepping = Boolean(vm.yearClock?.stepping);
+    const skipCanvas = isStepping && (year % 2 === 1);
+    const mapModel = syncWorldMapPanel(worldMapEl, world, st.iso3, uiState.worldMapRankMode, { skipCanvas });
+    const doomsdayEl = worldMapEl.querySelector?.('.world-doomsday');
+    const clock = Math.round(Number(mapModel?.doomsdayClock ?? world?.doomsdayClock ?? 15));
+    if (doomsdayEl) {
+      doomsdayEl.classList?.toggle('is-doomsday-alert', clock >= 50);
+      if (!reduced && uiState.lastDoomsdayClock !== null && clock > uiState.lastDoomsdayClock) {
+        triggerAnimClass(uiState, doomsdayEl, 'anim-shake-x', 420);
+      }
+    }
+    uiState.lastDoomsdayClock = clock;
+  }
+
+  // 4. Right column: Mood wall, Peers, Century 100 grid
+  patchMoodWall(appEl, uiState, st, worldCtx, reduced);
+
+  for (const peer of vm.peers || []) {
+    const iso3 = peer.iso3 || peer.state?.iso3;
+    const row = appEl.querySelector?.(`.peer-mini-row[data-peer="${iso3}"]`);
+    if (!row) continue;
+    const rank = world?.powerRankMap?.[iso3] || peer.state?.powerRank || 193;
+    if (peer.dead) {
+      const wasDead = row.classList?.contains('is-dead');
+      row.classList?.add('is-dead');
+      if (!wasDead) {
+        const statusSpan = row.querySelector?.('.peer-mini-status');
+        if (statusSpan) {
+          statusSpan.innerHTML = biDiNum(t('game.peers_dead', {
+            year: peer.deathYear || peer.state?.year,
+            reason: t(`game.status_${peer.deathReason === 'annexed' ? 'fallen' : (peer.deathReason || 'dissolved')}`),
+          }));
+        }
+      }
+    } else {
+      const prevRank = Number(row.getAttribute?.('data-peer-rank') ?? rank);
+      row.setAttribute?.('data-peer-rank', String(rank));
+      if (!reduced && prevRank !== rank) {
+        triggerAnimClass(uiState, row, 'is-rank-flash', 420);
+      }
+    }
+  }
+
+  const yearAdvanced = uiState.lastYear !== null && year > uiState.lastYear;
+  uiState.lastYear = year;
+  const cells = buildCenturyGridCells(st);
+  for (const { y, tone, isCurrent } of cells) {
+    const cell = appEl.querySelector?.(`.century-cell[data-year="${y}"]`);
+    if (!cell) continue;
+    cell.className = `century-cell century-cell--${tone}${isCurrent ? ' is-current' : ''}`;
+    if (!reduced && isCurrent && yearAdvanced) {
+      triggerAnimClass(uiState, cell, 'is-year-ping', 460);
+    }
+  }
+
+  // 5. Coordinate with independent #hud-fx-root overlay (rolling counters, floats, year bar)
+  syncGameHudFx(appEl, modalRoot, vm, {
+    runKey,
+    chroniclePlayerCount: playerCount,
+    chronicleWorldCount: worldCount,
+  });
+}
+
+/**
+ * Mount rendered screen into #app (or incrementally patch .screen-game) and bind handlers cleanly.
  */
 export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
   if (!appEl) return;
-  const prevScroll = appEl.querySelector?.('.chronicle-list')?.scrollTop || 0;
-  const prevOpen = {
-    drawer: appEl.querySelector?.('.policy-drawer-collapse')?.open,
-    factions: appEl.querySelector?.('.factions-collapse')?.open,
-    mood: appEl.querySelector?.('.mood-public-collapse')?.open,
-  };
+  const hasRealDom = typeof appEl.ownerDocument?.createElement === 'function';
+  const lang = getLang();
+  const dir = getDir(lang);
+
   if (vm.screen === 'home') {
     endRankRunKey = null;
     endRankState = createDefaultEndRankState();
   }
+
+  if (vm.screen === 'game' && vm.st && hasRealDom) {
+    const runKey = buildGameRunKey(vm, lang, dir);
+    const existingScreen = appEl.querySelector?.('.screen-game');
+    const existingKey = existingScreen?.dataset?.runKey || existingScreen?.getAttribute?.('data-run-key');
+    if (existingScreen && existingKey === runKey) {
+      patchGameScreen(appEl, modalRoot, vm, actions);
+      return;
+    }
+
+    teardownGameUi(appEl);
+    resetHudFx(appEl);
+    const uiState = getOrCreateGameUiState(appEl, actions, vm, modalRoot);
+    uiState.activePolicyMenu = null;
+    uiState.worldMapRankMode = vm.worldMapRankMode || 'power';
+    uiState.runKey = runKey;
+    uiState.lastOfficialVariant = resolveOfficialVariant(vm.st);
+    uiState.lastYear = Number(vm.st.year ?? 2000);
+    uiState.lastDoomsdayClock = Math.round(Number(vm.world?.doomsdayClock ?? 15));
+
+    appEl.innerHTML = renderGameScreen(vm, {
+      activePolicyMenu: uiState.activePolicyMenu,
+      worldMapRankMode: uiState.worldMapRankMode,
+    });
+    bindGameScreenDelegation(appEl, uiState);
+    bindSceneImageFallback(appEl);
+
+    const worldMapEl = appEl.querySelector?.('[data-hud="world-map-inline"]');
+    if (worldMapEl) {
+      const clock = Math.round(Number(vm.world?.doomsdayClock ?? 15));
+      worldMapEl.querySelector?.('.world-doomsday')?.classList?.toggle('is-doomsday-alert', clock >= 50);
+      syncWorldMapPanel(worldMapEl, vm.world, vm.st.iso3, uiState.worldMapRankMode);
+    }
+
+    const { playerCount, worldCount } = buildDualChronicleLists(vm.st, vm.world);
+    syncGameHudFx(appEl, modalRoot, vm, {
+      runKey,
+      chroniclePlayerCount: playerCount,
+      chronicleWorldCount: worldCount,
+    });
+    return;
+  }
+
+  teardownGameUi(appEl);
+  if (vm.screen !== 'game' && vm.screen !== 'end') {
+    resetHudFx(appEl);
+  }
+
+  const prevScrollPlayer = appEl.querySelector?.('.chronicle-list--player')?.scrollTop
+    || appEl.querySelector?.('.chronicle-list')?.scrollTop || 0;
+  const prevScrollWorld = appEl.querySelector?.('.chronicle-list--world')?.scrollTop || 0;
+  const prevOpen = {
+    factions: appEl.querySelector?.('.factions-collapse')?.open,
+    mood: appEl.querySelector?.('.mood-public-collapse')?.open,
+  };
+
   appEl.innerHTML = renderScreenHtml(vm.screen, vm);
 
-  const chronicleList = appEl.querySelector?.('.chronicle-list');
-  if (chronicleList && prevScroll > 0) {
-    chronicleList.scrollTop = prevScroll;
-  }
-  const drawerDetails = appEl.querySelector?.('.policy-drawer-collapse');
-  if (drawerDetails && typeof prevOpen.drawer === 'boolean') drawerDetails.open = prevOpen.drawer;
+  const playerChronicle = appEl.querySelector?.('.chronicle-list--player') || appEl.querySelector?.('.chronicle-list');
+  if (playerChronicle && prevScrollPlayer > 0) playerChronicle.scrollTop = prevScrollPlayer;
+  const worldChronicle = appEl.querySelector?.('.chronicle-list--world');
+  if (worldChronicle && prevScrollWorld > 0) worldChronicle.scrollTop = prevScrollWorld;
   const facDetails = appEl.querySelector?.('.factions-collapse');
   if (facDetails && typeof prevOpen.factions === 'boolean' && !appEl.querySelector?.('.faction-alert-banner')) {
     facDetails.open = prevOpen.factions;
@@ -1742,6 +3346,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
   }
 
   if (vm.screen === 'game') {
+    // Stub-DOM fallback when appEl.ownerDocument.createElement is unavailable
     const pauseBtn = appEl.querySelector('[data-action="toggle-pause"]');
     if (pauseBtn) pauseBtn.onclick = () => actions.onTogglePause?.();
     for (const spdBtn of appEl.querySelectorAll('[data-speed]')) {
@@ -1751,69 +3356,45 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     if (stepBtn) stepBtn.onclick = () => actions.onStepToChoice?.();
     const autoBtn = appEl.querySelector('[data-action="toggle-auto"]');
     if (autoBtn) autoBtn.onclick = () => actions.onToggleAuto?.();
-    const mapBtn = appEl.querySelector('[data-action="open-world-map"]');
-    if (mapBtn) mapBtn.onclick = () => actions.onOpenWorldMap?.();
     const exitExpBtn = appEl.querySelector('[data-action="exit-experience"]');
     if (exitExpBtn) exitExpBtn.onclick = () => actions.onExitExperience?.();
     const swissBtn = appEl.querySelector('[data-action="spend-swiss"]');
-    if (swissBtn) swissBtn.onclick = () => actions.onSpendSwiss?.();
-
+    if (swissBtn) {
+      swissBtn.onclick = () => {
+        if (swissBtn.getAttribute?.('aria-disabled') === 'true') return;
+        actions.onSpendSwiss?.();
+      };
+    }
     for (const qBtn of appEl.querySelectorAll('[data-quick-policy-slot]')) {
       qBtn.onclick = () => {
+        if (qBtn.getAttribute?.('aria-disabled') === 'true') return;
         const slot = qBtn.dataset.quickPolicySlot;
         const val = qBtn.dataset.quickPolicyValue;
         if (!slot || !val || vm.st?.policies?.[slot] === val) return;
         actions.onSwitchPolicy?.(slot, val);
       };
     }
-    for (const tabBtn of appEl.querySelectorAll('[data-drawer-tab]')) {
-      tabBtn.onclick = () => {
-        const nextTab = tabBtn.dataset.drawerTab;
-        if (!DRAWER_TABS.includes(nextTab)) return;
-        activeDrawerTab = nextTab;
-        for (const b of appEl.querySelectorAll('[data-drawer-tab]')) {
-          const isAct = b.dataset.drawerTab === nextTab;
-          b.setAttribute('aria-selected', isAct ? 'true' : 'false');
-          if (b.classList) {
-            b.classList.toggle('is-active', isAct);
-            b.classList.toggle('dq-btn--primary', isAct);
-            b.classList.toggle('dq-btn--ghost', !isAct);
-          }
-        }
-        for (const p of appEl.querySelectorAll('[data-drawer-panel]')) {
-          p.hidden = p.dataset.drawerPanel !== nextTab;
-        }
-      };
-    }
-    for (const sel of appEl.querySelectorAll('[data-policy-slot]')) {
-      sel.onchange = (e) => {
-        const res = actions.onSwitchPolicy?.(sel.dataset.policySlot, e.target.value);
-        if (res && res.ok === false && vm.st?.policies?.[sel.dataset.policySlot]) {
-          sel.value = vm.st.policies[sel.dataset.policySlot];
-        }
-      };
-    }
     for (const techBtn of appEl.querySelectorAll('[data-upgrade-tech]')) {
-      techBtn.onclick = () => actions.onUpgradeTech?.(
-        techBtn.dataset.upgradeTech,
-        typeof techBtn.getBoundingClientRect === 'function' ? techBtn.getBoundingClientRect() : null,
-      );
+      techBtn.onclick = () => {
+        if (techBtn.getAttribute?.('aria-disabled') === 'true') return;
+        actions.onUpgradeTech?.(
+          techBtn.dataset.upgradeTech,
+          typeof techBtn.getBoundingClientRect === 'function' ? techBtn.getBoundingClientRect() : null,
+        );
+      };
     }
     for (const appBtn of appEl.querySelectorAll('[data-appease-faction]')) {
-      appBtn.onclick = () => actions.onAppeaseFaction?.(appBtn.dataset.appeaseFaction);
-    }
-    const sceneImg = appEl.querySelector('.scene-banner-art img[data-fallback-src]');
-    if (sceneImg) {
-      sceneImg.onerror = () => {
-        const fb = sceneImg.dataset?.fallbackSrc || sceneImg.getAttribute?.('data-fallback-src');
-        sceneImg.onerror = null;
-        if (fb && sceneImg.src !== fb) sceneImg.src = fb;
+      appBtn.onclick = () => {
+        if (appBtn.getAttribute?.('aria-disabled') === 'true') return;
+        actions.onAppeaseFaction?.(appBtn.dataset.appeaseFaction);
       };
     }
+    bindSceneImageFallback(appEl);
     return;
   }
 
   if (vm.screen === 'end') {
+    animateEndEntrance(appEl, vm);
     const homeBtn = appEl.querySelector('[data-action="go-home"]');
     if (homeBtn) homeBtn.onclick = () => actions.onGoHome?.();
     const exitExpBtn = appEl.querySelector('[data-action="exit-experience"]');
