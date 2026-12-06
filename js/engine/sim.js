@@ -629,7 +629,7 @@ export function spendSwissFund(st, amount, reasonKey) {
   };
 }
 
-function hasSeaLevelSurvival(st) {
+export function hasSeaLevelSurvival(st) {
   for (const flag of SEA_LEVEL_SURVIVAL_FLAGS) {
     if (hasSetEntry(st.flags, flag)) return true;
   }

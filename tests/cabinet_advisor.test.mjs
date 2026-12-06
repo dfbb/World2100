@@ -1,0 +1,879 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { makeRng } from '../js/rng.js';
+import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../js/data/countries_193.js';
+import {
+  createCountryState,
+  stepCountryYear,
+  getPendingInertiaHints,
+  addInertia,
+  computeScandalLeakProb,
+  hasSeaLevelSurvival,
+} from '../js/engine/sim.js';
+import {
+  ADVISOR_ROLES,
+  ADVISOR_I18N_KEYS,
+  estimateAnnualTrends,
+  detectCabinetAlerts,
+  inferNationalGoal,
+  buildMinisterAdvice,
+  buildAllCabinetAdvice,
+  syncAdvisorShakeState,
+  acknowledgeAdvisorShake,
+} from '../js/ui/cabinet_advisor.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ADVISOR_SRC_PATH = path.resolve(__dirname, '../js/ui/cabinet_advisor.js');
+
+const EXPECTED_BASELINE_DIST_2000 = {
+  base_great_power: 21,
+  base_island_haven: 58,
+  base_prosperity_hub: 17,
+  base_resource_transition: 31,
+  base_developing_catchup: 46,
+  base_balanced_rise: 20,
+};
+
+const REQUIRED_POPOVER_UI_KEYS = [
+  'advisor.goal_label',
+  'advisor.baseline_label',
+  'advisor.layer.crisis',
+  'advisor.layer.warning',
+  'advisor.layer.baseline',
+  'advisor.panel_aria',
+  'advisor.card_hint',
+  'advisor.urgency.urgent',
+  'advisor.urgency.advisory',
+  'advisor.urgency.steady',
+  'advisor.rec_badge',
+  'advisor.rec_alt',
+  'advisor.exec_policy',
+  'advisor.exec_tech',
+  'advisor.exec_swiss_faction',
+  'advisor.exec_swiss_auto',
+  'advisor.warn_scandal_prob',
+  'advisor.margin_chip',
+  'advisor.goal_pill_crisis',
+  'advisor.goal_pill_baseline',
+];
+
+const FORBIDDEN_REC_STATUSES = new Set(['current', 'already_completed', 'max']);
+
+function actionSignature(rec) {
+  return [
+    rec.kind ?? '',
+    rec.slot ?? '',
+    rec.optionId ?? '',
+    rec.trackId ?? '',
+    rec.factionId ?? '',
+  ].join('|');
+}
+
+function assertValidAdviceKeys(result, keySet, label) {
+  assert.ok(keySet.has(`advisor.goal.${result.goal.goalId}`), `${label}: missing goal key ${result.goal.goalId}`);
+  assert.ok(
+    keySet.has(`advisor.goal.${result.goal.baselineGoalId}`),
+    `${label}: missing baselineGoal key ${result.goal.baselineGoalId}`,
+  );
+  assert.ok(keySet.has(`advisor.layer.${result.goal.layer}`), `${label}: missing layer key ${result.goal.layer}`);
+  for (const role of ADVISOR_ROLES) {
+    const adv = result.byRole[role];
+    assert.ok(adv, `${label}: missing advice for ${role}`);
+    assert.equal(adv.role, role);
+    assert.ok(['urgent', 'advisory', 'steady'].includes(adv.urgency), `${label}.${role}: bad urgency ${adv.urgency}`);
+    assert.ok(keySet.has(adv.domainKey), `${label}.${role}: missing domainKey ${adv.domainKey}`);
+    assert.ok(keySet.has(adv.diagnosisKey), `${label}.${role}: missing diagnosisKey ${adv.diagnosisKey}`);
+    assert.ok(adv.diagnosisParams && typeof adv.diagnosisParams === 'object');
+    assert.ok(Array.isArray(adv.recommendations) && adv.recommendations.length <= 2);
+    if (adv.holdKey !== null) {
+      assert.ok(keySet.has(adv.holdKey), `${label}.${role}: missing holdKey ${adv.holdKey}`);
+    }
+    for (const rec of adv.recommendations) {
+      assert.ok(
+        !FORBIDDEN_REC_STATUSES.has(rec.briefModel?.status),
+        `${label}.${role}: forbidden status ${rec.briefModel?.status}`,
+      );
+      assert.equal(rec.executable, rec.briefModel?.status === 'ready');
+      assert.ok(Array.isArray(rec.warnings));
+      if (rec.kind === 'policy' && rec.slot === 'regimeTrack') {
+        assert.ok(
+          rec.warnings.some((w) => w.kind === 'regime_pain' && w.years === 3),
+          `${label}.${role}: regimeTrack ${rec.optionId} missing regime_pain warning`,
+        );
+      }
+      if (rec.kind === 'policy' && rec.slot === 'secretProject' && rec.briefModel.resetProgressPct > 0) {
+        assert.ok(
+          rec.warnings.some((w) => w.kind === 'reset_secret' && w.pct === rec.briefModel.resetProgressPct),
+          `${label}.${role}: secretProject ${rec.optionId} missing reset_secret warning`,
+        );
+      }
+      if (rec.kind === 'policy' && rec.slot === 'secretProject' && rec.optionId === 'nuke') {
+        assert.ok(
+          rec.warnings.some((w) => w.kind === 'nuke_ledger'),
+          `${label}.${role}: nuke missing nuke_ledger warning`,
+        );
+      }
+    }
+  }
+}
+
+function assertDisjointCabinetActions(result, label) {
+  const seen = new Map();
+  for (const role of ADVISOR_ROLES) {
+    for (const rec of result.byRole[role].recommendations) {
+      const sig = actionSignature(rec);
+      assert.equal(
+        seen.has(sig),
+        false,
+        `${label}: duplicate action ${sig} emitted by ${seen.get(sig)} and ${role}`,
+      );
+      seen.set(sig, role);
+    }
+  }
+}
+
+function makeWarringWorld(warringCount, extraOverrides = {}) {
+  const nations = {};
+  for (let i = 0; i < warringCount; i += 1) {
+    const a = COUNTRIES_193[i].iso3;
+    const b = COUNTRIES_193[i % 2 === 0 ? i + 1 : i - 1]?.iso3 || 'USA';
+    nations[a] = { iso3: a, status: 'active', atWarWith: b };
+  }
+  for (const [iso3, val] of Object.entries(extraOverrides)) {
+    nations[iso3] = val;
+  }
+  return { year: 2030, nations, nuclearWinter: 0, doomsdayClock: 25 };
+}
+
+describe('cabinet_advisor.js exports and zero-DOM purity', () => {
+  it('exports frozen ADVISOR_ROLES and unique frozen ADVISOR_I18N_KEYS covering popover UI labels', () => {
+    assert.deepEqual(ADVISOR_ROLES, ['finance', 'military', 'tech', 'diplomacy', 'interior', 'broker']);
+    assert.ok(Object.isFrozen(ADVISOR_ROLES));
+    assert.ok(Array.isArray(ADVISOR_I18N_KEYS));
+    assert.ok(Object.isFrozen(ADVISOR_I18N_KEYS));
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    assert.equal(keySet.size, ADVISOR_I18N_KEYS.length, 'ADVISOR_I18N_KEYS must not contain duplicates');
+    for (const k of ADVISOR_I18N_KEYS) {
+      assert.ok(typeof k === 'string' && k.startsWith('advisor.'), `unexpected key format: ${k}`);
+    }
+    for (const reqKey of REQUIRED_POPOVER_UI_KEYS) {
+      assert.ok(keySet.has(reqKey), `missing required popover UI key: ${reqKey}`);
+    }
+  });
+
+  it('contains zero hardcoded CJK characters and zero DOM globals', () => {
+    const src = fs.readFileSync(ADVISOR_SRC_PATH, 'utf8');
+    assert.equal(/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/.test(src), false, 'hardcoded CJK found');
+    assert.equal(/\b(document|window|HTMLElement)\b/.test(src), false, 'DOM global found');
+  });
+
+  it('reuses exported hasSeaLevelSurvival from sim.js', () => {
+    assert.equal(typeof hasSeaLevelSurvival, 'function');
+    const tuv = createCountryState('TUV', makeRng(1));
+    assert.equal(hasSeaLevelSurvival(tuv), false);
+    tuv.wonders.add('space_elevator');
+    assert.equal(hasSeaLevelSurvival(tuv), true);
+  });
+});
+
+describe('1. 193-country year-2000 baseline coverage and singularity sprint', () => {
+  it('covers all 193 UN nations with exact 2000 baseline distribution summing to 193', () => {
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    const dist = {};
+    for (const c of COUNTRIES_193) {
+      const st = createCountryState(c.iso3, makeRng(10));
+      const all = buildAllCabinetAdvice(st, { year: 2000 });
+      assertValidAdviceKeys(all, keySet, c.iso3);
+      assertDisjointCabinetActions(all, `${c.iso3}@2000`);
+      const bg = all.goal.baselineGoalId;
+      dist[bg] = (dist[bg] || 0) + 1;
+    }
+    const total = Object.values(dist).reduce((sum, n) => sum + n, 0);
+    assert.equal(total, 193);
+    assert.deepEqual(dist, EXPECTED_BASELINE_DIST_2000);
+  });
+
+  it('promotes Era II+ high-tech prosperous non-great-power to base_singularity_sprint only when a slot is open', () => {
+    const che = createCountryState('CHE', makeRng(2));
+    che.year = 2030;
+    che.tech = 82;
+    che.powerRank = 36;
+    che.prosperityRank = 5;
+
+    const openBoth = inferNationalGoal(che, {
+      year: 2030,
+      singularityHolders: { agi: null, superhuman: null },
+    });
+    assert.equal(openBoth.baselineGoalId, 'base_singularity_sprint');
+
+    const openOne = inferNationalGoal(che, {
+      year: 2030,
+      singularityHolders: { agi: 'USA', superhuman: null },
+    });
+    assert.equal(openOne.baselineGoalId, 'base_singularity_sprint');
+
+    const full = inferNationalGoal(che, {
+      year: 2030,
+      singularityHolders: { agi: 'USA', superhuman: 'CHN' },
+    });
+    assert.notEqual(full.baselineGoalId, 'base_singularity_sprint');
+    assert.equal(full.baselineGoalId, 'base_prosperity_hub');
+
+    const usa = createCountryState('USA', makeRng(2));
+    usa.year = 2030;
+    usa.tech = 95;
+    const usaGoal = inferNationalGoal(usa, {
+      year: 2030,
+      singularityHolders: { agi: null, superhuman: null },
+    });
+    assert.equal(usaGoal.baselineGoalId, 'base_great_power');
+  });
+});
+
+describe('2. Year-2000 zero false-positive shake calibration', () => {
+  it('emits zero urgent alerts for USA, JPN, FRA, BRA, IND, DEU, CHE, TUV in year 2000', () => {
+    for (const iso3 of ['USA', 'JPN', 'FRA', 'BRA', 'IND', 'DEU', 'CHE', 'TUV']) {
+      const st = createCountryState(iso3, makeRng(3));
+      const all = buildAllCabinetAdvice(st, { year: 2000 });
+      for (const role of ADVISOR_ROLES) {
+        assert.notEqual(
+          all.byRole[role].urgency,
+          'urgent',
+          `${iso3}.${role} unexpectedly urgent: ${all.byRole[role].alert?.alertKey}`,
+        );
+        assert.equal(all.byRole[role].alert, null);
+      }
+    }
+  });
+
+  it('triggers interior:liberty_redline for CHN and interior:stability_critical for AFG in year 2000', () => {
+    const chn = createCountryState('CHN', makeRng(3));
+    const chnAdv = buildAllCabinetAdvice(chn, { year: 2000 });
+    assert.equal(chnAdv.byRole.interior.urgency, 'urgent');
+    assert.equal(chnAdv.byRole.interior.alert?.alertKey, 'interior:liberty_redline');
+    assert.equal(chnAdv.goal.layer, 'warning');
+    assert.equal(chnAdv.goal.goalId, 'warn_liberty_cliff');
+
+    const afg = createCountryState('AFG', makeRng(3));
+    const afgAdv = buildAllCabinetAdvice(afg, { year: 2000 });
+    assert.equal(afgAdv.byRole.interior.urgency, 'urgent');
+    assert.equal(afgAdv.byRole.interior.alert?.alertKey, 'interior:stability_critical');
+    assert.equal(afgAdv.goal.layer, 'crisis');
+    assert.equal(afgAdv.goal.goalId, 'crisis_regime_stability');
+  });
+});
+
+describe('3. estimateAnnualTrends matches all deterministic stepCountryYear deductions', () => {
+  it('computes calibrated 2000 netFiscal and bureaucracyDrag for BRA, IND, and USA', () => {
+    const bra = createCountryState('BRA', makeRng(1));
+    const braT = estimateAnnualTrends(bra, { year: 2000 });
+    assert.equal(braT.bureaucracyDrag, 0.3);
+    assert.ok(Math.abs(braT.netFiscal - (-0.97)) < 0.01, `BRA netFiscal=${braT.netFiscal}`);
+
+    const ind = createCountryState('IND', makeRng(1));
+    const indT = estimateAnnualTrends(ind, { year: 2000 });
+    assert.equal(indT.bureaucracyDrag, 0.42);
+    assert.ok(Math.abs(indT.netFiscal - (-4.885)) < 0.01, `IND netFiscal=${indT.netFiscal}`);
+
+    const usa = createCountryState('USA', makeRng(1));
+    const usaT = estimateAnnualTrends(usa, { year: 2000 });
+    assert.equal(usaT.bureaucracyDrag, 0.6);
+    assert.ok(Math.abs(usaT.netFiscal - 0.275) < 0.01, `USA netFiscal=${usaT.netFiscal}`);
+  });
+
+  it('matches nuclearWinter, liberty < 25 (with lowLibertyStreak >= 1), protestActive, and regime pain deductions', () => {
+    const base = createCountryState('POL', makeRng(5));
+    base.powerRank = 25;
+    base.rank1Streak = 0;
+    base.happiness = 60;
+    base.liberty = 60;
+    base.stability = 60;
+    base.ecology = 60;
+    base.economy = 60;
+    base.prestige = 60;
+    base.regimePainYearsRemaining = 0;
+    base.secretLedger = [];
+
+    const clean = estimateAnnualTrends(base, { year: 2010, globalNuclearWinter: 0 });
+
+    // nuclearWinter deduction
+    const winter = estimateAnnualTrends(base, { year: 2010, globalNuclearWinter: 20 });
+    assert.ok(Math.abs((winter.deltas.ecology - clean.deltas.ecology) - (-5)) < 1e-4);
+    assert.ok(Math.abs((winter.deltas.happiness - clean.deltas.happiness) - (-3)) < 1e-4);
+
+    // liberty < 25 + lowLibertyStreak >= 1
+    const lowLib0 = { ...base, liberty: 20, lowLibertyStreak: 0 };
+    const lowLib1 = { ...base, liberty: 20, lowLibertyStreak: 1 };
+    const tLow0 = estimateAnnualTrends(lowLib0, { year: 2010 });
+    const tLow1 = estimateAnnualTrends(lowLib1, { year: 2010 });
+    // Compare against actual stepCountryYear on cloned state
+    const simLow0 = structuredClone(lowLib0);
+    simLow0.flags = new Set();
+    simLow0.wonders = new Set();
+    simLow0.onceFired = new Set();
+    stepCountryYear(simLow0, { year: 2010, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
+    assert.ok(Math.abs((simLow0.stability - lowLib0.stability) - tLow0.deltas.stability) < 1e-3);
+    assert.ok(Math.abs((simLow0.prestige - lowLib0.prestige) - tLow0.deltas.prestige) < 1e-3);
+
+    assert.ok(Math.abs((tLow1.deltas.stability - tLow0.deltas.stability) - (-0.4)) < 1e-4);
+    const simLow1 = structuredClone(lowLib1);
+    simLow1.flags = new Set();
+    simLow1.wonders = new Set();
+    simLow1.onceFired = new Set();
+    stepCountryYear(simLow1, { year: 2010, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
+    assert.ok(Math.abs((simLow1.stability - lowLib1.stability) - tLow1.deltas.stability) < 1e-3);
+
+    // protestActive via happiness > 75
+    const happyHigh = { ...base, happiness: 80 };
+    const tHappy = estimateAnnualTrends(happyHigh, { year: 2010 });
+    assert.ok(Math.abs((tHappy.deltas.stability - clean.deltas.stability) - (-0.4)) < 1e-4);
+
+    // protestActive via rank1Streak >= 3
+    const r1Base = { ...base, powerRank: 1, rank1Streak: 2 };
+    const r1Protest = { ...base, powerRank: 1, rank1Streak: 3 };
+    const tR1Base = estimateAnnualTrends(r1Base, { year: 2010, powerRank: 1 });
+    const tR1Protest = estimateAnnualTrends(r1Protest, { year: 2010, powerRank: 1 });
+    assert.ok(Math.abs((tR1Protest.deltas.stability - tR1Base.deltas.stability) - (-0.4)) < 1e-4);
+    assert.ok(Math.abs((tR1Base.deltas.economy - clean.deltas.economy) - (-0.6 * 1.5)) < 1e-4);
+
+    // regimePainYearsRemaining > 0 (parliament pain: stability -5, economy -3, treasury -4 divided by 3)
+    const inPain = { ...base, regimePainYearsRemaining: 2, policies: { ...base.policies, regimeTrack: 'parliament' } };
+    const tPain = estimateAnnualTrends(inPain, { year: 2010 });
+    assert.ok(Math.abs((tPain.deltas.stability - clean.deltas.stability) - (-5 / 3)) < 1e-3);
+    assert.ok(Math.abs((tPain.deltas.economy - clean.deltas.economy) - (-3 / 3)) < 1e-3);
+    assert.ok(Math.abs((tPain.netFiscal - clean.netFiscal) - (-4 / 3)) < 1e-3);
+
+    // inertiaHints forwarded without mutating state
+    const withInertia = createCountryState('POL', makeRng(5));
+    addInertia(withInertia, { targetYear: 2005, originYear: 2001, originKey: 'test', deltas: { economy: 2 } });
+    const tInertia = estimateAnnualTrends(withInertia, { year: 2002 });
+    assert.deepEqual(tInertia.inertiaHints, getPendingInertiaHints(withInertia));
+  });
+});
+
+describe('4. Permanent event flags are time-bounded and imf_restructured is ignored', () => {
+  it('expires pandemic_active after window both with and without historyLog', () => {
+    const withLog = createCountryState('FRA', makeRng(6));
+    withLog.flags.add('pandemic_active');
+    withLog.historyLog.push({
+      year: 2021,
+      kind: 'event',
+      eventId: 'hist_2020_global_pandemic',
+      optionKey: 'strict_quarantine_masks',
+    });
+    assert.equal(inferNationalGoal({ ...withLog, year: 2021 }, { year: 2021 }).goalId, 'crisis_ecology_pandemic');
+    assert.equal(inferNationalGoal({ ...withLog, year: 2025 }, { year: 2025 }).goalId, 'crisis_ecology_pandemic');
+    assert.notEqual(inferNationalGoal({ ...withLog, year: 2026 }, { year: 2026 }).goalId, 'crisis_ecology_pandemic');
+    assert.notEqual(inferNationalGoal({ ...withLog, year: 2055 }, { year: 2055 }).goalId, 'crisis_ecology_pandemic');
+
+    const noLog = createCountryState('FRA', makeRng(6));
+    noLog.flags.add('pandemic_active');
+    assert.equal(inferNationalGoal({ ...noLog, year: 2021 }, { year: 2021 }).goalId, 'crisis_ecology_pandemic');
+    assert.equal(inferNationalGoal({ ...noLog, year: 2024 }, { year: 2024 }).goalId, 'crisis_ecology_pandemic');
+    assert.notEqual(inferNationalGoal({ ...noLog, year: 2026 }, { year: 2026 }).goalId, 'crisis_ecology_pandemic');
+    assert.notEqual(inferNationalGoal({ ...noLog, year: 2055 }, { year: 2055 }).goalId, 'crisis_ecology_pandemic');
+  });
+
+  it('expires sanctioned after 6-year window both with and without historyLog', () => {
+    const withLog = createCountryState('DEU', makeRng(7));
+    withLog.flags.add('sanctioned');
+    withLog.historyLog.push({
+      year: 2022,
+      kind: 'event',
+      eventId: 'hist_2022_grain_gas_bottleneck',
+      optionKey: 'reroute_eastbound_pipes',
+    });
+    assert.equal(
+      detectCabinetAlerts({ ...withLog, year: 2024 }, { year: 2024 }).byRole.diplomacy?.alertKey,
+      'diplomacy:sanctioned',
+    );
+    assert.equal(
+      detectCabinetAlerts({ ...withLog, year: 2028 }, { year: 2028 }).byRole.diplomacy?.alertKey,
+      'diplomacy:sanctioned',
+    );
+    assert.equal(
+      detectCabinetAlerts({ ...withLog, year: 2029 }, { year: 2029 }).byRole.diplomacy,
+      null,
+    );
+    assert.equal(
+      detectCabinetAlerts({ ...withLog, year: 2055 }, { year: 2055 }).byRole.diplomacy,
+      null,
+    );
+
+    // Late-game sanction event in 2040
+    const lateLog = createCountryState('DEU', makeRng(7));
+    lateLog.flags.add('sanctioned');
+    lateLog.historyLog.push({ year: 2040, kind: 'event', eventId: 'evt_sanction_trade', optionKey: 'defy' });
+    assert.equal(
+      detectCabinetAlerts({ ...lateLog, year: 2046 }, { year: 2046 }).byRole.diplomacy?.alertKey,
+      'diplomacy:sanctioned',
+    );
+    assert.equal(
+      detectCabinetAlerts({ ...lateLog, year: 2047 }, { year: 2047 }).byRole.diplomacy,
+      null,
+    );
+
+    const noLog = createCountryState('DEU', makeRng(7));
+    noLog.flags.add('sanctioned');
+    assert.equal(
+      detectCabinetAlerts({ ...noLog, year: 2025 }, { year: 2025 }).byRole.diplomacy?.alertKey,
+      'diplomacy:sanctioned',
+    );
+    assert.equal(
+      detectCabinetAlerts({ ...noLog, year: 2029 }, { year: 2029 }).byRole.diplomacy,
+      null,
+    );
+  });
+
+  it('never triggers crisis_fiscal_rescue from imf_restructured alone', () => {
+    const st = createCountryState('BRA', makeRng(8));
+    st.year = 2055;
+    st.flags.add('imf_restructured');
+    st.cumulativeDebt = 40;
+    st.debtHighStreak = 0;
+    st.treasury = 90;
+    const goal = inferNationalGoal(st, { year: 2055 });
+    assert.notEqual(goal.goalId, 'crisis_fiscal_rescue');
+    assert.equal(detectCabinetAlerts(st, { year: 2055 }).byRole.finance, null);
+  });
+});
+
+describe('5. Read-only war and globalWorldWar derivation', () => {
+  it('derives atWar from _world_war_active or world.nations[iso3].atWarWith without mutation', () => {
+    const stFlag = createCountryState('FRA', makeRng(9));
+    stFlag.year = 2032;
+    stFlag.flags.add('_world_war_active');
+    const flagRes = buildAllCabinetAdvice(stFlag, { year: 2032 });
+    assert.equal(flagRes.goal.goalId, 'crisis_war_defense');
+    assert.equal(flagRes.byRole.military.alert?.alertKey, 'military:war_active');
+
+    const stWorld = createCountryState('FRA', makeRng(9));
+    stWorld.year = 2032;
+    const world = makeWarringWorld(0, { FRA: { iso3: 'FRA', status: 'active', atWarWith: 'DEU' } });
+    const worldRes = buildAllCabinetAdvice(stWorld, { year: 2032 }, { world });
+    assert.equal(worldRes.goal.goalId, 'crisis_war_defense');
+    assert.equal(worldRes.byRole.military.alert?.alertKey, 'military:war_active');
+    assert.equal(stWorld.flags.has('_world_war_active'), false);
+    assert.equal(stWorld.flags.has('at_war'), false);
+  });
+
+  it('derives globalWorldWar only when >= 12 nations have atWarWith', () => {
+    const che = createCountryState('CHE', makeRng(9));
+    che.year = 2035;
+    che.policies.diploStance = 'wolf_diplomacy';
+
+    const w11 = makeWarringWorld(11, { CHE: { iso3: 'CHE', status: 'active', atWarWith: null } });
+    const res11 = buildAllCabinetAdvice(che, { year: 2035 }, { world: w11 });
+    assert.notEqual(res11.goal.goalId, 'crisis_war_defense');
+    assert.equal(res11.byRole.military.alert, null);
+    assert.equal(res11.byRole.diplomacy.alert, null);
+
+    const w12 = makeWarringWorld(12, { CHE: { iso3: 'CHE', status: 'active', atWarWith: null } });
+    const res12 = buildAllCabinetAdvice(che, { year: 2035 }, { world: w12 });
+    assert.equal(res12.goal.goalId, 'crisis_war_defense');
+    assert.equal(res12.byRole.military.alert?.alertKey, 'military:war_active');
+    assert.equal(res12.byRole.diplomacy.alert?.alertKey, 'diplomacy:war_stance_exposure');
+  });
+});
+
+describe('6. Strictly disjoint six-minister action pools', () => {
+  it('never emits duplicate actions across any two ministers in crisis, synergy, guns_over_butter, and singularity states', () => {
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    const scenarios = [
+      {
+        name: 'fiscal_bankruptcy',
+        build: () => {
+          const st = createCountryState('USA', makeRng(11));
+          st.year = 2035;
+          st.cumulativeDebt = 210;
+          st.debtHighStreak = 1;
+          st.treasury = 10;
+          st.policies.budgetFocus = 'welfare';
+          st.policies.secretProject = 'space_elevator';
+          st.secretProgress = 25;
+          return { st, ctx: { year: 2035 } };
+        },
+      },
+      {
+        name: 'guns_over_butter_era1',
+        build: () => {
+          const st = createCountryState('IND', makeRng(12));
+          st.year = 2015;
+          st.economy = 28;
+          st.policies.budgetFocus = 'military';
+          return { st, ctx: { year: 2015 } };
+        },
+      },
+      {
+        name: 'guns_over_butter_era2',
+        build: () => {
+          const st = createCountryState('IND', makeRng(12));
+          st.year = 2035;
+          st.economy = 28;
+          st.tech = 70;
+          st.policies.budgetFocus = 'military';
+          return { st, ctx: { year: 2035 } };
+        },
+      },
+      {
+        name: 'superhuman_sprint_era2',
+        build: () => {
+          const st = createCountryState('CHE', makeRng(13));
+          st.year = 2040;
+          st.tech = 95;
+          st.treasury = 120;
+          st.techLevels.biotech = 4;
+          st.techLevels.robotics = 1;
+          return {
+            st,
+            ctx: { year: 2040, singularityHolders: { agi: 'USA', superhuman: null } },
+          };
+        },
+      },
+      {
+        name: 'multi_synergy_chaos',
+        build: () => {
+          const st = createCountryState('FRA', makeRng(14));
+          st.year = 2055;
+          st.policies.budgetFocus = 'tax_haven';
+          st.policies.diploStance = 'isolation';
+          st.policies.regimeTrack = 'commune';
+          st.techLevels.robotics = 3;
+          st.ecology = 20;
+          st.stability = 26;
+          st.activeUltimatums = { workers: { issuedYear: 2054, deadlineYear: 2056 } };
+          st.factions.workers = 16;
+          return { st, ctx: { year: 2055, globalNuclearWinter: 25, doomsdayClock: 80 } };
+        },
+      },
+      {
+        name: 'sea_level_2055',
+        build: () => {
+          const st = createCountryState('TUV', makeRng(15));
+          st.year = 2055;
+          st.tech = 60;
+          st.treasury = 80;
+          return { st, ctx: { year: 2055 } };
+        },
+      },
+      {
+        name: 'nuke_sanctions_and_immortal_riot',
+        build: () => {
+          const st = createCountryState('DEU', makeRng(16));
+          st.year = 2045;
+          st.policies.diploStance = 'ally_bloc';
+          st.policies.secretProject = 'nuke';
+          st.secretProgress = 15;
+          st.policies.regimeTrack = 'oligarchy';
+          st.wonders.add('immortality');
+          st.stability = 45;
+          return { st, ctx: { year: 2045 } };
+        },
+      },
+    ];
+
+    for (const sc of scenarios) {
+      const { st, ctx } = sc.build();
+      const all = buildAllCabinetAdvice(st, ctx);
+      assertValidAdviceKeys(all, keySet, sc.name);
+      assertDisjointCabinetActions(all, sc.name);
+    }
+  });
+});
+
+describe('7. Safety valves, risk badges, honest blocked status, and no invalid recommendations', () => {
+  it('protects secretProject with progress >= 40 outside fiscal rescue and warns with reset_secret when progress = 25', () => {
+    const high = createCountryState('DEU', makeRng(20));
+    high.year = 2035;
+    high.hasNukes = false;
+    high.policies.secretProject = 'space_elevator';
+    high.secretProgress = 65;
+    high.cumulativeDebt = 20;
+    high.tech = 100;
+    high.techLevels.ai = 4;
+    high.techLevels.space = 3;
+    const highAll = buildAllCabinetAdvice(high, { year: 2035, doomsdayClock: 80 });
+    for (const role of ADVISOR_ROLES) {
+      const switchesSecret = highAll.byRole[role].recommendations.some(
+        (r) => r.kind === 'policy' && r.slot === 'secretProject',
+      );
+      assert.equal(switchesSecret, false, `${role} should not switch secretProject at 65% progress`);
+    }
+
+    const low = createCountryState('DEU', makeRng(20));
+    low.year = 2035;
+    low.hasNukes = false;
+    low.policies.secretProject = 'space_elevator';
+    low.secretProgress = 25;
+    const milAdv = buildMinisterAdvice(low, { year: 2035, doomsdayClock: 80 }, 'military');
+    const nukeRec = milAdv.recommendations.find((r) => r.kind === 'policy' && r.slot === 'secretProject' && r.optionId === 'nuke');
+    assert.ok(nukeRec, 'expected military to recommend nuke at 25% secretProgress during high doomsday');
+    assert.ok(nukeRec.warnings.some((w) => w.kind === 'reset_secret' && w.pct === 25));
+    assert.ok(nukeRec.warnings.some((w) => w.kind === 'nuke_ledger'));
+  });
+
+  it('pushes welfare instead of regimeTrack when stability < 28 without liberty redline or regime_schizophrenia', () => {
+    const st = createCountryState('FRA', makeRng(21));
+    st.year = 2015;
+    st.stability = 22;
+    st.liberty = 60;
+    st.happiness = 45;
+    st.policies.regimeTrack = 'parliament';
+    st.policies.budgetFocus = 'balanced';
+    const adv = buildMinisterAdvice(st, { year: 2015 }, 'interior');
+    assert.equal(adv.urgency, 'urgent');
+    assert.equal(adv.alert?.alertKey, 'interior:stability_critical');
+    assert.ok(adv.recommendations.some((r) => r.kind === 'policy' && r.slot === 'budgetFocus' && r.optionId === 'welfare'));
+    assert.equal(
+      adv.recommendations.some((r) => r.kind === 'policy' && r.slot === 'regimeTrack'),
+      false,
+      'must not suggest regimeTrack when stability < 28 without liberty redline or schizophrenia',
+    );
+  });
+
+  it('attaches regime_pain warning to every regimeTrack recommendation', () => {
+    const chn = createCountryState('CHN', makeRng(22));
+    const adv = buildMinisterAdvice(chn, { year: 2000 }, 'interior');
+    const regRec = adv.recommendations.find((r) => r.kind === 'policy' && r.slot === 'regimeTrack');
+    assert.ok(regRec, 'expected CHN interior to suggest parliament for liberty redline');
+    assert.ok(regRec.warnings.some((w) => w.kind === 'regime_pain' && w.years === 3));
+  });
+
+  it('enforces broker restraint when leakProb >= 0.30 without ultimatum, and warns with scandal_risk when ultimatum active', () => {
+    const st = createCountryState('FRA', makeRng(23));
+    st.year = 2025;
+    st.liberty = 80;
+    st.secretLedger = [{}, {}, {}, {}]; // (1 - 0.9^4) * 1.15 ≈ 0.395 >= 0.30
+    assert.ok(computeScandalLeakProb(st) >= 0.30);
+    st.factions.workers = 22; // even with a faction cliff, no active ultimatum -> hold!
+    const holdAdv = buildMinisterAdvice(st, { year: 2025 }, 'broker');
+    assert.equal(holdAdv.urgency, 'urgent');
+    assert.deepEqual(holdAdv.recommendations, []);
+    assert.equal(holdAdv.holdKey, 'advisor.hold.broker_restraint');
+
+    // Now add an active ultimatum -> must recommend targeted appease WITH scandal_risk warning
+    st.activeUltimatums = { workers: { issuedYear: 2024, deadlineYear: 2026 } };
+    const ultAdv = buildMinisterAdvice(st, { year: 2025 }, 'broker');
+    assert.equal(ultAdv.alert?.alertKey, 'broker:ultimatum:workers');
+    assert.ok(ultAdv.recommendations.length >= 1);
+    assert.equal(ultAdv.recommendations[0].kind, 'swiss');
+    assert.equal(ultAdv.recommendations[0].factionId, 'workers');
+    assert.ok(ultAdv.recommendations[0].warnings.some((w) => w.kind === 'scandal_risk' && w.pct >= 30));
+  });
+
+  it('never recommends military budgetFocus when economy < 42 and uses military_overstretch hold in Era I crash', () => {
+    const st = createCountryState('IND', makeRng(24));
+    st.year = 2012;
+    st.economy = 28;
+    st.policies.budgetFocus = 'military';
+    const mil = buildMinisterAdvice(st, { year: 2012 }, 'military');
+    assert.equal(mil.recommendations.length, 0);
+    assert.equal(mil.holdKey, 'advisor.hold.military_overstretch');
+
+    const stBal = createCountryState('IND', makeRng(24));
+    stBal.year = 2012;
+    stBal.economy = 38;
+    stBal.flags.add('_world_war_active');
+    const milWar = buildMinisterAdvice(stBal, { year: 2012 }, 'military');
+    assert.equal(
+      milWar.recommendations.some((r) => r.kind === 'policy' && r.slot === 'budgetFocus' && r.optionId === 'military'),
+      false,
+    );
+  });
+
+  it('returns honest executable: false when pc = 0, cooldown active, or swissFund low, and clears sea-level alert once survived', () => {
+    const st = createCountryState('USA', makeRng(25));
+    st.year = 2020;
+    st.pc = 0;
+    st.cumulativeDebt = 195;
+    st.policies.budgetFocus = 'welfare';
+    const fin = buildMinisterAdvice(st, { year: 2020 }, 'finance');
+    assert.ok(fin.recommendations.length >= 1);
+    assert.equal(fin.recommendations[0].executable, false);
+    assert.equal(fin.recommendations[0].briefModel.status, 'insufficient_pc');
+
+    const dipSt = createCountryState('DEU', makeRng(25));
+    dipSt.year = 2024;
+    dipSt.flags.add('sanctioned');
+    dipSt.diploCooldownUntil = 2026;
+    const dip = buildMinisterAdvice(dipSt, { year: 2024 }, 'diplomacy');
+    assert.ok(dip.recommendations.length >= 1);
+    assert.equal(dip.recommendations[0].executable, false);
+    assert.equal(dip.recommendations[0].briefModel.status, 'cooldown');
+
+    const brkSt = createCountryState('FRA', makeRng(25));
+    brkSt.year = 2024;
+    brkSt.swissFund = 2;
+    brkSt.activeUltimatums = { hawks: { issuedYear: 2023, deadlineYear: 2025 } };
+    const brk = buildMinisterAdvice(brkSt, { year: 2024 }, 'broker');
+    assert.equal(brk.recommendations[0].executable, false);
+    assert.equal(brk.recommendations[0].briefModel.status, 'insufficient_swiss');
+
+    // Sea-level survival suppresses sea_level_critical
+    const tuv = createCountryState('TUV', makeRng(25));
+    tuv.year = 2055;
+    assert.equal(detectCabinetAlerts(tuv, { year: 2055 }).byRole.tech?.alertKey, 'tech:sea_level_critical');
+    tuv.flags.add('floating_city');
+    assert.equal(detectCabinetAlerts(tuv, { year: 2055 }).byRole.tech, null);
+  });
+});
+
+describe('8. Two-game-year shake state machine', () => {
+  function makeAdvice(role, alertKey) {
+    const byRole = {};
+    for (const r of ADVISOR_ROLES) {
+      byRole[r] = r === role && alertKey
+        ? { role: r, urgency: 'urgent', alert: { alertKey } }
+        : { role: r, urgency: 'steady', alert: null };
+    }
+    return byRole;
+  }
+
+  it('shakes on Y and Y+1, stops at Y+2, respects ack, restarts on escalation, deletes on clear, resets on rewind', () => {
+    const map = {};
+    const cliff = makeAdvice('broker', 'broker:faction_cliff:workers');
+
+    // New alert shakes for 2 game years: Y (2010) and Y+1 (2011), stops at Y+2 (2012)
+    assert.equal(syncAdvisorShakeState(map, cliff, 2010).broker, true);
+    assert.equal(syncAdvisorShakeState(map, cliff, 2011).broker, true);
+    assert.equal(syncAdvisorShakeState(map, cliff, 2012).broker, false);
+    assert.equal(syncAdvisorShakeState(map, cliff, 2013).broker, false);
+
+    // Escalation resets 2-year window
+    const ult = makeAdvice('broker', 'broker:ultimatum:workers');
+    assert.equal(syncAdvisorShakeState(map, ult, 2013).broker, true);
+    assert.equal(map.broker.startYear, 2013);
+    assert.equal(map.broker.acknowledged, false);
+
+    // Click acknowledgment stops immediately in same year
+    assert.equal(acknowledgeAdvisorShake(map, 'broker'), true);
+    assert.equal(acknowledgeAdvisorShake(map, 'broker'), false);
+    assert.equal(syncAdvisorShakeState(map, ult, 2013).broker, false);
+    assert.equal(syncAdvisorShakeState(map, ult, 2014).broker, false);
+
+    // Alert clear deletes entry; re-appearing later shakes again
+    const clear = makeAdvice('broker', null);
+    assert.equal(syncAdvisorShakeState(map, clear, 2015).broker, false);
+    assert.equal('broker' in map, false);
+    assert.equal(syncAdvisorShakeState(map, ult, 2016).broker, true);
+
+    // Year rewind while unacknowledged resets startYear and shakes for 2 years from rewound year
+    assert.equal(syncAdvisorShakeState(map, ult, 2012).broker, true);
+    assert.equal(map.broker.startYear, 2012);
+    assert.equal(syncAdvisorShakeState(map, ult, 2013).broker, true);
+    assert.equal(syncAdvisorShakeState(map, ult, 2014).broker, false);
+  });
+});
+
+describe('9. Defensive partial and heterogeneous state handling', () => {
+  it('handles missing sub-objects, Array/Set/object flags, null world/worldCtx without throwing', () => {
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    const flagVariants = [
+      ['pandemic_active', 'sanctioned'],
+      new Set(['pandemic_active', 'sanctioned']),
+      { pandemic_active: true, sanctioned: true },
+      null,
+      undefined,
+    ];
+
+    for (const flags of flagVariants) {
+      const partial = {
+        iso3: 'USA',
+        year: 2022,
+        economy: 55,
+        stability: 50,
+        liberty: 60,
+        happiness: 55,
+        ecology: 50,
+        military: 45,
+        prestige: 50,
+        tech: 45,
+        treasury: 60,
+        cumulativeDebt: 30,
+        pc: 3,
+        flags,
+      };
+      const trends = estimateAnnualTrends(partial, null);
+      assert.ok(Number.isFinite(trends.netFiscal));
+      const all = buildAllCabinetAdvice(partial, null, { world: null });
+      assertValidAdviceKeys(all, keySet, `partial_${Array.isArray(flags) ? 'array' : typeof flags}`);
+      assertDisjointCabinetActions(all, `partial_${Array.isArray(flags) ? 'array' : typeof flags}`);
+      if (flags) {
+        assert.equal(all.goal.goalId, 'crisis_ecology_pandemic');
+        assert.equal(all.byRole.diplomacy.alert?.alertKey, 'diplomacy:sanctioned');
+      }
+    }
+
+    // Completely empty / null states
+    assert.ok(Number.isFinite(estimateAnnualTrends({}, undefined).netFiscal));
+    const emptyAll = buildAllCabinetAdvice({}, undefined, {});
+    assertValidAdviceKeys(emptyAll, keySet, 'empty');
+    assert.equal(emptyAll.goal.baselineGoalId, 'base_balanced_rise');
+
+    const metaDirect = COUNTRIES_BY_ISO3.TUV;
+    const tuvGoal = inferNationalGoal({ iso3: 'TUV', year: 2035, seaLevelRisk: true }, { year: 2035 }, metaDirect);
+    assert.equal(tuvGoal.baselineGoalId, 'base_island_haven');
+    assert.equal(tuvGoal.goalId, 'warn_sea_level_early');
+  });
+
+  it('keeps every single alert fixture key inside ADVISOR_I18N_KEYS', () => {
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    const fixtures = [
+      (st) => { st.cumulativeDebt = 200; }, // debt_bankrupt
+      (st) => { st.policies.budgetFocus = 'tax_haven'; st.policies.regimeTrack = 'commune'; }, // fiscal_black_hole
+      (st) => { st.cumulativeDebt = 145; }, // debt_cliff
+      (st) => { st.treasury = 10; st.policies.budgetFocus = 'welfare'; }, // deficit_drain
+      (st) => { st.policies.budgetFocus = 'military'; st.economy = 38; }, // guns_crash_cliff
+      (st) => { st.policies.budgetFocus = 'industry'; st.ecology = 33; }, // smog_cliff
+      (st, ctx) => { ctx.globalNuclearWinter = 25; }, // nuclear_crisis
+      (st) => { st.flags.add('at_war'); }, // war_active
+      (st, ctx) => { st.year = 2025; ctx.year = 2025; st.military = 18; }, // defense_vacuum
+      (st, ctx) => { st.year = 2025; ctx.year = 2025; st.hasNukes = false; ctx.doomsdayClock = 75; }, // doomsday_high
+      (st, ctx) => { st.seaLevelRisk = true; st.year = 2055; ctx.year = 2055; }, // sea_level_critical
+      (st, ctx) => { st.seaLevelRisk = true; st.year = 2035; ctx.year = 2035; }, // sea_level_early
+      (st) => { st.ecology = 30; }, // ecology_cliff
+      (st) => { st.techLevels.robotics = 2; }, // silicon_job_steal
+      (st) => { st.policies.diploStance = 'ally_bloc'; st.policies.secretProject = 'nuke'; }, // nuke_sanctions
+      (st) => { st.policies.diploStance = 'isolation'; st.policies.budgetFocus = 'tax_haven'; }, // offshore_empty_city
+      (st, ctx) => { st.year = 2024; ctx.year = 2024; st.flags.add('sanctioned'); }, // sanctioned
+      (st) => { st.prestige = 15; st.policies.diploStance = 'isolation'; }, // prestige_cliff
+      (st, ctx) => { ctx.doomsdayClock = 75; st.policies.diploStance = 'expansion'; }, // war_stance_exposure
+      (st) => { st.stability = 18; }, // stability_critical
+      (st) => { st.stability = 29; }, // stability_cliff
+      (st) => { st.liberty = 18; }, // liberty_redline
+      (st) => { st.liberty = 29; st.policies.regimeTrack = 'strongman'; }, // liberty_approaching
+      (st) => { st.happiness = 28; }, // happiness_cliff
+      (st) => { st.policies.regimeTrack = 'strongman'; st.liberty = 72; }, // regime_schizophrenia
+      (st) => { st.policies.regimeTrack = 'oligarchy'; st.wonders.add('immortality'); }, // immortal_riot
+      (st) => { st.activeUltimatums = { scholars: { issuedYear: 2019, deadlineYear: 2021 } }; }, // ultimatum
+      (st) => { st.factions.capitalists = 21; }, // faction_cliff
+      (st) => { st.lastScandalYear = 2000; }, // scandal_risk
+    ];
+    const seenDiagKeys = new Set();
+    for (let i = 0; i < fixtures.length; i += 1) {
+      const st = createCountryState('FRA', makeRng(30 + i));
+      const ctx = { year: 2000 };
+      fixtures[i](st, ctx);
+      const all = buildAllCabinetAdvice(st, ctx);
+      assertValidAdviceKeys(all, keySet, `fixture_${i}`);
+      assertDisjointCabinetActions(all, `fixture_${i}`);
+      for (const a of all.goal.alerts) {
+        seenDiagKeys.add(a.diagnosisKey);
+      }
+    }
+    const declaredDiagKeys = ADVISOR_I18N_KEYS.filter((k) => k.startsWith('advisor.diag.'));
+    assert.deepEqual([...seenDiagKeys].sort(), [...declaredDiagKeys].sort());
+
+    // Every string literal matching advisor.* in cabinet_advisor.js must be listed in ADVISOR_I18N_KEYS
+    const src = fs.readFileSync(ADVISOR_SRC_PATH, 'utf8');
+    const literals = src.match(/'advisor\.[a-z0-9_.]+'/g) || [];
+    for (const raw of literals) {
+      const key = raw.slice(1, -1);
+      assert.ok(keySet.has(key), `unlisted literal key in cabinet_advisor.js: ${key}`);
+    }
+  });
+});
