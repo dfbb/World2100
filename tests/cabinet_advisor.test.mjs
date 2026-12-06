@@ -877,3 +877,155 @@ describe('9. Defensive partial and heterogeneous state handling', () => {
     }
   });
 });
+
+describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, and live interpolation', () => {
+  const extractVars = (str) => [...new Set(String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [])].sort();
+
+  it('provides all 101 ADVISOR_I18N_KEYS as non-empty strings across all 13 locales with exact placeholder parity to en', async () => {
+    const { SUPPORTED_LANGS } = await import('../js/i18n/index.js');
+    const { UI_COPY: enUi } = await import('../js/i18n/locales/en/ui.js');
+    assert.equal(SUPPORTED_LANGS.length, 13);
+    assert.equal(ADVISOR_I18N_KEYS.length, 101);
+
+    const enPlaceholders = new Map();
+    for (const key of ADVISOR_I18N_KEYS) {
+      assert.equal(typeof enUi[key], 'string', `Missing en UI key: ${key}`);
+      assert.ok(enUi[key].trim().length > 0, `Empty en UI key: ${key}`);
+      enPlaceholders.set(key, extractVars(enUi[key]));
+    }
+
+    const expectedPopoverParams = {
+      'advisor.exec_policy': ['{label}'],
+      'advisor.exec_tech': ['{label}'],
+      'advisor.exec_swiss_faction': ['{faction}'],
+      'advisor.exec_swiss_auto': [],
+      'advisor.warn_scandal_prob': ['{pct}'],
+      'advisor.margin_chip': ['{cliff}', '{margin}', '{metric}', '{val}'],
+      'advisor.goal_pill_crisis': ['{baseline}', '{goal}', '{layer}'],
+      'advisor.goal_pill_baseline': ['{goal}'],
+      'advisor.panel_aria': [],
+      'advisor.card_hint': [],
+      'advisor.urgency.urgent': [],
+      'advisor.urgency.advisory': [],
+      'advisor.urgency.steady': [],
+      'advisor.rec_badge': [],
+      'advisor.rec_alt': [],
+      'advisor.goal_label': [],
+      'advisor.baseline_label': [],
+      'advisor.layer.crisis': [],
+      'advisor.layer.warning': [],
+      'advisor.layer.baseline': [],
+    };
+    for (const [k, expectedVars] of Object.entries(expectedPopoverParams)) {
+      assert.deepEqual(enPlaceholders.get(k), expectedVars, `Unexpected en placeholder contract for ${k}`);
+    }
+
+    for (const { code } of SUPPORTED_LANGS) {
+      const { UI_COPY: locUi } = await import(`../js/i18n/locales/${code}/ui.js`);
+      assert.equal(Object.keys(locUi).length, 809, `${code}/ui.js expected 809 total UI keys (708 + 101)`);
+      for (const key of ADVISOR_I18N_KEYS) {
+        assert.equal(typeof locUi[key], 'string', `Missing ${code} UI key: ${key}`);
+        assert.ok(locUi[key].trim().length > 0, `Empty ${code} UI key: ${key}`);
+        assert.deepEqual(
+          extractVars(locUi[key]),
+          enPlaceholders.get(key),
+          `Placeholder mismatch for ${code}.${key}: got ${JSON.stringify(extractVars(locUi[key]))}, expected ${JSON.stringify(enPlaceholders.get(key))}`,
+        );
+      }
+    }
+  });
+
+  it('interpolates every emitted goalId, layer, domainKey, diagnosisKey, and holdKey with zero stray {var} across crisis/warning/baseline fixtures in sample & all 13 locales', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+
+    const scenarios = [
+      // All 6 crisis goals + all 29 alert diagnosis keys + baseline + hold cases
+      ['USA', (st) => { st.cumulativeDebt = 200; }],
+      ['FRA', (st) => { st.policies.budgetFocus = 'tax_haven'; st.policies.regimeTrack = 'commune'; }],
+      ['IND', (st) => { st.cumulativeDebt = 145; }],
+      ['BRA', (st) => { st.treasury = 10; st.policies.budgetFocus = 'welfare'; }],
+      ['FRA', (st) => { st.policies.budgetFocus = 'military'; st.economy = 38; }],
+      ['FRA', (st) => { st.policies.budgetFocus = 'industry'; st.ecology = 33; }],
+      ['USA', (st, ctx) => { ctx.globalNuclearWinter = 25; }],
+      ['FRA', (st) => { st.flags.add('at_war'); }],
+      ['FRA', (st, ctx) => { st.year = 2025; ctx.year = 2025; st.military = 18; }],
+      ['FRA', (st, ctx) => { st.year = 2025; ctx.year = 2025; st.hasNukes = false; ctx.doomsdayClock = 75; }],
+      ['TUV', (st, ctx) => { st.seaLevelRisk = true; st.year = 2055; ctx.year = 2055; }],
+      ['TUV', (st, ctx) => { st.seaLevelRisk = true; st.year = 2035; ctx.year = 2035; }],
+      ['FRA', (st) => { st.ecology = 30; }],
+      ['FRA', (st) => { st.ecology = 18; }],
+      ['FRA', (st) => { st.techLevels.robotics = 2; }],
+      ['FRA', (st) => { st.policies.diploStance = 'ally_bloc'; st.policies.secretProject = 'nuke'; }],
+      ['FRA', (st) => { st.policies.diploStance = 'isolation'; st.policies.budgetFocus = 'tax_haven'; }],
+      ['FRA', (st, ctx) => { st.year = 2024; ctx.year = 2024; st.flags.add('sanctioned'); }],
+      ['FRA', (st) => { st.prestige = 15; st.policies.diploStance = 'isolation'; }],
+      ['FRA', (st, ctx) => { ctx.doomsdayClock = 75; st.policies.diploStance = 'expansion'; }],
+      ['AFG', (st) => { st.stability = 18; }],
+      ['FRA', (st) => { st.stability = 29; }],
+      ['CHN', (st) => { st.liberty = 18; }],
+      ['FRA', (st) => { st.liberty = 29; st.policies.regimeTrack = 'strongman'; }],
+      ['FRA', (st) => { st.happiness = 28; }],
+      ['FRA', (st) => { st.policies.regimeTrack = 'strongman'; st.liberty = 72; }],
+      ['FRA', (st) => { st.policies.regimeTrack = 'oligarchy'; st.wonders.add('immortality'); }],
+      ['FRA', (st) => { st.activeUltimatums = { scholars: { issuedYear: 2019, deadlineYear: 2021 } }; }],
+      ['FRA', (st) => { st.factions.capitalists = 21; }],
+      ['FRA', (st) => { st.lastScandalYear = 2000; st.secretLedger = [{ year: 2000 }, { year: 2000 }, { year: 2000 }, { year: 2000 }]; }],
+      // Baseline + steady + broker soothe + broker restraint + singularity sprint
+      ['USA', () => {}],
+      ['JPN', (st, ctx) => { st.year = 2030; ctx.year = 2030; st.tech = 85; }],
+      ['CHE', (st) => { st.factions.workers = 32; st.swissFund = 40; st.secretLedger = []; }],
+      ['SAU', () => {}],
+      ['ETH', () => {}],
+      ['COL', () => {}],
+      ['DEU', (st) => { st.treasury = 500; st.pc = 20; st.techLevels = { ai: 5, biotech: 5, energy: 5, space: 5, robotics: 5 }; }],
+    ];
+
+    const outputs = scenarios.map(([iso3, mutate], idx) => {
+      const st = createCountryState(iso3, makeRng(500 + idx));
+      const ctx = { year: st.year };
+      mutate(st, ctx);
+      return buildAllCabinetAdvice(st, ctx);
+    });
+
+    const assertResolved = (lang, key, params = {}) => {
+      assert.ok(keySet.has(key), `Key not in ADVISOR_I18N_KEYS: ${key}`);
+      const renderedParams = params?.factionKey
+        ? { ...params, faction: i18n.t(params.factionKey) }
+        : params;
+      const text = i18n.t(key, renderedParams);
+      assert.notEqual(text, key, `[${lang}] raw key returned for ${key}`);
+      assert.ok(text.trim().length > 0, `[${lang}] empty translation for ${key}`);
+      assert.equal(
+        /\{[^}]+\}/.test(text),
+        false,
+        `[${lang}] unexpanded placeholder in ${key}: ${JSON.stringify(text)} with params ${JSON.stringify(renderedParams)}`,
+      );
+    };
+
+    try {
+      for (const { code } of i18n.SUPPORTED_LANGS) {
+        await i18n.setLang(code, { persist: false });
+        for (const all of outputs) {
+          assertResolved(code, `advisor.goal.${all.goal.goalId}`);
+          assertResolved(code, `advisor.goal.${all.goal.baselineGoalId}`);
+          assertResolved(code, `advisor.layer.${all.goal.layer}`);
+          for (const a of all.goal.alerts) {
+            assertResolved(code, a.diagnosisKey, a.diagnosisParams);
+          }
+          for (const role of ADVISOR_ROLES) {
+            const m = all.byRole[role];
+            assertResolved(code, m.domainKey);
+            assertResolved(code, m.diagnosisKey, m.diagnosisParams);
+            assertResolved(code, `advisor.urgency.${m.urgency}`);
+            if (m.holdKey) {
+              assertResolved(code, m.holdKey, m.holdParams);
+            }
+          }
+        }
+      }
+    } finally {
+      await i18n.setLang('zh-CN', { persist: false });
+    }
+  });
+});
