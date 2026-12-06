@@ -929,30 +929,32 @@ function countActiveNations(world) {
 }
 
 function countChronicles(st, world) {
+  const seenHeadlines = new Set();
+  let worldCount = 0;
+  const worldLogs = Array.isArray(world?.worldLog) ? world.worldLog : [];
+  for (const item of worldLogs) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'world_headline') {
+      const dedupKey = `${item.year}:${item.eventId || ''}`;
+      if (seenHeadlines.has(dedupKey)) continue;
+      seenHeadlines.add(dedupKey);
+    }
+    worldCount += 1;
+  }
   const playerLogs = Array.isArray(st?.historyLog) ? st.historyLog : [];
   let playerCount = 0;
-  const worldSeen = new Set();
   for (const item of playerLogs) {
-    if (!item) continue;
+    if (!item || typeof item !== 'object') continue;
     if (item.kind === 'world_headline') {
-      worldSeen.add(`${item.year}:${item.eventId || ''}`);
+      const dedupKey = `${item.year}:${item.eventId || ''}`;
+      if (!seenHeadlines.has(dedupKey)) {
+        seenHeadlines.add(dedupKey);
+        worldCount += 1;
+      }
     } else {
       playerCount += 1;
     }
   }
-  const worldLogs = Array.isArray(world?.worldLog) ? world.worldLog : [];
-  let worldCount = 0;
-  for (const item of worldLogs) {
-    if (!item) continue;
-    if (item.kind === 'world_headline') {
-      const dedupKey = `${item.year}:${item.eventId || ''}`;
-      if (worldSeen.has(dedupKey)) {
-        worldSeen.delete(dedupKey);
-      }
-    }
-    worldCount += 1;
-  }
-  worldCount += worldSeen.size;
   return { playerCount, worldCount };
 }
 
@@ -1348,6 +1350,14 @@ export function syncGameHudFx(appEl, modalRoot, vm, opts = {}) {
   for (const [mood, pct] of Object.entries(nextSnap.moodLegend)) {
     const prevPct = prevSnap.moodLegend[mood] ?? pct;
     rollItems.push([`moodLegend:${mood}`, prevPct, pct, false]);
+  }
+
+  if ((reduced || stepping) && state.activeRolls.size > 0) {
+    for (const [key, roll] of state.activeRolls) {
+      state.rollDisplays.set(key, roll.to);
+      updateNumElements(appEl, key, roll.to, 0);
+    }
+    state.activeRolls.clear();
   }
 
   for (const [key, prevVal, nextVal, isCompact] of rollItems) {

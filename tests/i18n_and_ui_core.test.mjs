@@ -1842,6 +1842,46 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     prosperityTab.dispatchEvent({ type: 'click', target: prosperityTab, bubbles: true });
     assert.equal(doc.body.querySelector('.official-bubble.is-preview'), null, 'Outside document click must dismiss preview bubble even without touchArm');
 
+    // Clicking blank space inside popover clears touch arm & hides preview bubble while keeping popover open
+    budgetMenuBtn.dispatchEvent({ type: 'click', target: budgetMenuBtn, bubbles: true });
+    readyChip.dispatchEvent({ type: 'pointerdown', target: readyChip, pointerType: 'touch', bubbles: true });
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: 'touch', bubbles: true });
+    assert.equal(readyChip.classList.contains('is-touch-armed'), true);
+    assert.ok(doc.body.querySelector('.official-bubble.is-preview'));
+    const panelHead = appEl.querySelector('[data-policy-panel="budgetFocus"] .quick-popover-head');
+    assert.ok(panelHead);
+    panelHead.dispatchEvent({ type: 'click', target: panelHead, pointerType: 'touch', bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Clicking blank popover area must keep popover open');
+    assert.equal(readyChip.classList.contains('is-touch-armed'), false, 'Clicking blank popover area must clear touch arm');
+    assert.equal(doc.body.querySelector('.official-bubble.is-preview'), null, 'Clicking blank popover area must dismiss preview bubble');
+
+    // Switching to another policy tab clears prior touch arm & stale preview bubble
+    readyChip.dispatchEvent({ type: 'pointerdown', target: readyChip, pointerType: 'touch', bubbles: true });
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: 'touch', bubbles: true });
+    assert.equal(readyChip.classList.contains('is-touch-armed'), true);
+    const diploMenuBtn = appEl.querySelector('[data-policy-menu="diploStance"]');
+    assert.ok(diploMenuBtn);
+    diploMenuBtn.dispatchEvent({ type: 'click', target: diploMenuBtn, pointerType: 'touch', bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Switching tab must keep popover open');
+    assert.equal(readyChip.classList.contains('is-touch-armed'), false, 'Switching policy tab must clear previous tab touch arm');
+    assert.equal(doc.body.querySelector('.official-bubble.is-preview'), null, 'Switching policy tab must dismiss stale preview bubble');
+
+    // Hybrid device: keyboard activation (detail === 0, pointerType === '') after touch executes on first press
+    budgetMenuBtn.dispatchEvent({ type: 'click', target: budgetMenuBtn, pointerType: 'touch', bubbles: true });
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: '', detail: 0, bubbles: true });
+    assert.equal(policySwitches, 2, 'Keyboard Enter/Space click after touch must activate immediately without arming');
+    assert.equal(readyChip.classList.contains('is-touch-armed'), false);
+
+    // Hybrid device: mouse pointerover after touch unlocks hover preview and resets lastPointerType
+    readyChip.dispatchEvent({ type: 'pointerdown', target: readyChip, pointerType: 'touch', bubbles: true });
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, pointerType: 'touch', bubbles: true });
+    panelHead.dispatchEvent({ type: 'click', target: panelHead, pointerType: 'touch', bubbles: true });
+    currentChip.dispatchEvent({ type: 'pointerover', target: currentChip, pointerType: 'mouse', bubbles: true });
+    await new Promise((r) => setTimeout(r, 260));
+    assert.ok(doc.body.querySelector('.official-bubble.is-preview'), 'Mouse pointerover after touch must restore hover preview bubble');
+    readyChip.dispatchEvent({ type: 'click', target: readyChip, bubbles: true });
+    assert.equal(policySwitches, 3, 'Mouse pointerover must clear sticky touch state so mouse click activates directly');
+
     // Escape and outside-click close popover; remounting / leaving to home cleans up document listeners without leak
     const listenersDuringGame = doc.getListenerCount('click') + doc.getListenerCount('keydown');
     assert.ok(listenersDuringGame >= 2, 'Expected active document listeners during game');

@@ -1103,6 +1103,75 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     await i18n.setLang('zh-CN');
   });
 
+  it('snaps in-flight counter rolls immediately when reducedMotion enables mid-roll and deduplicates duplicate worldLog headlines', async () => {
+    await i18n.initI18n('en');
+    const { appEl, modalRoot, makeElement } = createStubDom();
+    const { nodes } = attachGameHudNodes(appEl, makeElement);
+    const worldCountEl = makeElement('bdi');
+    worldCountEl.setAttribute('data-num-key', 'chronicleWorldCount');
+    worldCountEl.textContent = '0';
+    appEl.appendChild(worldCountEl);
+
+    let fakeNow = 1000;
+    let nextRafId = 1;
+    const rafQueue = new Map();
+    const raf = (fn) => {
+      const id = nextRafId++;
+      rafQueue.set(id, fn);
+      return id;
+    };
+    const cancelRaf = (id) => {
+      rafQueue.delete(id);
+    };
+    const opts = { nowFn: () => fakeNow, raf, cancelRaf };
+
+    const baseWorld = {
+      worldLog: [
+        { year: 2001, kind: 'world_headline', eventId: 'evt_dup' },
+        { year: 2001, kind: 'world_headline', eventId: 'evt_dup' },
+        { year: 2001, kind: 'war_start', attacker: 'AAA', defender: 'BBB' },
+      ],
+    };
+    syncGameHudFx(appEl, modalRoot, makeGameVm({
+      st: { year: 2001, pc: 10, historyLog: [{ year: 2001, kind: 'world_headline', eventId: 'evt_dup' }] },
+      world: baseWorld,
+      yearClock: { year: 2001, running: false, ended: false, baseProgress: 0, startedAt: null, durationMs: 2500, speed: 1 },
+      reducedMotion: false,
+    }), opts);
+
+    // Advance year with pc jump to start an active counter roll, and add duplicate world_headline inside worldLog
+    fakeNow = 1100;
+    const nextWorld = {
+      worldLog: [
+        ...baseWorld.worldLog,
+        { year: 2002, kind: 'world_headline', eventId: 'evt_two' },
+        { year: 2002, kind: 'world_headline', eventId: 'evt_two' },
+      ],
+    };
+    syncGameHudFx(appEl, modalRoot, makeGameVm({
+      st: { year: 2002, pc: 60, historyLog: [{ year: 2001, kind: 'world_headline', eventId: 'evt_dup' }] },
+      world: nextWorld,
+      yearClock: { year: 2002, running: false, ended: false, baseProgress: 0, startedAt: null, durationMs: 2500, speed: 1 },
+      reducedMotion: false,
+    }), opts);
+    assert.ok(rafQueue.size > 0, 'Expected active rAF for in-flight pc roll');
+
+    // Toggle reducedMotion mid-roll without changing numeric values: in-flight rolls must snap & stop rAF immediately
+    fakeNow = 1160;
+    syncGameHudFx(appEl, modalRoot, makeGameVm({
+      st: { year: 2002, pc: 60, historyLog: [{ year: 2001, kind: 'world_headline', eventId: 'evt_dup' }] },
+      world: nextWorld,
+      yearClock: { year: 2002, running: false, ended: false, baseProgress: 0, startedAt: null, durationMs: 2500, speed: 1 },
+      reducedMotion: true,
+    }), opts);
+    assert.equal(rafQueue.size, 0, 'Enabling reducedMotion mid-roll must stop pending rAF loop immediately');
+    assert.equal(nodes.pc.textContent, '60', 'In-flight pc counter must snap immediately to target 60');
+    assert.equal(worldCountEl.textContent, '3', 'Duplicate world_headline entries inside worldLog must deduplicate to 3');
+
+    resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
+  });
+
   it('is completely safe when DOM globals are absent in headless Node and contains zero Chinese or physical left/right styles', () => {
     assert.equal(ensureHudFxStage(null, null), null);
     assert.doesNotThrow(() => {

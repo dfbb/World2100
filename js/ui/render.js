@@ -2435,7 +2435,12 @@ function bindGameScreenDelegation(appEl, uiState) {
   };
 
   const onAppPointerOver = (evt) => {
-    if (evt?.pointerType === 'touch' || uiState.lastPointerType === 'touch') return;
+    if (evt?.pointerType === 'touch') return;
+    if (evt?.pointerType) {
+      uiState.lastPointerType = evt.pointerType;
+    } else if (uiState.lastPointerType === 'touch') {
+      return;
+    }
     const vm = uiState.vmRef.current;
     if (vm?.screen !== 'game' || !vm?.st) return;
     const ctrl = resolveBubbleControl(evt?.target);
@@ -2453,7 +2458,12 @@ function bindGameScreenDelegation(appEl, uiState) {
   };
 
   const onAppPointerOut = (evt) => {
-    if (evt?.pointerType === 'touch' || uiState.lastPointerType === 'touch') return;
+    if (evt?.pointerType === 'touch') return;
+    if (evt?.pointerType) {
+      uiState.lastPointerType = evt.pointerType;
+    } else if (uiState.lastPointerType === 'touch') {
+      return;
+    }
     if (!uiState.hoveredTarget) return;
     const rel = evt?.relatedTarget;
     if (rel && typeof uiState.hoveredTarget.contains === 'function' && uiState.hoveredTarget.contains(rel)) {
@@ -2487,7 +2497,11 @@ function bindGameScreenDelegation(appEl, uiState) {
   const onAppClick = (evt) => {
     const target = evt?.target;
     if (!target) return;
-    if (evt?.pointerType) uiState.lastPointerType = evt.pointerType;
+    if (evt?.pointerType) {
+      uiState.lastPointerType = evt.pointerType;
+    } else if (evt?.detail === 0) {
+      uiState.lastPointerType = '';
+    }
     const panelEl = appEl.querySelector?.('[data-hud="quick-policy-panel"]');
     if (panelEl && typeof panelEl.contains === 'function' && panelEl.contains(target)) {
       uiState.lastPanelClickEvt = evt;
@@ -2561,17 +2575,20 @@ function bindGameScreenDelegation(appEl, uiState) {
       return;
     }
 
-    if (!actionEl) return;
+    if (!actionEl) {
+      uiState.hoveredTarget = null;
+      hideOfficialBubble(appEl, false);
+      return;
+    }
 
     const policyMenuBtn = target.closest?.('[data-policy-menu]');
     if (policyMenuBtn) {
       const nextKey = policyMenuBtn.dataset?.policyMenu || policyMenuBtn.getAttribute?.('data-policy-menu');
       const next = uiState.activePolicyMenu === nextKey ? null : nextKey;
       setActivePolicyMenu(appEl, uiState, next);
-      if (!next) {
-        clearTouchArm(appEl, uiState);
-        hideOfficialBubble(appEl, false);
-      }
+      uiState.hoveredTarget = null;
+      clearTouchArm(appEl, uiState);
+      hideOfficialBubble(appEl, false);
       return;
     }
 
@@ -2837,7 +2854,7 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
 
   for (const slotId of ['budgetFocus', 'diploStance', 'regimeTrack', 'secretProject']) {
     const slot = POLICY_SLOTS[slotId];
-    const curVal = st.policies?.[slotId] || slot.options?.[0]?.id || '';
+    const curVal = st.policies?.[slotId] || Object.keys(slot.options || {})[0] || '';
     const headIconKey = resolveActionIconKey(slotId, curVal);
     const headStrong = appEl.querySelector?.(`[data-policy-panel="${slotId}"] .quick-popover-head strong`);
     if (headStrong && headStrong.getAttribute?.('data-qp-icon') !== headIconKey) {
