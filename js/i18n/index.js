@@ -163,24 +163,49 @@ const UN_COUNTRY_OVERRIDES = {
   },
 };
 
-let currentLang = 'zh-CN';
+let currentLang = 'en';
 
-function normalizeLangCode(rawCode) {
-  if (!rawCode || typeof rawCode !== 'string') return 'zh-CN';
+/**
+ * Match a raw BCP-47 locale tag to one of the 13 supported codes, or null if unmatched.
+ * @param {string} rawCode
+ * @returns {string|null}
+ */
+export function matchSupportedLang(rawCode) {
+  if (!rawCode || typeof rawCode !== 'string') return null;
   const trimmed = rawCode.trim();
+  if (!trimmed) return null;
   if (LANG_MAP.has(trimmed)) return trimmed;
-  const lower = trimmed.toLowerCase();
+  const lower = trimmed.toLowerCase().replace(/_/g, '-');
   if (LANG_LOWER_MAP.has(lower)) return LANG_LOWER_MAP.get(lower);
 
-  if (lower.startsWith('zh')) {
-    if (lower.includes('tw') || lower.includes('hk') || lower.includes('mo') || lower.includes('hant')) {
-      return 'zh-TW';
-    }
-    return 'zh-CN';
+  if (lower === 'zh' || lower.startsWith('zh-')) {
+    if (/(?:^|-)hans(?:-|$)/.test(lower)) return 'zh-CN';
+    return /(?:^|-)(tw|hk|mo|hant)(?:-|$)/.test(lower) ? 'zh-TW' : 'zh-CN';
   }
-  const base = lower.split(/[-_]/)[0];
+  const base = lower.split('-')[0];
   if (LANG_LOWER_MAP.has(base)) return LANG_LOWER_MAP.get(base);
+  return null;
+}
+
+/**
+ * Detect preferred supported locale from browser navigator languages, falling back to 'en'.
+ * @param {{ languages?: readonly string[], language?: string, userLanguage?: string } | null} [nav]
+ * @returns {string}
+ */
+export function detectBrowserLang(nav = (typeof navigator !== 'undefined' ? navigator : null)) {
+  if (!nav || typeof nav !== 'object') return 'en';
+  const candidates = Array.isArray(nav.languages) ? [...nav.languages] : [];
+  if (nav.language) candidates.push(nav.language);
+  if (nav.userLanguage) candidates.push(nav.userLanguage);
+  for (const item of candidates) {
+    const matched = matchSupportedLang(item);
+    if (matched) return matched;
+  }
   return 'en';
+}
+
+function normalizeLangCode(rawCode) {
+  return matchSupportedLang(rawCode) || 'en';
 }
 
 function readStoredLang() {
@@ -405,25 +430,29 @@ function lruSet(key, val) {
  * @returns {Promise<string>}
  */
 export async function initI18n(preferredLang) {
-  let target = preferredLang;
-  if (!target) {
-    target = readStoredLang();
+  let code = null;
+  if (preferredLang) {
+    code = normalizeLangCode(preferredLang);
+  } else {
+    code = matchSupportedLang(readStoredLang());
   }
-  if (!target && typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigator.language) {
-    target = navigator.language;
+  if (!code && typeof window !== 'undefined' && typeof navigator !== 'undefined') {
+    code = detectBrowserLang(navigator);
   }
-  const code = normalizeLangCode(target || 'zh-CN');
-  await setLang(code);
-  return code;
+  const resolved = code || 'en';
+  await setLang(resolved, { persist: false });
+  return resolved;
 }
 
 /**
  * Switch active language dynamically, ensuring English fallback remains loaded.
  * Updates <html lang dir> and persists choice to localStorage when available.
  * @param {string} code
+ * @param {{ persist?: boolean }} [options]
  * @returns {Promise<string>}
  */
-export async function setLang(code) {
+export async function setLang(code, options = {}) {
+  const { persist = true } = options;
   const normalized = normalizeLangCode(code);
   await loadLocaleBundle('en');
   if (normalized !== 'en') {
@@ -432,7 +461,9 @@ export async function setLang(code) {
   currentLang = normalized;
   const meta = LANG_MAP.get(normalized) || LANG_MAP.get('en');
   applyDocumentLocale(meta);
-  writeStoredLang(meta.code);
+  if (persist) {
+    writeStoredLang(meta.code);
+  }
   return meta.code;
 }
 

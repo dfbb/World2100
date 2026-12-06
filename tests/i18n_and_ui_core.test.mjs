@@ -218,6 +218,79 @@ describe('i18n core, 13-language metadata, RTL switching, and 193-country names'
     }
   });
 
+  it('detects browser locale with navigator.languages order, en fallback, and early HTML script', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    assert.equal(typeof i18n.detectBrowserLang, 'function');
+    assert.equal(i18n.detectBrowserLang({ languages: ['zh-HK', 'en-US'], language: 'zh-HK' }), 'zh-TW');
+    assert.equal(i18n.detectBrowserLang({ languages: ['zh-Hans-SG'], language: 'zh-Hans-SG' }), 'zh-CN');
+    assert.equal(i18n.detectBrowserLang({ languages: ['sv-SE', 'fr-CA', 'en-US'], language: 'sv-SE' }), 'fr');
+    assert.equal(i18n.detectBrowserLang({ languages: ['ar-EG'], language: 'ar-EG' }), 'ar');
+    assert.equal(i18n.detectBrowserLang({ languages: ['sv-SE', 'pl-PL'], language: 'sv-SE' }), 'en');
+    assert.equal(i18n.detectBrowserLang({ language: 'ja-JP' }), 'ja');
+    assert.equal(i18n.detectBrowserLang({ language: 'th-TH' }), 'en');
+    assert.equal(i18n.detectBrowserLang(null), 'en');
+
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    assert.match(indexHtml, /<html\s+lang="en"\s+dir="ltr">/);
+    assert.ok(indexHtml.includes('navigator.languages'), 'index.html should run early browser-locale detection');
+
+    // initI18n() follows browser language without locking it into localStorage; explicit setLang persists
+    const mockDoc = createMockDocument();
+    const store = new Map();
+    const mockStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+    };
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevStorage = globalThis.localStorage;
+    const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    globalThis.document = mockDoc;
+    globalThis.window = {};
+    globalThis.localStorage = mockStorage;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { languages: ['sv-SE', 'ar-SA'], language: 'sv-SE' },
+    });
+    try {
+      const detected = await i18n.initI18n();
+      assert.equal(detected, 'ar');
+      assert.equal(mockDoc.documentElement.lang, 'ar');
+      assert.equal(mockDoc.documentElement.dir, 'rtl');
+      assert.equal(store.get('world2100_lang'), undefined, 'auto-detected locale must not lock localStorage');
+
+      // Unknown browser locale falls back to en
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { languages: ['sv-SE', 'fi-FI'], language: 'sv-SE' },
+      });
+      const fallback = await i18n.initI18n();
+      assert.equal(fallback, 'en');
+      assert.equal(mockDoc.documentElement.lang, 'en');
+      assert.equal(mockDoc.documentElement.dir, 'ltr');
+
+      // Explicit setLang persists and overrides browser locale on reload
+      await i18n.setLang('de');
+      assert.equal(store.get('world2100_lang'), 'de');
+      const persisted = await i18n.initI18n();
+      assert.equal(persisted, 'de');
+
+      // Corrupted/unsupported localStorage value falls back to browser detection (then en)
+      store.set('world2100_lang', 'xx-INVALID');
+      const recovered = await i18n.initI18n();
+      assert.equal(recovered, 'en');
+    } finally {
+      if (prevDoc === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc;
+      if (prevWin === undefined) delete globalThis.window;
+      else globalThis.window = prevWin;
+      if (prevStorage === undefined) delete globalThis.localStorage;
+      else globalThis.localStorage = prevStorage;
+      if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+      else delete globalThis.navigator;
+    }
+  });
+
   it('resolves non-empty countryName for all 193 UN members across languages', async () => {
     const i18n = await import('../js/i18n/index.js');
     await i18n.initI18n('zh-CN');

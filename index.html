@@ -1,9 +1,43 @@
 <!DOCTYPE html>
-<html lang="zh-CN" dir="ltr">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="world2100-m2-art" content="true" />
+  <script>
+    (() => {
+      try {
+        const supported = new Set(['en', 'es', 'pt', 'fr', 'ja', 'ko', 'de', 'hi', 'id', 'ar', 'ru']);
+        const match = (raw) => {
+          if (!raw || typeof raw !== 'string') return null;
+          const lower = raw.trim().toLowerCase().replace(/_/g, '-');
+          if (!lower) return null;
+          if (lower === 'zh' || lower.startsWith('zh-')) {
+            if (/(?:^|-)hans(?:-|$)/.test(lower)) return 'zh-CN';
+            return /(?:^|-)(tw|hk|mo|hant)(?:-|$)/.test(lower) ? 'zh-TW' : 'zh-CN';
+          }
+          const base = lower.split('-')[0];
+          return supported.has(base) ? base : null;
+        };
+        let stored = null;
+        try { stored = window.localStorage && window.localStorage.getItem('world2100_lang'); } catch {}
+        let lang = match(stored);
+        if (!lang && typeof navigator !== 'undefined') {
+          const list = Array.isArray(navigator.languages) ? [...navigator.languages] : [];
+          if (navigator.language) list.push(navigator.language);
+          if (navigator.userLanguage) list.push(navigator.userLanguage);
+          for (const item of list) {
+            lang = match(item);
+            if (lang) break;
+          }
+        }
+        const resolved = lang || 'en';
+        const root = document.documentElement;
+        root.lang = resolved;
+        root.dir = resolved === 'ar' ? 'rtl' : 'ltr';
+      } catch {}
+    })();
+  </script>
   <title>World 2100 · Century Statecraft Simulator</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23163b8a' stroke='%23e8b04b' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='19' fill='%2338bdf8' stroke='%23f8faff' stroke-width='2.5'/%3E%3Cellipse cx='32' cy='32' rx='9' ry='19' fill='none' stroke='%23163b8a' stroke-width='2'/%3E%3Cline x1='13' y1='32' x2='51' y2='32' stroke='%23163b8a' stroke-width='2'/%3E%3Cpath d='M25 18 L32 8 L39 18 Z' fill='%23f6d573'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/main.css" />
