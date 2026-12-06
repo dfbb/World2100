@@ -373,6 +373,16 @@ export function computeYearProgressPct(yearClock, nowMs) {
     return clamp(base * 100, 0, 100);
   }
 
+  if (
+    yearClock.startedAt === null
+    || yearClock.startedAt === undefined
+    || yearClock.startedAt === ''
+    || yearClock.durationMs === null
+    || yearClock.durationMs === undefined
+    || yearClock.durationMs === ''
+  ) {
+    return clamp(base * 100, 0, 100);
+  }
   const startedAt = Number(yearClock.startedAt);
   const durationMs = Number(yearClock.durationMs);
   const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : defaultNowMs();
@@ -1158,7 +1168,7 @@ function spawnCombatFloatEl(state, doc, modalRoot, win, {
   const x = clamp(rawX, 8, Math.max(8, vw - estW - 8));
   const y = clamp(rawY, 8, Math.max(8, vh - estH - 8));
 
-  setStyleProp(floatEl, 'position', 'fixed');
+  setStyleProp(floatEl, 'position', 'absolute');
   setStyleProp(floatEl, 'insetInlineStart', '0px');
   setStyleProp(floatEl, 'insetBlockStart', '0px');
   setStyleProp(floatEl, 'pointerEvents', 'none');
@@ -1724,7 +1734,7 @@ export function showOfficialBubble(appEl, modalRoot, model, mode = 'preview', an
     const x = clamp(rawX, 8, Math.max(8, vw - bw - 8));
     const y = clamp(rawY, 8, Math.max(8, vh - bh - 8));
     bubble.setAttribute?.('data-arrow', arrow);
-    setStyleProp(bubble, 'position', 'fixed');
+    setStyleProp(bubble, 'position', 'absolute');
     setStyleProp(bubble, 'insetInlineStart', '0px');
     setStyleProp(bubble, 'insetBlockStart', '0px');
     setStyleProp(bubble, 'pointerEvents', 'none');
@@ -1895,6 +1905,7 @@ export function animateEndEntrance(appEl, vm, opts = {}) {
   const endKey = opts.endKey
     || `${st.iso3 || 'UN'}:${vm.runToken ?? 0}:${st.year ?? 2100}:${st.dead ? 1 : 0}:${st.choiceCount ?? 0}`;
   if (state.endAnimatedKey === endKey) return;
+  resetHudFx(appEl);
   state.endAnimatedKey = endKey;
 
   const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion(appEl);
@@ -1913,7 +1924,9 @@ export function animateEndEntrance(appEl, vm, opts = {}) {
     if (!key) continue;
     const fmt = el.dataset?.numFmt || el.getAttribute?.('data-num-fmt') || 'int';
     const rawTarget = el.dataset?.numTarget ?? el.getAttribute?.('data-num-target');
-    let target = Number(rawTarget);
+    let target = (rawTarget !== null && rawTarget !== undefined && String(rawTarget).trim() !== '')
+      ? Number(rawTarget)
+      : NaN;
     if (!Number.isFinite(target)) {
       const m = String(el.textContent || '').match(/-?\d+(?:\.\d+)?/);
       target = m ? Number(m[0]) : NaN;

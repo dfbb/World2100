@@ -450,6 +450,16 @@ describe('hud_fx.js pure helpers', () => {
       computeYearProgressPct({ running: true, baseProgress: 0.5, startedAt: 5000, durationMs: 2500 }, 12000),
       100,
     );
+
+    // Null or missing startedAt while running falls back to baseProgress * 100 instead of Number(null) === 0
+    assert.equal(
+      computeYearProgressPct({ running: true, baseProgress: 0.4, startedAt: null, durationMs: 2500 }, 10000),
+      40,
+    );
+    assert.equal(
+      computeYearProgressPct({ running: true, baseProgress: 0.4, startedAt: undefined, durationMs: 2500 }, 10000),
+      40,
+    );
   });
 
   it('interpolateRollValue steps monotonically with zero decimals for small integers and interpolates compact floats smoothly', () => {
@@ -616,6 +626,7 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     assert.equal(bubble.getAttribute('role'), 'status');
     assert.equal(bubble.getAttribute('aria-live'), 'polite');
     assert.equal(bubble.getAttribute('dir'), 'rtl');
+    assert.equal(bubble.style.getPropertyValue('position'), 'absolute', 'Bubble must position relative to .hud-fx-stage[dir="ltr"], never fixed viewport');
     assert.equal(card.classList.contains('is-speaking'), true);
     assert.equal(bubble._innerHTML.includes('official-bubble__portrait'), false, 'Desktop anchored bubble should not render mini-portrait');
 
@@ -631,6 +642,7 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     assert.equal(floats.length, 1);
     assert.equal(floats[0].getAttribute('aria-hidden'), 'true');
     assert.equal(floats[0].getAttribute('dir'), 'rtl');
+    assert.equal(floats[0].style.getPropertyValue('position'), 'absolute', 'Combat float must position relative to .hud-fx-stage[dir="ltr"], never fixed viewport');
 
     // Narrow viewport (<= 1120px) falls back to 36x48 3:4 mini-portrait floating bubble
     const narrow = createStubDom({ vw: 390, vh: 844 });
@@ -969,6 +981,102 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
 
     resetHudFx(appEl);
     t.mock.timers.reset();
+    await i18n.setLang('zh-CN');
+  });
+
+  it('animateEndEntrance clears game-phase yearClock, rollDisplays, floats, and bubbles on game->end transition and parses textContent fallback without data-num-target', async () => {
+    await i18n.initI18n('en');
+    const { doc, appEl, modalRoot, makeElement } = createStubDom();
+    const { nodes } = attachGameHudNodes(appEl, makeElement);
+
+    let fakeNow = 1000;
+    let nextRafId = 1;
+    const rafQueue = new Map();
+    const raf = (fn) => {
+      const id = nextRafId++;
+      rafQueue.set(id, fn);
+      return id;
+    };
+    const cancelRaf = (id) => {
+      rafQueue.delete(id);
+    };
+    const flushOneRaf = () => {
+      const first = rafQueue.entries().next();
+      if (first.done) return false;
+      const [id, fn] = first.value;
+      rafQueue.delete(id);
+      fn(fakeNow);
+      return true;
+    };
+    const opts = { nowFn: () => fakeNow, raf, cancelRaf };
+
+    // Simulate active game frame with running yearClock, active powerRank=12, live combat float, and live preview bubble
+    syncGameHudFx(appEl, modalRoot, makeGameVm({
+      st: { year: 2099, powerRank: 12, treasury: 100 },
+      yearClock: { year: 2099, running: true, ended: false, baseProgress: 0.1, startedAt: 1000, durationMs: 2500, speed: 1 },
+    }), opts);
+    emitAnchorWarnFloat(appEl, modalRoot, '[data-num-key="pc"]', '! PC', 'en');
+    const gameBtn = makeElement('button');
+    gameBtn._rect = { left: 240, top: 240, width: 90, height: 32, right: 330, bottom: 272 };
+    appEl.appendChild(gameBtn);
+    const model = buildPolicyBriefModel(makeGameVm().st, 'budgetFocus', 'industry');
+    showOfficialBubble(appEl, modalRoot, model, 'preview', gameBtn, makeGameVm());
+
+    const stage = doc.getElementById('hud-fx-root').querySelector('.hud-fx-stage');
+    assert.equal(stage.querySelectorAll('.combat-float').length, 1);
+    assert.ok(stage.querySelector('.official-bubble'));
+
+    // Replace game nodes in appEl with end screen nodes (NO resetHudFx called by caller; NO data-num-target attribute)
+    appEl.children.length = 0;
+    const endScore = makeElement('bdi');
+    endScore.setAttribute('data-num-key', 'reviewScore:economy');
+    endScore.textContent = '92';
+    const endRank = makeElement('bdi');
+    endRank.setAttribute('data-num-key', 'powerRank');
+    endRank.setAttribute('data-num-fmt', 'rank');
+    endRank.textContent = '#4';
+    appEl.appendChild(endScore);
+    appEl.appendChild(endRank);
+    void nodes;
+
+    const endVm = {
+      screen: 'end',
+      runToken: 1,
+      reducedMotion: false,
+      st: { iso3: 'CHN', year: 2100, dead: false, choiceCount: 25 },
+    };
+
+    fakeNow = 2000;
+    animateEndEntrance(appEl, endVm, opts);
+
+    // Must have cleared stale game float & bubble immediately, and seeded both end counters from 0 (not 12!)
+    assert.equal(stage.querySelectorAll('.combat-float').length, 0);
+    assert.equal(stage.querySelector('.official-bubble'), null);
+    assert.equal(endScore.textContent, '0');
+    assert.equal(endRank.textContent, '#0');
+    assert.ok(rafQueue.size > 0);
+
+    // Mid-way through 550ms end entrance roll: endScore parses 92 from textContent fallback and rolls upward from 0
+    fakeNow = 2280;
+    flushOneRaf();
+    const midScore = Number(endScore.textContent);
+    const midRank = Number(endRank.textContent.replace('#', ''));
+    assert.ok(midScore > 0 && midScore < 92, `Expected textContent fallback roll 0->92, got ${midScore}`);
+    assert.ok(midRank >= 0 && midRank <= 4, `Expected powerRank to roll from 0->4 (not stale 12), got ${midRank}`);
+
+    // Finish roll: rAF must auto-stop completely (not kept alive forever by stale game yearClock)
+    fakeNow = 2700;
+    let guard = 0;
+    while (rafQueue.size > 0 && guard < 10) {
+      fakeNow += 100;
+      flushOneRaf();
+      guard += 1;
+    }
+    assert.equal(endScore.textContent, '92');
+    assert.equal(endRank.textContent, '#4');
+    assert.equal(rafQueue.size, 0, 'rAF loop must auto-stop cleanly when end entrance finishes');
+
+    resetHudFx(appEl);
     await i18n.setLang('zh-CN');
   });
 
