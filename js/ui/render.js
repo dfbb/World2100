@@ -41,9 +41,11 @@ import {
   computePolicyPcCost,
   buildPolicyBriefModel,
   buildTechBriefModel,
+  buildTechBriefBadge,
   buildSwissBriefModel,
   formatSignedNumber,
 } from './policy_brief.js';
+import { isSfxEnabled } from './sfx_bridge.js';
 import {
   ADVISOR_ROLES,
   buildAllCabinetAdvice,
@@ -317,6 +319,7 @@ function renderHomeScreen(vm) {
   const filtered = filterCountries(regionFilter, searchQuery);
   const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
   const fxEnabled = vm.fxEnabled !== false;
+  const sfxEnabled = vm.sfxEnabled !== undefined ? Boolean(vm.sfxEnabled) : isSfxEnabled();
   const classroom = Boolean(vm.classroomMode);
   const allLangsReady = SUPPORTED_LANGS.every((l) => l.m1Ready || l.m3Ready);
 
@@ -342,6 +345,7 @@ function renderHomeScreen(vm) {
     + '<div class="home-toolbar">'
     + buildLangSelectHtml(lang)
     + `<button id="btn-fx" type="button" class="dq-btn dq-btn--ghost" data-action="toggle-fx" aria-pressed="${fxEnabled ? 'true' : 'false'}">${escapeHtml(t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off'))}</button>`
+    + `<button id="btn-sfx" type="button" class="dq-btn dq-btn--ghost" data-action="toggle-sfx" aria-pressed="${sfxEnabled ? 'true' : 'false'}">${escapeHtml(t(sfxEnabled ? 'ui.theme_sfx_on' : 'ui.theme_sfx_off'))}</button>`
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-motion">${escapeHtml(t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off'))}</button>`
     + '</div>'
     + '</div>'
@@ -557,6 +561,57 @@ function renderTechRowActionHtml(st, trackId, year) {
   return `<button type="button" class="${cls}" data-upgrade-tech="${escapeHtml(trackId)}"${ariaDis}>${escapeHtml(label)}</button>`;
 }
 
+function renderInlineSynergyBadgeHtml(badge) {
+  if (!badge || !badge.labelKey) return '';
+  const tone = badge.tone === 'pos' || badge.tone === 'neg' ? badge.tone : 'mixed';
+  const deltasHtml = (Array.isArray(badge.netDeltas) ? badge.netDeltas : [])
+    .slice(0, 2)
+    .map((d) => {
+      const polarity = resolveDeltaPolarity(d.metric, d.value, {});
+      const label = shortMetricLabel(`metric.${d.metric}`);
+      const signed = formatSignedNumber(d.value);
+      return `<span class="inline-syn-delta is-${escapeHtml(polarity)}">${escapeHtml(label)} <bdi dir="ltr">${escapeHtml(signed)}</bdi></span>`;
+    })
+    .join('');
+  return (
+    `<span class="inline-syn-badge is-${escapeHtml(tone)}" data-synergy-badge="${escapeHtml(badge.kind || '')}" data-synergy-tone="${escapeHtml(tone)}">`
+    + `<span class="inline-syn-badge__label">${escapeHtml(t(badge.labelKey))}</span>`
+    + (deltasHtml ? `<span class="inline-syn-badge__deltas">${deltasHtml}</span>` : '')
+    + '</span>'
+  );
+}
+
+function renderPolicyChipMetaHtml(model, isActive) {
+  if (isActive || !model) return '';
+  const parts = [];
+  const minYear = Number(model.minYear ?? 0);
+  if (model.status === 'era_locked' && Number.isFinite(minYear) && minYear > 0) {
+    parts.push(
+      `<span class="inline-tech-badge is-locked" data-policy-lock-year="${escapeHtml(minYear)}" data-min-year="${escapeHtml(minYear)}">${escapeHtml(t('tech.badge.locked_year', { year: minYear }))}</span>`,
+    );
+  }
+  if (model.synergyBadge) {
+    parts.push(renderInlineSynergyBadgeHtml(model.synergyBadge));
+  }
+  return parts.join('');
+}
+
+function renderTechInlineBadgeHtml(st, trackId) {
+  const badge = buildTechBriefBadge(st, trackId);
+  if (!badge || !badge.labelKey) return '';
+  if (badge.kind === 'era_locked') {
+    const waveAttr = badge.eraWave ? ` data-era-wave="${escapeHtml(badge.eraWave)}"` : '';
+    return `<span class="inline-tech-badge is-locked" data-tech-badge="era_locked" data-min-year="${escapeHtml(badge.minYear)}"${waveAttr}>${escapeHtml(t(badge.labelKey, badge.labelParams || { year: badge.minYear }))}</span>`;
+  }
+  if (badge.synergyBadge && badge.kind === badge.synergyBadge.kind) {
+    return renderInlineSynergyBadgeHtml(badge.synergyBadge);
+  }
+  if (badge.kind === 'ready') {
+    return `<span class="inline-tech-badge is-ready" data-tech-badge="ready">${escapeHtml(t(badge.labelKey, badge.labelParams || {}))}</span>`;
+  }
+  return '';
+}
+
 function renderTechTracksHtml(st, year) {
   return TECH_TRACK_IDS.map((trackId) => {
     const track = TECH_TRACKS[trackId];
@@ -566,9 +621,10 @@ function renderTechTracksHtml(st, year) {
       { lvl: '__LVL__' },
       { __LVL__: `<bdi dir="ltr" data-num-key="techLevel:${escapeHtml(trackId)}" data-num-fmt="int">${lvl}</bdi>` },
     );
+    const badgeHtml = renderTechInlineBadgeHtml(st, trackId);
     return (
       `<div class="tech-track-row" data-tech-row="${escapeHtml(trackId)}">`
-      + `<span>${renderSpriteHtml('icons_tech_status', trackId, 16)} ${escapeHtml(t(track.labelKey))} <strong>${levelHtml}</strong></span>`
+      + `<span class="tech-track-info">${renderSpriteHtml('icons_tech_status', trackId, 16)} <span>${escapeHtml(t(track.labelKey))}</span> <strong>${levelHtml}</strong><span class="tech-badge-slot" data-tech-badge-slot="${escapeHtml(trackId)}">${badgeHtml}</span></span>`
       + `<span class="tech-action-slot" data-tech-action-slot="${escapeHtml(trackId)}">${renderTechRowActionHtml(st, trackId, year)}</span>`
       + '</div>'
     );
@@ -600,10 +656,11 @@ function renderPolicyPopoverSlotHtml(st, slot) {
       isBlocked ? 'is-disabled' : '',
     ].filter(Boolean).join(' ');
     const ariaDis = isBlocked ? ` aria-disabled="true" data-block-reason="${escapeHtml(model.status)}"` : '';
+    const chipMetaHtml = renderPolicyChipMetaHtml(model, isActive);
     return (
       `<button type="button" class="${cls}" data-quick-policy-slot="${escapeHtml(slot.id)}" data-quick-policy-value="${escapeHtml(opt.id)}" aria-pressed="${isActive ? 'true' : 'false'}"${ariaDis}>`
-      + `${renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, opt.id), 14)}`
-      + `<span>${escapeHtml(t(opt.labelKey))}</span>`
+      + `<span class="quick-chip__main">${renderSpriteHtml('icons_actions', resolveActionIconKey(slot.id, opt.id), 14)}<span>${escapeHtml(t(opt.labelKey))}</span></span>`
+      + `<span class="quick-chip__meta" data-chip-meta="${escapeHtml(opt.id)}">${chipMetaHtml}</span>`
       + '</button>'
     );
   }).join('');
@@ -774,16 +831,23 @@ function renderMetricsBlock(st) {
   );
 }
 
-function buildFactionActionsHtml(f, ult, warn, swissFund) {
+function buildFactionActionsHtml(f, ult, warn, swissFund, swissCooldown = 0) {
   const ultBadge = ult
     ? `<span class="pill-badge pill-badge--danger">${renderSpriteHtml('icons_tech_status', 'ultimatum_hourglass', 14)} ${escapeHtml(t('faction.ultimatum_warning', { faction: t(f.labelKey), year: ult.deadlineYear }))}</span>`
     : '';
   let appeaseBtn = '';
   if (warn) {
-    const disabled = Number(swissFund ?? 0) < 8;
+    const cdYears = Math.max(0, Number(swissCooldown ?? 0));
+    const isCooldown = Number.isFinite(cdYears) && cdYears > 0;
+    const isLow = Number(swissFund ?? 0) < 8;
+    const disabled = isCooldown || isLow;
+    const blockReason = isCooldown ? 'swiss_cooldown' : (isLow ? 'insufficient_swiss' : '');
     const cls = `dq-btn dq-btn--ghost faction-appease-btn${disabled ? ' is-disabled' : ''}`;
-    const ariaDis = disabled ? ' aria-disabled="true" data-block-reason="insufficient_swiss"' : '';
-    appeaseBtn = `<button type="button" class="${cls}" data-appease-faction="${escapeHtml(f.id)}"${ariaDis}>${escapeHtml(t('game.appease_swiss'))}</button>`;
+    const ariaDis = disabled ? ` aria-disabled="true" data-block-reason="${escapeHtml(blockReason)}"` : '';
+    const cdBadge = isCooldown
+      ? `<span class="pill-badge pill-badge--warn swiss-cooldown-badge" data-faction-cooldown="${escapeHtml(f.id)}">${escapeHtml(t('policy.swiss_cooldown_badge', { years: cdYears }))}</span>`
+      : '';
+    appeaseBtn = `<button type="button" class="${cls}" data-appease-faction="${escapeHtml(f.id)}"${ariaDis}>${escapeHtml(t('game.appease_swiss'))}</button>${cdBadge}`;
   }
   return `${ultBadge}${appeaseBtn}`;
 }
@@ -808,6 +872,7 @@ function renderFactionsBlock(st) {
     );
   }).join('');
 
+  const swissCooldown = buildSwissBriefModel(st, null, 8).cooldownRemaining;
   const detailsRows = FACTION_PAIRS.flatMap((pair) => [pair.leftDef, pair.rightDef]).map((f) => {
     const val = Math.round(Number(factions[f.id] ?? 50));
     const ult = ultimatums[f.id];
@@ -816,7 +881,7 @@ function renderFactionsBlock(st) {
       `<div class="faction-detail-row${warn ? ' is-warning' : ''}" data-faction="${escapeHtml(f.id)}">`
       + `<div class="metric-row-head"><span>${escapeHtml(t(f.labelKey))}</span><bdi dir="ltr" data-num-key="faction:${escapeHtml(f.id)}">${val}</bdi></div>`
       + `<div class="dq-bar"><div class="dq-bar__fill" data-bar-key="faction:${escapeHtml(f.id)}" style="--bar-pct:${val}%;"></div></div>`
-      + `<div class="faction-actions-slot" data-faction-actions="${escapeHtml(f.id)}">${buildFactionActionsHtml(f, ult, warn, st.swissFund)}</div>`
+      + `<div class="faction-actions-slot" data-faction-actions="${escapeHtml(f.id)}">${buildFactionActionsHtml(f, ult, warn, st.swissFund, swissCooldown)}</div>`
       + '</div>'
     );
   }).join('');
@@ -1533,10 +1598,110 @@ function computeCabinetAdviceForVm(st, world, worldCtx) {
 
 function resolveAdvisorTextParams(params) {
   if (!params || typeof params !== 'object') return {};
+  let out = null;
   if (typeof params.factionKey === 'string' && params.factionKey) {
-    return { ...params, faction: t(params.factionKey) };
+    out = { ...(out || params), faction: t(params.factionKey) };
   }
-  return params;
+  if (typeof params.synergyKey === 'string' && params.synergyKey) {
+    out = { ...(out || params), synergy: t(params.synergyKey) };
+  }
+  if (typeof params.metricKey === 'string' && params.metricKey) {
+    out = { ...(out || params), metric: t(params.metricKey) };
+  }
+  return out || params;
+}
+
+function resolveUiBlockReasonText(model, rec = null) {
+  if (rec?.disabledReasonKey) {
+    return t(rec.disabledReasonKey, resolveAdvisorTextParams(rec.disabledReasonParams));
+  }
+  const status = model?.status;
+  if (status === 'swiss_cooldown' || (model?.kind === 'swiss' && status === 'cooldown')) {
+    const years = Math.max(0, Number(rec?.cooldownRemaining ?? model?.cooldownRemaining ?? 0));
+    return t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
+  }
+  return resolveBlockReasonText(model);
+}
+
+function formatLeakDeltaPct(raw) {
+  const n = Number(raw ?? 0);
+  if (!Number.isFinite(n)) return '0%';
+  const rounded = Number(n.toFixed(1));
+  const safe = Object.is(rounded, -0) ? 0 : rounded;
+  return safe > 0 ? `+${safe}%` : `${safe}%`;
+}
+
+function formatPctNumber(raw) {
+  const n = Number(raw ?? 0);
+  if (!Number.isFinite(n)) return '0';
+  const rounded = Number(n.toFixed(1));
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function renderAdvisorTradeoffsHtml(tradeoffs) {
+  if (!Array.isArray(tradeoffs) || tradeoffs.length === 0) return '';
+  const items = [];
+  for (const item of tradeoffs) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'metric' && item.metric) {
+      const label = shortMetricLabel(`metric.${item.metric}`);
+      const signed = formatSignedNumber(item.delta);
+      items.push(
+        `<span class="advisor-tradeoff-chip is-metric" data-tradeoff-kind="metric">${escapeHtml(label)} <bdi dir="ltr">${escapeHtml(signed)}</bdi></span>`,
+      );
+    } else if (item.kind === 'faction' && item.factionId) {
+      const faction = t(`faction.${item.factionId}`);
+      const text = t('advisor.tradeoff.faction_down', { faction });
+      items.push(
+        `<span class="advisor-tradeoff-chip is-faction${item.strong ? ' is-strong' : ''}" data-tradeoff-kind="faction">${escapeHtml(text)}</span>`,
+      );
+    } else if (item.kind === 'anti_synergy' && item.synergyId) {
+      const synergy = t(`synergy.${item.synergyId}`);
+      const text = t('advisor.tradeoff.anti_synergy', { synergy });
+      items.push(
+        `<span class="advisor-tradeoff-chip is-danger" data-tradeoff-kind="anti_synergy">${escapeHtml(text)}</span>`,
+      );
+    } else if (item.kind === 'lost_synergy' && item.synergyId) {
+      const synergy = t(`synergy.${item.synergyId}`);
+      const text = t('advisor.tradeoff.lost_synergy', { synergy });
+      items.push(
+        `<span class="advisor-tradeoff-chip is-warn" data-tradeoff-kind="lost_synergy">${escapeHtml(text)}</span>`,
+      );
+    } else if (item.kind === 'leak_prob') {
+      const delta = formatLeakDeltaPct(item.deltaPct);
+      const pct = formatPctNumber(item.afterPct);
+      const text = t('advisor.tradeoff.leak_prob', { delta, pct });
+      items.push(
+        `<span class="advisor-tradeoff-chip is-warn" data-tradeoff-kind="leak_prob">${escapeHtml(text)}</span>`,
+      );
+    } else if (item.kind === 'cost') {
+      const key = item.currency === 'swiss' ? 'advisor.tradeoff.cost_swiss' : 'advisor.tradeoff.cost_treasury';
+      const text = t(key, { amount: item.amount ?? 0 });
+      items.push(
+        `<span class="advisor-tradeoff-chip is-cost" data-tradeoff-kind="cost">${escapeHtml(text)}</span>`,
+      );
+    }
+  }
+  if (items.length === 0) return '';
+  return (
+    '<div class="advisor-rec__tradeoffs" data-advisor-tradeoffs="1">'
+    + `<span class="advisor-tradeoffs__label">${escapeHtml(t('advisor.tradeoff_label'))}</span>`
+    + `<div class="advisor-tradeoffs__list">${items.join('')}</div>`
+    + '</div>'
+  );
+}
+
+function renderAdvisorDissentHtml(dissent) {
+  if (!dissent || !dissent.key || !dissent.role) return '';
+  const roleName = t(`official.${dissent.role}`);
+  const labelText = t('advisor.dissent_label', { role: roleName });
+  const bodyText = t(dissent.key, resolveAdvisorTextParams(dissent.params));
+  return (
+    `<div class="advisor-rec__dissent" data-advisor-dissent-role="${escapeHtml(dissent.role)}" data-advisor-dissent-key="${escapeHtml(dissent.key)}">`
+    + `<strong class="advisor-dissent__role">${escapeHtml(labelText)}</strong> `
+    + `<span class="advisor-dissent__text">${escapeHtml(bodyText)}</span>`
+    + '</div>'
+  );
 }
 
 function resolveAdvisorGoalPillData(goal) {
@@ -1681,22 +1846,45 @@ function renderAdvisorRecCardHtml(rec, idx) {
   if (model.logsNukeLedger) emitWarnItem({ kind: 'nuke_ledger' });
   if (model.transitionPain?.deltas?.length) emitWarnItem({ kind: 'regime_pain', years: model.transitionPain.years });
 
-  const executable = Boolean(rec.executable && model.status === 'ready');
-  const reasonText = executable ? '' : resolveBlockReasonText(model);
-  const blockAttr = executable ? '' : ` aria-disabled="true" data-block-reason="${escapeHtml(model.status || '')}"`;
+  const stanceHtml = (rec.stance === 'cautious' || rec.stance === 'bold')
+    ? `<span class="advisor-rec__stance is-${escapeHtml(rec.stance)}" data-advisor-stance="${escapeHtml(rec.stance)}">${escapeHtml(t(`advisor.stance.${rec.stance}`))}</span>`
+    : '';
+  const tradeoffsHtml = renderAdvisorTradeoffsHtml(rec.tradeoffs);
+  const dissentHtml = renderAdvisorDissentHtml(rec.dissent);
+
+  const rawCd = Number(rec.cooldownRemaining ?? model.cooldownRemaining ?? 0);
+  const cooldownRemaining = Number.isFinite(rawCd) ? Math.max(0, rawCd) : 0;
+  const isSwissCooldown = rec.kind === 'swiss'
+    && (model.status === 'cooldown' || (rec.executable === false && cooldownRemaining > 0));
+  const cooldownPillHtml = isSwissCooldown
+    ? `<span class="pill-badge pill-badge--warn advisor-cooldown-pill" data-advisor-cooldown="${escapeHtml(cooldownRemaining)}">${escapeHtml(t('policy.swiss_cooldown_badge', { years: cooldownRemaining }))}</span>`
+    : '';
+
+  const executable = Boolean(rec.executable && model.status === 'ready' && !isSwissCooldown);
+  const blockCode = isSwissCooldown ? 'swiss_cooldown' : (model.status || '');
+  const reasonText = executable
+    ? ''
+    : (isSwissCooldown && !rec.disabledReasonKey
+      ? t('advisor.swiss_cooldown', { years: cooldownRemaining })
+      : resolveUiBlockReasonText(model, rec));
+  const blockAttr = executable ? '' : ` aria-disabled="true" data-block-reason="${escapeHtml(blockCode)}"`;
   const btnCls = `dq-btn ${executable ? 'dq-btn--primary' : 'dq-btn--ghost is-disabled'} advisor-exec-btn`;
 
   return (
     `<div class="advisor-rec-card" data-advisor-rec-idx="${idx}">`
     + '<div class="advisor-rec__head">'
     + `<span class="advisor-rec__badge">${escapeHtml(t(badgeKey))}</span>`
+    + stanceHtml
     + `<strong class="advisor-rec__title">${escapeHtml(titleLabel)}</strong>`
+    + cooldownPillHtml
     + costHtml
     + '</div>'
     + (chips.length > 0 ? `<div class="advisor-rec__chips">${chips.join('')}</div>` : '')
     + (lines.length > 0 ? `<div class="advisor-rec__synergies">${lines.join('')}</div>` : '')
+    + tradeoffsHtml
     + (warnBadges.length > 0 ? `<div class="advisor-rec__warnings">${warnBadges.join('')}</div>` : '')
-    + (reasonText ? `<div class="advisor-rec__reason" data-block-reason="${escapeHtml(model.status || '')}">${escapeHtml(reasonText)}</div>` : '')
+    + dissentHtml
+    + (reasonText ? `<div class="advisor-rec__reason" data-block-reason="${escapeHtml(blockCode)}">${escapeHtml(reasonText)}</div>` : '')
     + `<button type="button" class="${btnCls}" ${execAttrs}${blockAttr}>⚡ ${escapeHtml(execLabel)}</button>`
     + '</div>'
   );
@@ -1783,7 +1971,13 @@ function renderGameScreen(vm, opts = {}) {
   const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
   const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
   const fxEnabled = vm.fxEnabled !== false;
-  const swissLow = Number(st.swissFund ?? 0) < 8;
+  const sfxEnabled = vm.sfxEnabled !== undefined ? Boolean(vm.sfxEnabled) : isSfxEnabled();
+  const swissModel = buildSwissBriefModel(st, null, 8);
+  const swissBlocked = swissModel.status !== 'ready';
+  const swissBlockReason = swissModel.status === 'cooldown'
+    ? 'swiss_cooldown'
+    : (swissBlocked ? swissModel.status : '');
+  const swissCdYears = swissModel.cooldownRemaining;
 
   const experienceBanner = (vm.selfStack && vm.selfStack.length > 0)
     ? `<div class="experience-banner"><span>🧭 ${escapeHtml(t('game.experience_banner', { country, year }))}</span><button type="button" class="dq-btn dq-btn--gold" data-action="exit-experience">← ${escapeHtml(t('end.return_self'))}</button></div>`
@@ -1840,6 +2034,7 @@ function renderGameScreen(vm, opts = {}) {
     + `<button type="button" class="dq-btn ${vm.autoMode ? 'dq-btn--gold' : 'dq-btn--ghost'}" data-action="toggle-auto">🤖 ${escapeHtml(t('ui.auto_rule'))}</button>`
     + buildLangSelectHtml(lang)
     + `<button id="btn-fx" type="button" class="dq-btn dq-btn--ghost" data-action="toggle-fx" aria-pressed="${fxEnabled ? 'true' : 'false'}">${escapeHtml(t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off'))}</button>`
+    + `<button id="btn-sfx" type="button" class="dq-btn dq-btn--ghost" data-action="toggle-sfx" aria-pressed="${sfxEnabled ? 'true' : 'false'}">${escapeHtml(t(sfxEnabled ? 'ui.theme_sfx_on' : 'ui.theme_sfx_off'))}</button>`
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-motion">${escapeHtml(t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off'))}</button>`
     + '</div>'
     + '</header>'
@@ -1854,7 +2049,7 @@ function renderGameScreen(vm, opts = {}) {
     + `<div class="resource-cell"><i>${escapeHtml(t('metric.swissFund'))}</i><b>${renderSpriteHtml('icons_metrics', 'swissFund', 16)} <bdi dir="ltr" data-num-key="swissFund">${Math.round(st.swissFund ?? 0)}</bdi></b></div>`
     + '</div>'
     + `<div class="pill-row" data-hud="resource-debt-row"><span class="pill-badge${debtRatioPct >= 100 ? ' is-debt-danger' : ''}" data-hud="debt-badge">${renderSpriteHtml('icons_metrics', 'debt', 14)} ${escapeHtml(t('metric.debtRatio'))} <bdi dir="ltr" data-num-key="debtRatio" data-num-fmt="pct">${debtRatioPct}%</bdi></span>${Number(st.bankruptCount ?? 0) > 0 ? `<span class="pill-badge pill-badge--danger" data-hud="bankrupt-badge"><bdi dir="ltr" data-num-key="bankruptCount" data-num-fmt="bankrupt_badge">${escapeHtml(t('game.bankrupt_badge', { count: st.bankruptCount }))}</bdi></span>` : ''}</div>`
-    + `<div class="swiss-action-row"><button type="button" class="dq-btn dq-btn--ghost${swissLow ? ' is-disabled' : ''}" data-action="spend-swiss"${swissLow ? ' aria-disabled="true" data-block-reason="insufficient_swiss"' : ''}>🕶️ ${escapeHtml(t('game.swiss_action'))}</button><small class="muted-text">${escapeHtml(t('game.swiss_action_desc'))}</small></div>`
+    + `<div class="swiss-action-row"><div class="swiss-action-bar"><button type="button" class="dq-btn dq-btn--ghost${swissBlocked ? ' is-disabled' : ''}" data-action="spend-swiss"${swissBlocked ? ` aria-disabled="true" data-block-reason="${escapeHtml(swissBlockReason)}"` : ''}>🕶️ ${escapeHtml(t('game.swiss_action'))}</button><span class="pill-badge pill-badge--warn swiss-cooldown-badge" data-hud="swiss-cooldown-badge"${swissCdYears > 0 ? '' : ' hidden'}>${swissCdYears > 0 ? escapeHtml(t('policy.swiss_cooldown_badge', { years: swissCdYears })) : ''}</span></div><small class="muted-text">${escapeHtml(t('game.swiss_action_desc'))}</small></div>`
     + '</section>'
     + renderMetricsBlock(st)
     + renderFactionsBlock(st)
@@ -2314,6 +2509,21 @@ function renderEndScreen(vm) {
     + `<img class="dossier-flag" src="assets/flags/${escapeHtml((st.iso2 || 'un').toLowerCase())}.svg" alt="${escapeHtml(country)}" />`
     + `<div class="end-country-name">${escapeHtml(country)} · ${escapeHtml(reasonText)}</div>`
     + `<h1 class="end-ending-title">${escapeHtml(t(ending.titleKey))}</h1>`
+    + (() => {
+      const subBadges = (Array.isArray(ending?.subBadges) ? ending.subBadges : [])
+        .filter((b) => b && b.titleKey)
+        .slice(0, 2);
+      if (subBadges.length === 0) return '';
+      const prefix = t('end.sub_badge_prefix');
+      return (
+        '<div class="pill-row end-sub-badges" data-hud="end-sub-badges">'
+        + `<span class="end-sub-badges__label">${escapeHtml(t('end.sub_badges_label'))}</span>`
+        + subBadges.map((b) => (
+          `<span class="pill-badge end-sub-badge" data-sub-badge="${escapeHtml(b.id || '')}" data-sub-tier="${escapeHtml(b.tier || '')}">${escapeHtml(`${prefix}${t(b.titleKey)}`)}</span>`
+        )).join('')
+        + '</div>'
+      );
+    })()
     + `<p class="end-ending-summary">${escapeHtml(t(ending.summaryKey))}</p>`
     + `<div class="pill-row end-kw-row">${keywordsHtml}</div>`
     + '</div>'
@@ -2791,6 +3001,7 @@ function getOrCreateGameUiState(appEl, actions, vm, modalRoot) {
       activePolicyMenu: null,
       activeAdvisorRole: null,
       advisorShakeMap: {},
+      lastShakeAlertKeys: {},
       lastAdvisorData: null,
       worldMapRankMode: 'power',
       touchArm: createTouchArmState(),
@@ -2839,12 +3050,43 @@ function resolveLiveControlAnchor(appEl, ctrl) {
   return el;
 }
 
-function handleActionFailureFeedback(appEl, uiState, btn, model, resReason = null) {
+function patchSwissCooldownBubbleReason(appEl, modalRoot, msg) {
+  if (!msg) return;
+  const doc = appEl?.ownerDocument || modalRoot?.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  const root = doc?.getElementById?.('hud-fx-root')
+    || modalRoot?.parentNode?.querySelector?.('#hud-fx-root')
+    || doc?.body?.querySelector?.('#hud-fx-root')
+    || null;
+  const reasonEl = root?.querySelector?.('.official-bubble__reason');
+  if (reasonEl) reasonEl.textContent = msg;
+}
+
+function scheduleSwissCooldownBubblePatch(appEl, uiState, model) {
+  if (!model || model.kind !== 'swiss' || model.status !== 'cooldown') return;
+  const years = Math.max(0, Number(model.cooldownRemaining ?? 0));
+  const msg = t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
+  if (typeof setTimeout !== 'function') return;
+  const tid = setTimeout(() => {
+    uiState.animTimers?.delete(tid);
+    patchSwissCooldownBubbleReason(appEl, uiState.modalRootRef.current, msg);
+  }, 95);
+  uiState.animTimers?.add(tid);
+}
+
+function handleActionFailureFeedback(appEl, uiState, btn, model, resReason = null, resObj = null) {
   const modalRoot = uiState.modalRootRef.current;
   const vm = uiState.vmRef.current;
   const effectiveReason = resReason || model?.status || '';
+  const isSwissCooldown = effectiveReason === 'swiss_cooldown'
+    || (model?.kind === 'swiss' && (effectiveReason === 'cooldown' || model?.status === 'cooldown'));
   const warnModel = model ? { ...model } : null;
-  if (warnModel && effectiveReason && (warnModel.status === 'ready' || warnModel.status === 'current')) {
+  if (warnModel && isSwissCooldown) {
+    warnModel.status = 'cooldown';
+    warnModel.blockReason = 'swiss_cooldown';
+    if (resObj && Number.isFinite(Number(resObj.cooldownRemaining))) {
+      warnModel.cooldownRemaining = Number(resObj.cooldownRemaining);
+    }
+  } else if (warnModel && effectiveReason && (warnModel.status === 'ready' || warnModel.status === 'current')) {
     warnModel.status = effectiveReason === 'insufficient_swiss_fund' ? 'insufficient_swiss' : effectiveReason;
     warnModel.blockReason = warnModel.status;
   }
@@ -2852,7 +3094,14 @@ function handleActionFailureFeedback(appEl, uiState, btn, model, resReason = nul
   if (warnModel) {
     showOfficialBubble(appEl, modalRoot, warnModel, 'warn', btn, vm);
   }
-  if (effectiveReason === 'insufficient_pc' || warnModel?.status === 'insufficient_pc') {
+  if (isSwissCooldown) {
+    const years = Math.max(0, Number(resObj?.cooldownRemaining ?? warnModel?.cooldownRemaining ?? 0));
+    const msg = t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
+    patchSwissCooldownBubbleReason(appEl, modalRoot, msg);
+    if (!resObj) {
+      emitAnchorWarnFloat(appEl, modalRoot, '[data-num-key="swissFund"]', msg, getLang());
+    }
+  } else if (effectiveReason === 'insufficient_pc' || warnModel?.status === 'insufficient_pc') {
     emitAnchorWarnFloat(appEl, modalRoot, '[data-num-key="pc"]', t('hud.float_pc_short'), getLang());
   }
 }
@@ -2890,6 +3139,7 @@ function bindGameScreenDelegation(appEl, uiState) {
     uiState.hoveredTarget = ctrl.el;
     const model = ctrl.buildModel(vm.st);
     schedulePreviewBubble(appEl, uiState.modalRootRef.current, model, ctrl.el, vm, false);
+    scheduleSwissCooldownBubblePatch(appEl, uiState, model);
   };
 
   const onAppPointerOut = (evt) => {
@@ -2915,6 +3165,14 @@ function bindGameScreenDelegation(appEl, uiState) {
     if (!ctrl) return;
     const model = ctrl.buildModel(vm.st);
     schedulePreviewBubble(appEl, uiState.modalRootRef.current, model, ctrl.el, vm, true);
+    if (model?.kind === 'swiss' && model?.status === 'cooldown') {
+      const years = Math.max(0, Number(model.cooldownRemaining ?? 0));
+      patchSwissCooldownBubbleReason(
+        appEl,
+        uiState.modalRootRef.current,
+        t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 }),
+      );
+    }
   };
 
   const onAppFocusOut = () => {
@@ -3001,7 +3259,7 @@ function bindGameScreenDelegation(appEl, uiState) {
       const liveAnchor = resolveLiveControlAnchor(appEl, ctrl);
 
       if (res && res.ok === false) {
-        handleActionFailureFeedback(appEl, uiState, liveAnchor, model, res.reason);
+        handleActionFailureFeedback(appEl, uiState, liveAnchor, model, res.reason, res);
         return;
       }
 
@@ -3095,7 +3353,7 @@ function bindGameScreenDelegation(appEl, uiState) {
               }
               return false;
             }) || advisorExecBtn);
-        handleActionFailureFeedback(appEl, uiState, liveBtn, model, res.reason);
+        handleActionFailureFeedback(appEl, uiState, liveBtn, model, res.reason, res);
         return;
       }
 
@@ -3119,6 +3377,7 @@ function bindGameScreenDelegation(appEl, uiState) {
 
     const officialCardBtn = target.closest?.('.official-card[data-advisor-role]');
     if (officialCardBtn) {
+      actions.onUiClick?.();
       const role = officialCardBtn.getAttribute?.('data-advisor-role') || officialCardBtn.getAttribute?.('data-role');
       const nextRole = uiState.activeAdvisorRole === role ? null : role;
       setActiveAdvisorRole(appEl, uiState, nextRole);
@@ -3130,6 +3389,7 @@ function bindGameScreenDelegation(appEl, uiState) {
 
     const policyMenuBtn = target.closest?.('[data-policy-menu]');
     if (policyMenuBtn) {
+      actions.onUiClick?.();
       const nextKey = policyMenuBtn.dataset?.policyMenu || policyMenuBtn.getAttribute?.('data-policy-menu');
       const next = uiState.activePolicyMenu === nextKey ? null : nextKey;
       setActivePolicyMenu(appEl, uiState, next);
@@ -3141,6 +3401,7 @@ function bindGameScreenDelegation(appEl, uiState) {
 
     const rankTabBtn = target.closest?.('.world-tab-btn[data-rank-mode]');
     if (rankTabBtn) {
+      actions.onUiClick?.();
       const mode = rankTabBtn.dataset?.rankMode || rankTabBtn.getAttribute?.('data-rank-mode');
       uiState.worldMapRankMode = mode === 'prosperity' ? 'prosperity' : 'power';
       const worldMapEl = appEl.querySelector?.('[data-hud="world-map-inline"]');
@@ -3159,6 +3420,7 @@ function bindGameScreenDelegation(appEl, uiState) {
 
     const act = actionEl.dataset?.action || actionEl.getAttribute?.('data-action');
     if (act === 'close-policy-popover') {
+      actions.onUiClick?.();
       const prevMenu = uiState.activePolicyMenu;
       setActivePolicyMenu(appEl, uiState, null);
       uiState.hoveredTarget = null;
@@ -3166,6 +3428,7 @@ function bindGameScreenDelegation(appEl, uiState) {
       hideOfficialBubble(appEl, false);
       if (prevMenu) appEl.querySelector?.(`[data-policy-menu="${prevMenu}"]`)?.focus?.();
     } else if (act === 'close-advisor-popover') {
+      actions.onUiClick?.();
       const prevRole = uiState.activeAdvisorRole;
       setActiveAdvisorRole(appEl, uiState, null);
       uiState.hoveredTarget = null;
@@ -3173,6 +3436,7 @@ function bindGameScreenDelegation(appEl, uiState) {
       hideOfficialBubble(appEl, false);
       if (prevRole) appEl.querySelector?.(`.official-card[data-role="${prevRole}"]`)?.focus?.();
     } else if (act === 'toggle-fx') actions.onToggleFx?.();
+    else if (act === 'toggle-sfx') actions.onToggleSfx?.();
     else if (act === 'toggle-motion') actions.onToggleReducedMotion?.();
     else if (act === 'toggle-pause') {
       closeOpenPopoversWithoutRelease(appEl, uiState);
@@ -3465,6 +3729,11 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
       chip.classList?.toggle('dq-btn--primary', isActive);
       chip.classList?.toggle('dq-btn--ghost', !isActive);
       setBtnDisabled(chip, isBlocked, isBlocked ? model.status : '');
+      const chipMetaEl = chip.querySelector?.('[data-chip-meta]');
+      if (chipMetaEl) {
+        const nextMetaHtml = renderPolicyChipMetaHtml(model, isActive);
+        if (chipMetaEl.innerHTML !== nextMetaHtml) chipMetaEl.innerHTML = nextMetaHtml;
+      }
     }
 
     if (slotId === 'secretProject') {
@@ -3476,6 +3745,11 @@ function patchQuickPolicyPanel(appEl, uiState, st) {
   }
 
   for (const trackId of TECH_TRACK_IDS) {
+    const badgeSlot = appEl.querySelector?.(`[data-tech-badge-slot="${trackId}"]`);
+    if (badgeSlot) {
+      const nextBadgeHtml = renderTechInlineBadgeHtml(st, trackId);
+      if (badgeSlot.innerHTML !== nextBadgeHtml) badgeSlot.innerHTML = nextBadgeHtml;
+    }
     const actionSlot = appEl.querySelector?.(`[data-tech-action-slot="${trackId}"]`);
     if (!actionSlot) continue;
     const track = TECH_TRACKS[trackId];
@@ -3512,6 +3786,23 @@ function patchMoodWall(appEl, uiState, st, world, worldCtx, reduced) {
   const advisorData = computeCabinetAdviceForVm(st, world, worldCtx);
   const shakeFlags = syncAdvisorShakeState(uiState.advisorShakeMap, advisorData.byRole, year);
   uiState.lastAdvisorData = advisorData;
+  const prevShakeKeys = uiState.lastShakeAlertKeys || {};
+  const nextShakeKeys = {};
+  const newlyShakingRoles = [];
+  for (const role of ADVISOR_ROLES) {
+    const adv = advisorData.byRole?.[role];
+    const activeKey = shakeFlags[role] && adv?.urgency === 'urgent'
+      ? (uiState.advisorShakeMap[role]?.alertKey || role)
+      : null;
+    nextShakeKeys[role] = activeKey;
+    if (activeKey && prevShakeKeys[role] !== activeKey) {
+      newlyShakingRoles.push(role);
+    }
+  }
+  uiState.lastShakeAlertKeys = nextShakeKeys;
+  if (newlyShakingRoles.length > 0 && !uiState.vmRef.current?.autoMode) {
+    uiState.actionsRef.current?.onAdvisorAlert?.(newlyShakingRoles);
+  }
 
   const goalPillEl = appEl.querySelector?.('[data-hud="advisor-goal-pill"]');
   if (goalPillEl && advisorData.goal) {
@@ -3697,6 +3988,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
   const reduced = effectiveVm.reducedMotion !== undefined ? Boolean(effectiveVm.reducedMotion) : isReducedMotion();
   const fxEnabled = effectiveVm.fxEnabled !== false;
+  const sfxEnabled = effectiveVm.sfxEnabled !== undefined ? Boolean(effectiveVm.sfxEnabled) : isSfxEnabled();
 
   // 1. Experience banner & Topbar controls
   const expSpan = appEl.querySelector?.('.experience-banner span');
@@ -3722,6 +4014,11 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   if (fxBtn) {
     fxBtn.setAttribute?.('aria-pressed', fxEnabled ? 'true' : 'false');
     fxBtn.textContent = t(fxEnabled ? 'ui.theme_fx_on' : 'ui.theme_fx_off');
+  }
+  const sfxBtn = appEl.querySelector?.('[data-action="toggle-sfx"]');
+  if (sfxBtn) {
+    sfxBtn.setAttribute?.('aria-pressed', sfxEnabled ? 'true' : 'false');
+    sfxBtn.textContent = t(sfxEnabled ? 'ui.theme_sfx_on' : 'ui.theme_sfx_off');
   }
   const motionBtn = appEl.querySelector?.('[data-action="toggle-motion"]');
   if (motionBtn) motionBtn.textContent = t(reduced ? 'ui.reduced_motion_on' : 'ui.reduced_motion_off');
@@ -3756,10 +4053,20 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
     }
   }
 
+  const swissModel = buildSwissBriefModel(st, null, 8);
   const swissBtn = appEl.querySelector?.('[data-action="spend-swiss"]');
   if (swissBtn) {
-    const swissLow = Number(st.swissFund ?? 0) < 8;
-    setBtnDisabled(swissBtn, swissLow, swissLow ? 'insufficient_swiss' : '');
+    const swissBlocked = swissModel.status !== 'ready';
+    const swissReason = swissModel.status === 'cooldown'
+      ? 'swiss_cooldown'
+      : (swissBlocked ? swissModel.status : '');
+    setBtnDisabled(swissBtn, swissBlocked, swissReason);
+  }
+  const swissCdBadge = appEl.querySelector?.('[data-hud="swiss-cooldown-badge"]');
+  if (swissCdBadge) {
+    const cdYears = swissModel.cooldownRemaining;
+    setElHidden(swissCdBadge, cdYears <= 0);
+    swissCdBadge.textContent = cdYears > 0 ? t('policy.swiss_cooldown_badge', { years: cdYears }) : '';
   }
 
   const hints = getPendingInertiaHints(st);
@@ -3839,7 +4146,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
       if (barFill) barFill.style?.setProperty?.('--bar-pct', `${val}%`);
       const actSlot = appEl.querySelector?.(`[data-faction-actions="${f.id}"]`);
       if (actSlot) {
-        const nextHtml = buildFactionActionsHtml(f, ult, warn, st.swissFund);
+        const nextHtml = buildFactionActionsHtml(f, ult, warn, st.swissFund, swissModel.cooldownRemaining);
         if (actSlot.innerHTML !== nextHtml) actSlot.innerHTML = nextHtml;
       }
     }
@@ -3975,6 +4282,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     if (uiState.runBaseKey !== nextRunBaseKey) {
       uiState.runBaseKey = nextRunBaseKey;
       uiState.advisorShakeMap = {};
+      uiState.lastShakeAlertKeys = {};
     }
     uiState.activePolicyMenu = null;
     uiState.activeAdvisorRole = null;
@@ -3993,6 +4301,14 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     const advisorData = computeCabinetAdviceForVm(effectiveVm.st, mountWorld, mountWorldCtx);
     const shakeFlags = syncAdvisorShakeState(uiState.advisorShakeMap, advisorData.byRole, mountYear);
     uiState.lastAdvisorData = advisorData;
+    const seededShakeKeys = {};
+    for (const role of ADVISOR_ROLES) {
+      const adv = advisorData.byRole?.[role];
+      seededShakeKeys[role] = shakeFlags[role] && adv?.urgency === 'urgent'
+        ? (uiState.advisorShakeMap[role]?.alertKey || role)
+        : null;
+    }
+    uiState.lastShakeAlertKeys = seededShakeKeys;
 
     appEl.innerHTML = renderGameScreen(effectiveVm, {
       activePolicyMenu: uiState.activePolicyMenu,
@@ -4025,6 +4341,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
   if (existingUiState) {
     existingUiState.runBaseKey = null;
     existingUiState.advisorShakeMap = {};
+    existingUiState.lastShakeAlertKeys = {};
     existingUiState.lastAdvisorData = null;
   }
   if (vm.screen !== 'game' && vm.screen !== 'end') {
@@ -4059,6 +4376,8 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
   }
   const fxBtn = appEl.querySelector('[data-action="toggle-fx"]');
   if (fxBtn) fxBtn.onclick = () => actions.onToggleFx?.();
+  const sfxBtn = appEl.querySelector('[data-action="toggle-sfx"]');
+  if (sfxBtn) sfxBtn.onclick = () => actions.onToggleSfx?.();
   const motionBtn = appEl.querySelector('[data-action="toggle-motion"]');
   if (motionBtn) motionBtn.onclick = () => actions.onToggleReducedMotion?.();
 

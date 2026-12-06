@@ -49,7 +49,37 @@ function toDeltaList(record) {
   return out;
 }
 
-function diffSynergies(beforeState, afterState) {
+function roundDelta(val) {
+  const n = Number(Number(val).toFixed(4));
+  return Object.is(n, -0) ? 0 : n;
+}
+
+function formatSynergyEntry(s) {
+  const deltas = {};
+  if (s?.deltas && typeof s.deltas === 'object') {
+    for (const [k, v] of Object.entries(s.deltas)) {
+      if (Number.isFinite(v) && v !== 0) {
+        const rounded = roundDelta(v);
+        if (rounded !== 0) deltas[k] = rounded;
+      }
+    }
+  }
+  return {
+    id: s.id,
+    labelKey: `synergy.${s.id}`,
+    positive: Boolean(s.positive),
+    deltas,
+  };
+}
+
+/**
+ * Diff active causal-graph synergies between two country states, preserving
+ * `{ id, positive }` and attaching `labelKey` and rule metric `deltas`.
+ * @param {object} beforeState
+ * @param {object} afterState
+ * @returns {{ gainedSynergies: Array<{ id: string, labelKey: string, positive: boolean, deltas: Record<string, number> }>, lostSynergies: Array<{ id: string, labelKey: string, positive: boolean, deltas: Record<string, number> }> }}
+ */
+export function diffSynergies(beforeState, afterState) {
   const before = CAUSAL_GRAPH.evalSynergies(beforeState || {});
   const after = CAUSAL_GRAPH.evalSynergies(afterState || {});
   const beforeIds = new Set(before.map((s) => s.id));
@@ -58,14 +88,116 @@ function diffSynergies(beforeState, afterState) {
   return {
     gainedSynergies: after
       .filter((s) => !beforeIds.has(s.id))
-      .map((s) => ({ id: s.id, positive: Boolean(s.positive) })),
+      .map(formatSynergyEntry),
     lostSynergies: before
       .filter((s) => !afterIds.has(s.id))
-      .map((s) => ({ id: s.id, positive: Boolean(s.positive) })),
+      .map(formatSynergyEntry),
   };
 }
 
-function collectFactionAffinities(slot, optionId) {
+/**
+ * Summarize a synergy diff into a compact inline badge descriptor (no DOM, i18n keys only).
+ * @param {Array<{ id: string, positive: boolean, deltas?: Record<string, number> }>} gainedSynergies
+ * @param {Array<{ id: string, positive: boolean, deltas?: Record<string, number> }>} lostSynergies
+ * @returns {null | { kind: 'gain_pos'|'gain_neg'|'clear_neg'|'lose_pos'|'mixed', tone: 'pos'|'neg'|'mixed', labelKey: string, gainedPosCount: number, gainedNegCount: number, lostPosCount: number, lostNegCount: number, netDeltas: Array<{ metric: string, value: number }>, primaryId: string }}
+ */
+export function buildSynergyBadge(gainedSynergies, lostSynergies) {
+  const gained = Array.isArray(gainedSynergies) ? gainedSynergies : [];
+  const lost = Array.isArray(lostSynergies) ? lostSynergies : [];
+  if (gained.length === 0 && lost.length === 0) return null;
+
+  let gainedPosCount = 0;
+  let gainedNegCount = 0;
+  let lostPosCount = 0;
+  let lostNegCount = 0;
+  let firstGainedPos = null;
+  let firstGainedNeg = null;
+  let firstLostPos = null;
+  let firstLostNeg = null;
+  const totals = {};
+
+  for (const s of gained) {
+    if (s.positive) {
+      gainedPosCount += 1;
+      if (!firstGainedPos) firstGainedPos = s.id;
+    } else {
+      gainedNegCount += 1;
+      if (!firstGainedNeg) firstGainedNeg = s.id;
+    }
+    if (s.deltas && typeof s.deltas === 'object') {
+      for (const [metric, val] of Object.entries(s.deltas)) {
+        if (Number.isFinite(val)) totals[metric] = (totals[metric] || 0) + val;
+      }
+    }
+  }
+
+  for (const s of lost) {
+    if (s.positive) {
+      lostPosCount += 1;
+      if (!firstLostPos) firstLostPos = s.id;
+    } else {
+      lostNegCount += 1;
+      if (!firstLostNeg) firstLostNeg = s.id;
+    }
+    if (s.deltas && typeof s.deltas === 'object') {
+      for (const [metric, val] of Object.entries(s.deltas)) {
+        if (Number.isFinite(val)) totals[metric] = (totals[metric] || 0) - val;
+      }
+    }
+  }
+
+  const hasGood = gainedPosCount > 0 || lostNegCount > 0;
+  const hasBad = gainedNegCount > 0 || lostPosCount > 0;
+
+  let kind;
+  let tone;
+  let primaryId;
+  if (hasGood && hasBad) {
+    kind = 'mixed';
+    tone = 'mixed';
+    primaryId = firstGainedNeg || firstGainedPos || firstLostPos || firstLostNeg;
+  } else if (gainedPosCount > 0) {
+    kind = 'gain_pos';
+    tone = 'pos';
+    primaryId = firstGainedPos;
+  } else if (lostNegCount > 0) {
+    kind = 'clear_neg';
+    tone = 'pos';
+    primaryId = firstLostNeg;
+  } else if (gainedNegCount > 0) {
+    kind = 'gain_neg';
+    tone = 'neg';
+    primaryId = firstGainedNeg;
+  } else {
+    kind = 'lose_pos';
+    tone = 'neg';
+    primaryId = firstLostPos;
+  }
+
+  const netDeltas = Object.entries(totals)
+    .map(([metric, raw]) => ({ metric, value: roundDelta(raw) }))
+    .filter((d) => d.value !== 0)
+    .sort((a, b) => (
+      Math.abs(b.value) - Math.abs(a.value)
+      || b.value - a.value
+      || a.metric.localeCompare(b.metric)
+    ))
+    .slice(0, 2);
+
+  return {
+    kind,
+    tone,
+    labelKey: `policy.synergy_badge.${kind}`,
+    gainedPosCount,
+    gainedNegCount,
+    lostPosCount,
+    lostNegCount,
+    netDeltas,
+    primaryId,
+  };
+}
+
+export function collectFactionAffinities(slot, optionId) {
   const affinities = [];
   for (const pair of FACTION_PAIRS) {
     for (const def of [pair.leftDef, pair.rightDef]) {
@@ -232,6 +364,9 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
     },
   };
   const { gainedSynergies, lostSynergies } = diffSynergies(state, nextState);
+  const synergyBadge = isCurrent || isCompleted
+    ? null
+    : buildSynergyBadge(gainedSynergies, lostSynergies);
 
   void opts;
 
@@ -261,6 +396,7 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
     factionAffinities,
     gainedSynergies,
     lostSynergies,
+    synergyBadge,
   };
 }
 
@@ -303,6 +439,7 @@ export function buildTechBriefModel(st, trackId) {
         },
       };
   const { gainedSynergies, lostSynergies } = diffSynergies(state, nextState);
+  const synergyBadge = isMax ? null : buildSynergyBadge(gainedSynergies, lostSynergies);
 
   return {
     kind: 'tech',
@@ -320,11 +457,95 @@ export function buildTechBriefModel(st, trackId) {
     passiveDeltas,
     gainedSynergies,
     lostSynergies,
+    synergyBadge,
+  };
+}
+
+/**
+ * Build a compact inline badge descriptor for a tech track row (always visible, no hover needed).
+ * Covers Era wave unlock year (`minYear` read dynamically from TECH_TRACKS), next-level synergy
+ * diff preview, currently enabled synergies, and secret projects unlocked at the next level.
+ * @param {object} st
+ * @param {string} techId
+ */
+export function buildTechBriefBadge(st, techId) {
+  const track = TECH_TRACKS[techId] || null;
+  if (!track) return null;
+
+  const state = st && typeof st === 'object' ? st : {};
+  const year = Number(state.year ?? 2000);
+  const model = buildTechBriefModel(state, techId);
+  const unlockEra = Number(track.unlockEra ?? 1);
+  const minYear = Number(track.minYear ?? 2000);
+  const eraWave = unlockEra === 2 && minYear > 2026 ? 2 : 1;
+  const isEraLocked = year < minYear;
+  const lockedUntilYear = isEraLocked ? minYear : null;
+  const yearsUntilUnlock = isEraLocked ? Math.max(0, minYear - year) : 0;
+
+  let activeSynergies = [];
+  if (model.level > 0) {
+    const withoutTrack = {
+      ...state,
+      techLevels: {
+        ...(state.techLevels || {}),
+        [techId]: 0,
+      },
+    };
+    activeSynergies = diffSynergies(withoutTrack, state).gainedSynergies;
+  }
+
+  const unlocksProjects = [];
+  if (model.status !== 'max') {
+    const secretOpts = POLICY_SLOTS.secretProject?.options || {};
+    for (const [optId, optDef] of Object.entries(secretOpts)) {
+      if (optId === 'none') continue;
+      if (hasEntry(state.wonders, optId)) continue;
+      if (optDef?.requiredTech?.[techId] === model.nextLevel) {
+        unlocksProjects.push(optId);
+      }
+    }
+  }
+
+  let kind = null;
+  let labelKey = null;
+  let labelParams = {};
+  if (model.status === 'max') {
+    kind = 'max';
+  } else if (lockedUntilYear !== null) {
+    kind = 'era_locked';
+    labelKey = 'tech.badge.locked_year';
+    labelParams = { year: lockedUntilYear };
+  } else if (model.synergyBadge) {
+    kind = model.synergyBadge.kind;
+    labelKey = model.synergyBadge.labelKey;
+  } else if (model.status === 'ready') {
+    kind = 'ready';
+    labelKey = 'tech.badge.ready';
+  }
+
+  return {
+    trackId: techId,
+    status: model.status,
+    kind,
+    labelKey,
+    labelParams,
+    unlockEra,
+    minYear,
+    eraWave,
+    lockedUntilYear,
+    yearsUntilUnlock,
+    level: model.level,
+    nextLevel: model.nextLevel,
+    maxLevel: model.maxLevel,
+    synergyBadge: model.synergyBadge,
+    activeSynergies,
+    unlocksProjects,
   };
 }
 
 /**
  * Build a pure consequence model for spending swiss black money, matching main.js spendBlackMoney.
+ * Reads `state.swissCooldownUntil` defensively for 2-year black-money cooldown gating.
  * @param {object} st
  * @param {string|null} [factionId]
  * @param {number} [amount]
@@ -333,9 +554,18 @@ export function buildSwissBriefModel(st, factionId = null, amount = 8) {
   const state = st && typeof st === 'object' ? st : {};
   const cost = Number(amount);
   const currentSwiss = Number(state.swissFund ?? 0);
-  const status = Number.isFinite(cost) && cost > 0 && currentSwiss >= cost
-    ? 'ready'
-    : 'insufficient_swiss';
+  const rawCooldownUntil = Number(state.swissCooldownUntil ?? 0);
+  const rawYear = Number(state.year ?? 0);
+  const cooldownRemaining = Number.isFinite(rawCooldownUntil) && Number.isFinite(rawYear)
+    ? Math.max(0, rawCooldownUntil - rawYear)
+    : 0;
+
+  let status = 'insufficient_swiss';
+  if (cooldownRemaining > 0) {
+    status = 'cooldown';
+  } else if (Number.isFinite(cost) && cost > 0 && currentSwiss >= cost) {
+    status = 'ready';
+  }
 
   const factions = state.factions && typeof state.factions === 'object' ? state.factions : {};
   const isTargeted = Boolean(factionId && factionId in factions);
@@ -363,6 +593,7 @@ export function buildSwissBriefModel(st, factionId = null, amount = 8) {
     quipKey: 'policy.quip.swiss_spend',
     cost,
     currentSwiss,
+    cooldownRemaining,
     status,
     immediateDeltas,
     targetFactionId,

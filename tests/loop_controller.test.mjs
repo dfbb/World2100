@@ -7,14 +7,29 @@ import { fileURLToPath } from 'node:url';
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { BOTTOM_50_POP_ISO3, evaluateEnding } from '../js/data/endings.js';
-import { initI18n, setLang } from '../js/i18n/index.js';
+import { initI18n, setLang, t, SUPPORTED_LANGS } from '../js/i18n/index.js';
 import { createCountryState, addInertia, stepCountryYear } from '../js/engine/sim.js';
 import { createWorldState, stepWorldYear, refreshRankings, claimSingularityBonus } from '../js/engine/world_sim.js';
 import * as worldSim from '../js/engine/world_sim.js';
 import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
 
-import { GameController, openWorldMapWithPause, experiencePeerWithLoop, BASE_YEAR_INTERVAL_MS } from '../js/main.js';
+import {
+  GameController,
+  openWorldMapWithPause,
+  experiencePeerWithLoop,
+  isCrisisEvent,
+  resolveSwissCooldownMessage,
+  BASE_YEAR_INTERVAL_MS,
+} from '../js/main.js';
+import {
+  SFX_STORAGE_KEY,
+  SFX_PRESETS,
+  initSfx,
+  isSfxEnabled,
+  resetSfxState,
+} from '../js/ui/sfx_bridge.js';
+import { resetAudioContext } from '../js/vendor/zzfx/zzfx.js';
 import {
   renderOfficialWithMood,
   renderPublicMoodGrid10x10,
@@ -30,7 +45,8 @@ import {
   syncWorldMapPanel,
 } from '../js/ui/world_map.js';
 import { buildPosterCanvas } from '../js/ui/poster.js';
-import { renderScreenHtml, showPeerArchiveModal } from '../js/ui/render.js';
+import { renderScreenHtml, renderApp, showPeerArchiveModal } from '../js/ui/render.js';
+import { resetHudFx } from '../js/ui/hud_fx.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -2505,5 +2521,572 @@ describe('Task 1: GameController shared auto-pause reason lock', () => {
     }, /stub modal boom/);
     assert.deepEqual(stubCalls, ['pause', 'resume']);
     assert.equal(duckStub.paused, false);
+  });
+});
+
+describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Badges, Cabinet Dissent & Swiss Cooldown', () => {
+  function createMemStorage(initial = {}) {
+    const map = new Map(Object.entries(initial));
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => { map.set(k, String(v)); },
+      removeItem: (k) => { map.delete(k); },
+    };
+  }
+
+  function createTrackingAudioMock(state = 'running') {
+    let startedCount = 0;
+    class FakeAudioContext {
+      constructor() {
+        this.state = state;
+        this.sampleRate = 44100;
+        this.destination = {};
+      }
+      resume() {
+        if (this.state === 'suspended') this.state = 'running';
+        return Promise.resolve();
+      }
+      createBuffer(channels, length, sampleRate) {
+        const data = new Float32Array(length);
+        return {
+          numberOfChannels: channels,
+          length,
+          sampleRate,
+          getChannelData: () => data,
+        };
+      }
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect() {},
+          start() { startedCount += 1; },
+        };
+      }
+    }
+    return {
+      FakeAudioContext,
+      getStartedCount: () => startedCount,
+    };
+  }
+
+  function createMeasureCanvasFactory() {
+    const draws = [];
+    const contexts = [];
+    const canvasFactory = (w, h) => {
+      const ctx = {
+        direction: 'ltr',
+        font: '16px sans-serif',
+        textAlign: 'left',
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        lineWidth: 1,
+        globalAlpha: 1,
+        imageSmoothingEnabled: true,
+        save() {},
+        restore() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        lineTo() {},
+        arc() {},
+        arcTo() {},
+        rect() {},
+        clip() {},
+        fill() {},
+        stroke() {},
+        fillRect() {},
+        strokeRect() {},
+        translate() {},
+        rotate() {},
+        drawImage() {},
+        measureText(txt) {
+          const m = String(this.font || '').match(/(\d+(?:\.\d+)?)px/);
+          const px = m ? Number(m[1]) : 16;
+          return { width: [...String(txt || '')].length * px * 0.62 };
+        },
+        fillText(txt, x, y, maxW) {
+          const width = this.measureText(txt).width;
+          draws.push({
+            text: String(txt),
+            x,
+            y,
+            maxW: maxW ?? width,
+            width,
+            font: this.font,
+            direction: this.direction,
+            textAlign: this.textAlign,
+          });
+        },
+      };
+      contexts.push(ctx);
+      return { width: w, height: h, getContext: () => ctx };
+    };
+    return { canvasFactory, draws, contexts };
+  }
+
+  it('1. wires all 10 ZzFX presets, toggles SFX cleanly with ui_click ONLY when newly turned ON, and stays headless-safe', async () => {
+    await initI18n('en');
+    const prevAudio = globalThis.AudioContext;
+    const prevWebkit = globalThis.webkitAudioContext;
+
+    try {
+      // Headless safe: no AudioContext at all
+      delete globalThis.AudioContext;
+      delete globalThis.webkitAudioContext;
+      resetAudioContext();
+      resetSfxState();
+
+      const storage = createMemStorage();
+      initSfx({ target: null, storage });
+      const ctrl = new GameController({ storage, timerApi: createFakeTimers().api, rngSeed: 101 });
+      assert.equal(ctrl.sfxEnabled, true);
+      assert.equal(ctrl.toggleSfx(), false);
+      assert.equal(storage.getItem(SFX_STORAGE_KEY), '0');
+      assert.equal(ctrl.toggleSfx(), true);
+      assert.equal(storage.getItem(SFX_STORAGE_KEY), '1');
+
+      // With AudioContext: turning OFF must NOT play ui_click; turning ON MUST play ui_click
+      const mock = createTrackingAudioMock('running');
+      globalThis.AudioContext = mock.FakeAudioContext;
+      resetAudioContext();
+      resetSfxState();
+      const s2 = createMemStorage();
+      initSfx({ target: null, storage: s2 });
+      const ctrl2 = new GameController({ storage: s2, timerApi: createFakeTimers().api, rngSeed: 102 });
+
+      assert.equal(ctrl2.toggleSfx(), false);
+      assert.equal(mock.getStartedCount(), 0, 'Turning SFX OFF must NOT play ui_click');
+      assert.equal(isSfxEnabled(), false);
+
+      assert.equal(ctrl2.toggleSfx(), true);
+      assert.equal(mock.getStartedCount(), 1, 'Turning SFX ON must play ui_click with force');
+      assert.equal(isSfxEnabled(), true);
+
+      // Static wiring check: all 10 presets referenced in js/main.js + ending_chord force + initSfx
+      const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/main.js'), 'utf8');
+      assert.ok(mainSrc.includes('initSfx()'), 'bootstrapWorld2100 must call initSfx()');
+      for (const preset of Object.keys(SFX_PRESETS)) {
+        assert.ok(mainSrc.includes(`'${preset}'`), `js/main.js missing ZzFX preset hook: ${preset}`);
+      }
+      assert.match(mainSrc, /playSfx\(\s*'ending_chord'\s*,\s*\{\s*force:\s*true\s*\}\s*\)/);
+
+      // Crisis event classifier
+      assert.equal(isCrisisEvent({ type: 'ultimatum' }), true);
+      assert.equal(isCrisisEvent({ category: 'war' }), true);
+      assert.equal(isCrisisEvent({ subtype: 'nuke' }), true);
+      assert.equal(isCrisisEvent({ id: 'debt_bankruptcy_shock' }), true);
+      assert.equal(isCrisisEvent({ id: 'cabinet_scandal_leak' }), true);
+      assert.equal(isCrisisEvent({ id: 'tech_expo', category: 'tech', subtype: 'boom' }), false);
+
+      // Topbar #btn-sfx rendered on both home & game screens
+      const homeHtmlOn = renderScreenHtml('home', { world: ctrl2.world, sfxEnabled: true });
+      assert.ok(homeHtmlOn.includes('id="btn-sfx"'));
+      assert.ok(homeHtmlOn.includes('data-action="toggle-sfx"'));
+      assert.ok(homeHtmlOn.includes('aria-pressed="true"'));
+      assert.ok(homeHtmlOn.includes(t('ui.theme_sfx_on')));
+
+      const homeHtmlOff = renderScreenHtml('home', { world: ctrl2.world, sfxEnabled: false });
+      assert.ok(homeHtmlOff.includes('aria-pressed="false"'));
+      assert.ok(homeHtmlOff.includes(t('ui.theme_sfx_off')));
+
+      ctrl2.startGame('SGP');
+      const gameHtml = renderScreenHtml('game', ctrl2.getViewModel());
+      assert.ok(gameHtml.includes('id="btn-sfx"'));
+      assert.ok(gameHtml.includes('data-action="toggle-sfx"'));
+
+      // index.html cache-bust tag
+      const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+      assert.equal(indexHtml.includes('20261206a'), false);
+      assert.ok(indexHtml.includes('css/main.css?v=20261206b'));
+      assert.ok(indexHtml.includes('js/main.js?v=20261206b'));
+    } finally {
+      resetAudioContext();
+      resetSfxState();
+      if (prevAudio === undefined) delete globalThis.AudioContext;
+      else globalThis.AudioContext = prevAudio;
+      if (prevWebkit === undefined) delete globalThis.webkitAudioContext;
+      else globalThis.webkitAudioContext = prevWebkit;
+      await setLang('zh-CN');
+    }
+  });
+
+  it('2. fires onEraChange strictly on 2026 and 2060 transitions (not 2034) and emits onCrisisFx for crisis log entries', async () => {
+    await initI18n('en');
+    try {
+      const timers = createFakeTimers();
+      const eras = [];
+      const crises = [];
+      const ctrl = new GameController({
+        timerApi: timers.api,
+        storage: createMemStorage(),
+        rngSeed: 202611,
+        onEraChange: (nextEra, year, prevEra) => eras.push({ prevEra, nextEra, year }),
+        onCrisisFx: (kind) => crises.push(kind),
+      });
+      ctrl.startGame('CHE');
+      ctrl.stopLoop();
+
+      // Advance 2025 -> 2026 (Era 1 -> 2)
+      ctrl.st.year = 2025;
+      ctrl.world.year = 2025;
+      ctrl.st.treasury = 120;
+      ctrl.st.stability = 80;
+      ctrl.advanceOneYear();
+      assert.deepEqual(eras, [{ prevEra: 1, nextEra: 2, year: 2026 }]);
+
+      // Clear any pending event so we can advance 2033 -> 2034 (still Era 2)
+      ctrl.awaitChoice = false;
+      ctrl.pendingEvent = null;
+      ctrl.st.year = 2033;
+      ctrl.world.year = 2033;
+      ctrl.advanceOneYear();
+      assert.equal(eras.length, 1, '2034 is still Era 2; must not trigger era_bell');
+
+      // Advance 2059 -> 2060 (Era 2 -> 3)
+      ctrl.awaitChoice = false;
+      ctrl.pendingEvent = null;
+      ctrl.st.year = 2059;
+      ctrl.world.year = 2059;
+      ctrl.advanceOneYear();
+      assert.deepEqual(eras[1], { prevEra: 2, nextEra: 3, year: 2060 });
+
+      // Force ultimatum crisis via factionLowYears streak
+      ctrl.awaitChoice = false;
+      ctrl.pendingEvent = null;
+      ctrl.st.factions.workers = 10;
+      ctrl.st.factionLowYears.workers = 5;
+      ctrl.st.year = 2061;
+      ctrl.world.year = 2061;
+      ctrl.advanceOneYear();
+      assert.ok(crises.includes('ultimatum'), `Expected ultimatum crisis hook, got ${JSON.stringify(crises)}`);
+    } finally {
+      await setLang('zh-CN');
+    }
+  });
+
+  it('3. renders composite ending subBadges in DOM & 1080x1440 Canvas poster safely across all 13 locales (incl. RTL & Devanagari truncation)', async () => {
+    const st = createCountryState('SGP');
+    st.year = 2100;
+    st.powerRank = 3;
+    st.prosperityRank = 2;
+    st.initPowerRank = 20;
+    const world = createWorldState('SGP', 202699);
+    const endingWith3 = {
+      id: 'star_pioneer',
+      tier: 'top',
+      priority: 5,
+      titleKey: 'ending.star_pioneer.title',
+      summaryKey: 'ending.star_pioneer.summary',
+      keywordKeys: ['ending.star_pioneer.title'],
+      subBadges: [
+        { id: 'superhuman_island', titleKey: 'ending.superhuman_island.title', tier: 'top' },
+        { id: 'agi_hegemon', titleKey: 'ending.agi_hegemon.title', tier: 'top' },
+        { id: 'cyber_deity', titleKey: 'ending.cyber_deity.title', tier: 'mid' },
+      ],
+    };
+    const endingEmpty = { ...endingWith3, subBadges: [] };
+
+    try {
+      await initI18n('en');
+      const endHtml = renderScreenHtml('end', { st, world, peers: [], ending: endingWith3 });
+      assert.ok(endHtml.includes('data-hud="end-sub-badges"'));
+      const titleIdx = endHtml.indexOf('class="end-ending-title"');
+      const subIdx = endHtml.indexOf('data-hud="end-sub-badges"');
+      assert.ok(titleIdx > 0 && subIdx > titleIdx, 'subBadges must render under h1.end-ending-title');
+      assert.equal((endHtml.match(/class="pill-badge end-sub-badge"/g) || []).length, 2, 'Cap DOM subBadges at 2');
+      assert.ok(endHtml.includes(`${t('end.sub_badge_prefix')}${t('ending.superhuman_island.title')}`));
+
+      // Safe no-op when empty
+      const emptyHtml = renderScreenHtml('end', { st, world, peers: [], ending: endingEmpty });
+      assert.equal(emptyHtml.includes('data-hud="end-sub-badges"'), false);
+
+      // Poster across all 13 locales
+      for (const langMeta of SUPPORTED_LANGS) {
+        await setLang(langMeta.code);
+        const fx = createMeasureCanvasFactory();
+        await buildPosterCanvas(st, world, [], { canvasFactory: fx.canvasFactory, ending: endingWith3 });
+        assert.ok(
+          fx.draws.every((d) => d.width <= 940 || d.maxW <= 940),
+          `Poster draw overflow in ${langMeta.code}`,
+        );
+        const labelText = t('poster.sub_badges_label');
+        const labelDraw = fx.draws.find((d) => d.text.includes(labelText));
+        assert.ok(labelDraw, `Missing poster sub_badges_label in ${langMeta.code}`);
+        const spanDraw = fx.draws.find((d) => d.text.includes('2000 – 2100'));
+        assert.ok(spanDraw && labelDraw.y < spanDraw.y, `subBadges must sit above span summary in ${langMeta.code}`);
+        if (langMeta.code === 'ar') {
+          const stripBidi = (s) => String(s).replace(/[\u2066-\u2069]/g, '');
+          const b1 = fx.draws.find((d) => stripBidi(d.text).includes(t('ending.superhuman_island.title')));
+          const b2 = fx.draws.find((d) => stripBidi(d.text).includes(t('ending.agi_hegemon.title')));
+          assert.ok(b1 && b2, 'Expected both Arabic subBadge pills on poster');
+          assert.ok(b1.x > b2.x, `Expected RTL right-to-left subBadge order (${b1.x} > ${b2.x})`);
+        }
+      }
+
+      // Poster safe no-op when subBadges empty
+      await setLang('en');
+      const emptyFx = createMeasureCanvasFactory();
+      await buildPosterCanvas(st, world, [], { canvasFactory: emptyFx.canvasFactory, ending: endingEmpty });
+      assert.equal(emptyFx.draws.some((d) => d.text.includes(t('poster.sub_badges_label'))), false);
+
+      // Ultra-long Devanagari cluster + ZWJ emoji truncation guard (zero lone surrogates / split virama)
+      const longEnding = {
+        ...endingWith3,
+        subBadges: [
+          { id: 'd1', titleKey: Array(40).fill('क\u094D\u0937क\u094D\u0937').join(''), tier: 'strong' },
+          { id: 'd2', titleKey: Array(35).fill('👨\u200D👩\u200D👧\u200D👦').join(''), tier: 'strong' },
+        ],
+      };
+      const truncFx = createMeasureCanvasFactory();
+      await buildPosterCanvas(st, world, [], { canvasFactory: truncFx.canvasFactory, ending: longEnding });
+      const loneSurrogateRe = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+      assert.ok(truncFx.draws.some((d) => d.text.endsWith('…')));
+      assert.equal(truncFx.draws.some((d) => d.text.endsWith('\u094D…')), false);
+      assert.equal(truncFx.draws.some((d) => loneSurrogateRe.test(d.text)), false);
+      assert.ok(truncFx.draws.every((d) => d.width <= 940 || d.maxW <= 940));
+    } finally {
+      await setLang('zh-CN');
+    }
+  });
+
+  it('4. renders inline synergy previews without hover, Era 2 2034 tech badges, and space_elevator dynamic minYear=2034', async () => {
+    await initI18n('en');
+    try {
+      const st = createCountryState('USA');
+      st.year = 2026;
+      st.tech = 95;
+      st.treasury = 120;
+      st.pc = 12;
+      st.policies.budgetFocus = 'balanced';
+      st.policies.diploStance = 'neutral';
+      const world = createWorldState('USA', 202655);
+
+      const html2026 = renderScreenHtml('game', { st, world, speed: 1, paused: false });
+      // Active balanced chip stays clean (empty data-chip-meta)
+      assert.match(html2026, /data-quick-policy-value="balanced"[^>]*>[\s\S]*?<span class="quick-chip__meta" data-chip-meta="balanced"><\/span>/);
+      // Non-active tax_haven chip shows inline positive synergy preview (world_vault with neutral) + net deltas
+      assert.match(html2026, /data-quick-policy-value="tax_haven"[^>]*>[\s\S]*?data-synergy-badge="gain_pos" data-synergy-tone="pos"[\s\S]*?\+4<\/bdi>/);
+      // Under isolation, tax_haven shows inline negative synergy preview (offshore_empty_city)
+      st.policies.diploStance = 'isolation';
+      const htmlIso = renderScreenHtml('game', { st, world, speed: 1, paused: false });
+      assert.match(htmlIso, /data-quick-policy-value="tax_haven"[^>]*>[\s\S]*?data-synergy-badge="gain_neg" data-synergy-tone="neg"[\s\S]*?-5<\/bdi>/);
+      st.policies.diploStance = 'neutral';
+      // Tech tracks: robotics & space locked until 2034 (eraWave 2), interstellar until 2060, ai ready
+      assert.match(html2026, /data-tech-badge-slot="robotics"><span class="inline-tech-badge is-locked" data-tech-badge="era_locked" data-min-year="2034" data-era-wave="2">2034<\/span>/);
+      assert.match(html2026, /data-tech-badge-slot="space"><span class="inline-tech-badge is-locked" data-tech-badge="era_locked" data-min-year="2034" data-era-wave="2">2034<\/span>/);
+      assert.match(html2026, /data-tech-badge-slot="interstellar"><span class="inline-tech-badge is-locked" data-tech-badge="era_locked" data-min-year="2060"/);
+      assert.match(html2026, /data-tech-badge-slot="ai"><span class="inline-tech-badge is-ready" data-tech-badge="ready">Ready<\/span>/);
+      // secretProject space_elevator shows dynamic minYear 2034 (NOT 2026)
+      assert.match(html2026, /data-quick-policy-value="space_elevator"[^>]*>[\s\S]*?data-policy-lock-year="2034" data-min-year="2034">2034<\/span>/);
+
+      // In 2034, robotics & space unlock inline
+      st.year = 2034;
+      const html2034 = renderScreenHtml('game', { st, world, speed: 1, paused: false });
+      assert.equal(html2034.includes('data-tech-badge-slot="robotics"><span class="inline-tech-badge is-locked"'), false);
+      assert.equal(html2034.includes('data-policy-lock-year="2034"'), false);
+    } finally {
+      await setLang('zh-CN');
+    }
+  });
+
+  it('5. exposes Swiss 2-year cooldown feedback in GameController & renderScreenHtml, plus cabinet tradeoffs/dissent/stance with zero raw keys', async () => {
+    await initI18n('en');
+    try {
+      const ctrl = new GameController({
+        timerApi: createFakeTimers().api,
+        storage: createMemStorage(),
+        rngSeed: 202677,
+      });
+      ctrl.startGame('USA');
+      ctrl.stopLoop();
+      ctrl.st.year = 2030;
+      ctrl.world.year = 2030;
+      ctrl.st.swissFund = 40;
+      ctrl.st.factions.workers = 20;
+      ctrl.st.activeUltimatums.workers = { deadlineYear: 2033 };
+
+      const okRes = ctrl.spendBlackMoney(8, 'secret.appease_workers', 'workers');
+      assert.equal(okRes.ok, true);
+      assert.equal(ctrl.st.swissCooldownUntil, 2032);
+
+      // Immediate second spend hits 2-year swiss_cooldown
+      const cdRes = ctrl.spendBlackMoney(8, 'secret.cabinet_soothe');
+      assert.equal(cdRes.ok, false);
+      assert.equal(cdRes.reason, 'swiss_cooldown');
+      assert.equal(cdRes.cooldownRemaining, 2);
+      assert.equal(ctrl.lastActionMeta.reason, 'swiss_cooldown');
+      assert.equal(ctrl.lastActionMeta.reasonKey, 'hud.reason_swiss_cooldown');
+      assert.equal(ctrl.lastActionMeta.cooldownRemaining, 2);
+      assert.equal(
+        resolveSwissCooldownMessage(cdRes),
+        t('hud.reason_swiss_cooldown', { years: 2 }),
+      );
+
+      // Sidebar spend-swiss & faction appease button disabled with swiss_cooldown + badge
+      ctrl.st.factions.workers = 18;
+      const html = renderScreenHtml('game', ctrl.getViewModel());
+      assert.match(html, /data-action="spend-swiss"[^>]*aria-disabled="true" data-block-reason="swiss_cooldown"/);
+      assert.ok(html.includes(t('policy.swiss_cooldown_badge', { years: 2 })));
+      assert.match(html, /data-appease-faction="workers"[^>]*aria-disabled="true" data-block-reason="swiss_cooldown"/);
+
+      // Verify renderAdvisorRecCardHtml tradeoffs/dissent/stance/cooldown via live advisor state
+      const { buildAllCabinetAdvice } = await import('../js/ui/cabinet_advisor.js');
+      ctrl.st.policies.budgetFocus = 'balanced';
+      ctrl.st.policies.diploStance = 'open_trade';
+      ctrl.st.stability = 35;
+      ctrl.st.treasury = 12;
+      const advice = buildAllCabinetAdvice(ctrl.st, ctrl.world.getWorldCtx('USA'), { world: ctrl.world });
+      // Confirm broker urgent rec has cooldownRemaining=2, executable=false, leak_prob tradeoff & dissent
+      const brokerRec = advice.byRole.broker.recommendations[0];
+      assert.ok(brokerRec);
+      assert.equal(brokerRec.executable, false);
+      assert.equal(brokerRec.cooldownRemaining, 2);
+      assert.equal(brokerRec.disabledReasonKey, 'advisor.swiss_cooldown');
+
+      // Ensure rendered advisor popover HTML (via minimal stub DOM) covers stance, tradeoffs, dissent (incl. synergy/faction resolution), cooldown, live #btn-sfx & edge-triggered onAdvisorAlert
+      const attrsOf = (map = {}) => ({
+        _attrs: { ...map },
+        className: '',
+        textContent: '',
+        innerHTML: '',
+        hidden: false,
+        style: { setProperty() {}, getPropertyValue: () => '' },
+        classList: {
+          _s: new Set(),
+          toggle(c, force) {
+            if (force === undefined) {
+              if (this._s.has(c)) this._s.delete(c);
+              else this._s.add(c);
+            } else if (force) this._s.add(c);
+            else this._s.delete(c);
+          },
+          add(c) { this._s.add(c); },
+          remove(c) { this._s.delete(c); },
+          contains(c) { return this._s.has(c); },
+        },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
+        setAttribute(k, v) { this._attrs[k] = String(v); },
+        removeAttribute(k) { delete this._attrs[k]; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest() { return null; },
+        contains() { return false; },
+      });
+
+      const sfxBtnNode = attrsOf({ id: 'btn-sfx', 'data-action': 'toggle-sfx', 'aria-pressed': 'true' });
+      const swissBtnNode = attrsOf({ 'data-action': 'spend-swiss' });
+      const swissCdNode = attrsOf({ 'data-hud': 'swiss-cooldown-badge' });
+      const popoverNode = attrsOf({ id: 'cabinet-advisor-popover', 'data-hud': 'advisor-popover' });
+      popoverNode.hidden = true;
+      const screenGameNode = attrsOf({ class: 'screen-game' });
+      const listeners = new Map();
+      const brokerCardNode = attrsOf({ 'data-role': 'broker', 'data-advisor-role': 'broker' });
+      brokerCardNode.closest = (sel) => (sel.includes('official-card[data-advisor-role]') ? brokerCardNode : null);
+      const financeCardNode = attrsOf({ 'data-role': 'finance', 'data-advisor-role': 'finance' });
+      financeCardNode.closest = (sel) => (sel.includes('official-card[data-advisor-role]') ? financeCardNode : null);
+      const mockDoc = {
+        body: attrsOf({}),
+        createElement: (tag) => attrsOf({ tag }),
+        getElementById: () => null,
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      const mockApp = {
+        ownerDocument: mockDoc,
+        _html: '',
+        set innerHTML(v) {
+          this._html = String(v);
+          const m = this._html.match(/data-run-key="([^"]+)"/);
+          if (m) screenGameNode.setAttribute('data-run-key', m[1]);
+        },
+        get innerHTML() { return this._html; },
+        addEventListener(type, fn) { listeners.set(type, fn); },
+        removeEventListener(type) { listeners.delete(type); },
+        querySelector(sel) {
+          if (sel === '.screen-game') return screenGameNode.getAttribute('data-run-key') ? screenGameNode : null;
+          if (sel === '[data-action="toggle-sfx"]') return sfxBtnNode;
+          if (sel === '[data-action="spend-swiss"]') return swissBtnNode;
+          if (sel === '[data-hud="swiss-cooldown-badge"]') return swissCdNode;
+          if (sel === '[data-hud="advisor-popover"]') return popoverNode;
+          return null;
+        },
+        querySelectorAll() { return []; },
+      };
+
+      const alertCalls = [];
+      let uiClickCount = 0;
+      const actions = {
+        onAdvisorAlert: (roles) => alertCalls.push(roles),
+        onUiClick: () => { uiClickCount += 1; },
+        onToggleSfx: () => { ctrl.sfxEnabled = !ctrl.sfxEnabled; },
+      };
+
+      // Initial mount: calm state, zero alert spam on mount
+      ctrl.st.factions.workers = 60;
+      delete ctrl.st.activeUltimatums.workers;
+      ctrl.st.stability = 75;
+      ctrl.st.treasury = 100;
+      ctrl.st.cumulativeDebt = 0;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), actions);
+      assert.equal(alertCalls.length, 0, 'Initial mount must not fire advisor_alert');
+
+      // Transition into urgent broker ultimatum -> fires advisor_alert ONCE
+      ctrl.st.factions.workers = 18;
+      ctrl.st.activeUltimatums.workers = { deadlineYear: 2033 };
+      ctrl.st.year = 2030;
+      ctrl.world.year = 2030;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), actions);
+      assert.equal(alertCalls.length, 1, 'New urgent minister shake must fire advisor_alert once');
+      assert.ok(alertCalls[0].includes('broker'));
+
+      // Next year tick while SAME urgent alert stays shaking -> must NOT re-fire!
+      ctrl.st.year = 2031;
+      ctrl.world.year = 2031;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), actions);
+      assert.equal(alertCalls.length, 1, 'Continuing same shake across tick must NOT spam advisor_alert');
+
+      // Live #btn-sfx & swiss cooldown badge patching
+      ctrl.sfxEnabled = false;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), actions);
+      assert.equal(sfxBtnNode.getAttribute('aria-pressed'), 'false');
+      assert.equal(sfxBtnNode.textContent, t('ui.theme_sfx_off'));
+      assert.equal(swissBtnNode.getAttribute('data-block-reason'), 'swiss_cooldown');
+      assert.equal(swissCdNode.hidden, false);
+      assert.equal(swissCdNode.textContent, t('policy.swiss_cooldown_badge', { years: 1 }));
+
+      // Open broker popover -> verify cooldown pill, advisor.swiss_cooldown reason, leak_prob tradeoff & dissent
+      const clickHandler = listeners.get('click');
+      assert.ok(typeof clickHandler === 'function');
+      clickHandler({ target: brokerCardNode });
+      assert.ok(uiClickCount >= 1);
+      assert.ok(popoverNode.innerHTML.includes('data-advisor-cooldown="1"'));
+      assert.ok(popoverNode.innerHTML.includes(t('advisor.swiss_cooldown', { years: 1 })));
+      assert.ok(popoverNode.innerHTML.includes('data-advisor-tradeoffs="1"'));
+      assert.ok(popoverNode.innerHTML.includes('data-tradeoff-kind="leak_prob"'));
+      assert.ok(popoverNode.innerHTML.includes('data-advisor-dissent-role='));
+      assert.equal(popoverNode.innerHTML.includes('{role}'), false);
+      assert.equal(popoverNode.innerHTML.includes('{synergy}'), false);
+      assert.equal(popoverNode.innerHTML.includes('{faction}'), false);
+
+      // Open finance popover with policy tension -> verify tradeoffs & dissent resolved cleanly
+      ctrl.st.policies.budgetFocus = 'welfare';
+      ctrl.st.policies.diploStance = 'open_trade';
+      ctrl.st.treasury = 5;
+      ctrl.st.cumulativeDebt = 90;
+      renderApp(mockApp, null, null, ctrl.getViewModel(), actions);
+      clickHandler({ target: financeCardNode });
+      assert.ok(popoverNode.innerHTML.includes('data-advisor-tradeoffs="1"'));
+      assert.ok(popoverNode.innerHTML.includes(t('advisor.tradeoff_label')));
+      assert.equal(popoverNode.innerHTML.includes('synergy.'), false);
+      assert.equal(popoverNode.innerHTML.includes('faction.'), false);
+
+      assert.equal(html.includes('advisor.tradeoff.'), false);
+      assert.equal(html.includes('advisor.dissent.'), false);
+      assert.equal(html.includes('policy.synergy_badge.'), false);
+      assert.equal(html.includes('tech.badge.'), false);
+      resetHudFx(mockApp);
+    } finally {
+      await setLang('zh-CN');
+    }
   });
 });

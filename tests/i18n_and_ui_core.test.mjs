@@ -2008,7 +2008,7 @@ describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak gua
   it('1) exports LOCALE_BUNDLE_VERSION, busts index.html/locale imports (D5), and syncs document.title across zh-CN / en / ar', async () => {
     const i18n = await import('../js/i18n/index.js');
     assert.equal(typeof i18n.LOCALE_BUNDLE_VERSION, 'string');
-    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206a');
+    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206b');
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
     const v = i18n.LOCALE_BUNDLE_VERSION;

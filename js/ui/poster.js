@@ -203,6 +203,135 @@ function wrapTextFit(ctx, text, maxWidth, maxLines = 3, approxPx = 16) {
   return { lines: lines.slice(0, maxLines), truncated: false };
 }
 
+function truncateSingleLine(ctx, text, maxWidth, approxPx) {
+  const raw = String(text || '').trim();
+  if (!raw || safeMeasureWidth(ctx, raw, approxPx) <= maxWidth) return raw;
+  const graphemes = segmentGraphemes(raw);
+  while (
+    graphemes.length > 1
+    && safeMeasureWidth(ctx, `${graphemes.join('').trimEnd()}…`, approxPx) > maxWidth
+  ) {
+    graphemes.pop();
+    while (graphemes.length > 1 && /^\s+$/.test(graphemes[graphemes.length - 1])) {
+      graphemes.pop();
+    }
+  }
+  return `${graphemes.join('').trimEnd()}…`;
+}
+
+function drawSubBadgesStrip(ctx, {
+  W,
+  innerW,
+  topY,
+  label,
+  badges,
+  isRtl,
+}) {
+  if (!Array.isArray(badges) || badges.length === 0) return null;
+  const pillH = 30;
+  const gap = 10;
+  const padX = 22;
+  const pillBg = 'rgba(232, 176, 75, 0.22)';
+  const pillStroke = '#9a6700';
+  const pillText = '#5c3a00';
+
+  const drawPill = (boxX, boxY, boxW, text, fontSize) => {
+    ctx.fillStyle = pillBg;
+    roundRect(ctx, boxX, boxY, boxW, pillH, pillH / 2);
+    ctx.fill();
+    ctx.strokeStyle = pillStroke;
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, boxX, boxY, boxW, pillH, pillH / 2);
+    ctx.stroke();
+
+    const maxTextW = Math.max(36, boxW - 14);
+    ctx.font = makeFont(fontSize, { weight: '700', family: FONT_SANS_STACK });
+    const safeText = truncateSingleLine(ctx, text, maxTextW, fontSize * 0.6);
+    ctx.fillStyle = pillText;
+    ctx.textAlign = 'center';
+    ctx.fillText(safeText, boxX + boxW / 2, boxY + Math.round(pillH * 0.68), maxTextW);
+  };
+
+  // 1. Try crisp single-line inline row: [label] [pill 1] [pill 2] (RTL-mirrored when dir=rtl)
+  const labelGap = label ? 12 : 0;
+  for (let size = 16; size >= 12; size -= 1) {
+    const labelPx = Math.max(11, size - 1);
+    let labelW = 0;
+    if (label) {
+      ctx.font = makeFont(labelPx, { weight: '700', family: FONT_MONO_STACK });
+      labelW = Math.ceil(safeMeasureWidth(ctx, label, labelPx * 0.6));
+    }
+    ctx.font = makeFont(size, { weight: '700', family: FONT_SANS_STACK });
+    const pillWidths = badges.map((txt) => Math.ceil(safeMeasureWidth(ctx, txt, size * 0.6)) + padX);
+    const pillsTotalW = pillWidths.reduce((acc, w) => acc + w + gap, -gap);
+    const totalW = labelW + labelGap + pillsTotalW;
+    if (totalW <= innerW) {
+      let curX = isRtl ? (W / 2 + totalW / 2) : (W / 2 - totalW / 2);
+      if (label) {
+        ctx.fillStyle = PALETTE.inkMuted;
+        ctx.font = makeFont(labelPx, { weight: '700', family: FONT_MONO_STACK });
+        ctx.textAlign = 'center';
+        const lBoxX = isRtl ? curX - labelW : curX;
+        const safeLabelMaxW = Math.min(innerW, Math.max(20, labelW + 2));
+        ctx.fillText(label, lBoxX + labelW / 2, topY + Math.round(pillH * 0.68), safeLabelMaxW);
+        curX = isRtl ? lBoxX - labelGap : lBoxX + labelW + labelGap;
+      }
+      badges.forEach((txt, idx) => {
+        const pw = pillWidths[idx];
+        const boxX = isRtl ? curX - pw : curX;
+        drawPill(boxX, topY, pw, txt, size);
+        curX = isRtl ? boxX - gap : boxX + pw + gap;
+      });
+      return topY + pillH;
+    }
+  }
+
+  // 2. Fallback compact stacked layout: tiny centered label + auto-shrunk/truncated pill row
+  let pillRowY = topY;
+  if (label) {
+    ctx.fillStyle = PALETTE.inkMuted;
+    ctx.textAlign = 'center';
+    const lFit = fitFontToWidth(ctx, label, {
+      maxSize: 13,
+      minSize: 11,
+      step: 1,
+      maxWidth: innerW,
+      weight: '700',
+      family: FONT_MONO_STACK,
+    });
+    const safeLabel = truncateSingleLine(ctx, label, innerW, lFit.size * 0.6);
+    ctx.fillText(safeLabel, W / 2, topY + lFit.size, innerW);
+    pillRowY = topY + lFit.size + 8;
+  }
+
+  const maxEachW = Math.floor((innerW - gap * (badges.length - 1)) / badges.length);
+  let chosenSize = 11;
+  let pillWidths = badges.map(() => maxEachW);
+  for (let size = 15; size >= 11; size -= 1) {
+    ctx.font = makeFont(size, { weight: '700', family: FONT_SANS_STACK });
+    const rawWidths = badges.map((txt) => Math.ceil(safeMeasureWidth(ctx, txt, size * 0.6)) + 18);
+    const totalW = rawWidths.reduce((acc, w) => acc + w + gap, -gap);
+    if (totalW <= innerW && rawWidths.every((w) => w <= innerW)) {
+      chosenSize = size;
+      pillWidths = rawWidths;
+      break;
+    }
+    if (size === 11) {
+      chosenSize = 11;
+      pillWidths = rawWidths.map((w) => Math.min(maxEachW, Math.max(60, w)));
+    }
+  }
+  const rowW = pillWidths.reduce((acc, w) => acc + w + gap, -gap);
+  let curX = isRtl ? (W / 2 + rowW / 2) : (W / 2 - rowW / 2);
+  badges.forEach((txt, idx) => {
+    const pw = pillWidths[idx];
+    const boxX = isRtl ? curX - pw : curX;
+    drawPill(boxX, pillRowY, pw, txt, chosenSize);
+    curX = isRtl ? boxX - gap : boxX + pw + gap;
+  });
+  return pillRowY + pillH;
+}
+
 function fitFontToWidth(ctx, text, {
   maxSize = 24,
   minSize = 14,
@@ -546,6 +675,12 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
     .map((k) => isolateRtlText(t(k), isRtl))
     .filter(Boolean)
     .slice(0, 4);
+  const subBadgePrefix = t('end.sub_badge_prefix');
+  const subBadges = (Array.isArray(ending.subBadges) ? ending.subBadges : [])
+    .filter((b) => b && b.titleKey)
+    .slice(0, 2)
+    .map((b) => isolateRtlText(`${subBadgePrefix}${t(b.titleKey)}`, isRtl))
+    .filter(Boolean);
   const powerRank = Number(worldCtx?.powerRank ?? safeSt.powerRank ?? 193);
   const prospRank = Number(worldCtx?.prosperityRank ?? safeSt.prosperityRank ?? 193);
 
@@ -751,7 +886,22 @@ export async function buildPosterCanvas(st, world = {}, quotes = [], options = {
   titleFit.lines.forEach((line, idx) => {
     x.fillText(line, W / 2, curY + idx * titleLineH, innerW);
   });
-  curY += titleFit.lines.length * titleLineH + (titleFit.lines.length > 1 ? 2 : -8);
+  if (subBadges.length > 0) {
+    const lastTitleBaseline = curY + Math.max(0, titleFit.lines.length - 1) * titleLineH;
+    const subTopY = lastTitleBaseline + Math.round(titleFit.size * 0.34);
+    const subLabel = isolateRtlText(t('poster.sub_badges_label'), isRtl);
+    const subBottomY = drawSubBadgesStrip(x, {
+      W,
+      innerW,
+      topY: subTopY,
+      label: subLabel,
+      badges: subBadges,
+      isRtl,
+    });
+    curY = (subBottomY ?? (lastTitleBaseline + titleLineH)) + 28;
+  } else {
+    curY += titleFit.lines.length * titleLineH + (titleFit.lines.length > 1 ? 2 : -8);
+  }
 
   const spanPrefix = isRtl ? biDiIsolate(`2000 – ${endYear}`) : `2000 – ${endYear}`;
   const rankPart = isolateRtlText(t('poster.rank_summary', {

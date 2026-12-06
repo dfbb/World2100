@@ -112,7 +112,7 @@ export const POLICY_CAUSAL_EFFECTS = {
     industry: { economy: 1.4, ecology: -1.1, treasury: 2 },
     tech_gamble: { tech: 1.8, economy: 0.4, treasury: -3 },
     welfare: { happiness: 1.5, stability: 0.5, treasury: -4 },
-    military: { military: 1.8, prestige: 0.5, economy: 0.55, tech: 1.0, happiness: -0.25, treasury: -1.2 },
+    military: { military: 1.8, prestige: 0.5, economy: 0.15, tech: 0.35, happiness: -0.25, treasury: -2.0 },
     tax_haven: { economy: 0.8, prestige: -0.5, stability: -0.2, treasury: 3 },
   },
   diploStance: {
@@ -189,7 +189,7 @@ export const SYNERGY_RULES = [
     when: (st) =>
       getPolicy(st, 'budgetFocus') === 'tax_haven'
       && getPolicy(st, 'diploStance') === 'neutral',
-    deltas: { treasury: 7, economy: 1.5, stability: 0.8 },
+    deltas: { treasury: 4, economy: 1.0, stability: 0.8 },
     factionDeltas: { capitalists: 6, globalists: 3 },
   },
   {

@@ -11,11 +11,15 @@ import {
   createCountryState,
   switchPolicy,
   spendSwissFund,
+  getSwissCooldownRemaining,
   stepCountryYear,
   getPendingInertiaHints,
   addInertia,
   applyEffects,
   computeScandalLeakProb,
+  computeScandalLeakScale,
+  computeScandalLeakPenalty,
+  SWISS_COOLDOWN_YEARS,
   serializeCountryState,
   restoreCountryState,
   updateRankTelemetry,
@@ -159,7 +163,13 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(lockedEra.ok, false);
     assert.equal(lockedEra.reason, 'era_locked');
 
-    techState.year = 2035;
+    // Era 2 Wave 2 gating (#5): space_elevator stays locked through 2033, unlocks in 2034
+    techState.year = 2033;
+    const lockedWave2 = switchPolicy(techState, 'secretProject', 'space_elevator');
+    assert.equal(lockedWave2.ok, false);
+    assert.equal(lockedWave2.reason, 'era_locked');
+
+    techState.year = 2034;
     techState.techLevels.biotech = 3;
     assert.equal(switchPolicy(techState, 'secretProject', 'space_elevator').ok, true);
     techState.secretProgress = 65;
@@ -334,21 +344,57 @@ describe('sim.js black-money isolation and secretLedger leak scaling', () => {
     assert.equal(st.swissFund, 100);
     assert.equal(st.secretLedger.length, 0);
 
-    assert.equal(spendSwissFund(st, 20, 'bribe.hawks').ok, true);
+    assert.equal(st.swissCooldownUntil, 0);
+    assert.equal(getSwissCooldownRemaining(st), 0);
+    assert.equal(getSwissCooldownRemaining(null), 0);
+
+    const firstSpend = spendSwissFund(st, 20, 'bribe.hawks');
+    assert.equal(firstSpend.ok, true);
+    assert.equal(firstSpend.cooldownUntil, 2000 + SWISS_COOLDOWN_YEARS);
+    assert.equal(st.swissCooldownUntil, 2002);
+    assert.equal(getSwissCooldownRemaining(st), 2);
     assert.equal(st.swissFund, 80);
     assert.equal(st.treasury, initialTreasury);
     assert.equal(st.secretLedger.length, 1);
     assert.equal(st.secretLedger[0].reasonKey, 'bribe.hawks');
 
+    // Cooldown refuses back-to-back spends in year 2000 and 2001 without touching balance or ledger
+    const cdSameYear = spendSwissFund(st, 15, 'bribe.blocked_0');
+    assert.equal(cdSameYear.ok, false);
+    assert.equal(cdSameYear.reason, 'swiss_cooldown');
+    assert.equal(cdSameYear.cooldownRemaining, 2);
+    assert.equal(st.swissFund, 80);
+    assert.equal(st.secretLedger.length, 1);
+
+    st.year = 2001;
+    assert.equal(getSwissCooldownRemaining(st), 1);
+    const cdNextYear = spendSwissFund(st, 15, 'bribe.blocked_1');
+    assert.equal(cdNextYear.ok, false);
+    assert.equal(cdNextYear.reason, 'swiss_cooldown');
+    assert.equal(cdNextYear.cooldownRemaining, 1);
+    assert.equal(st.swissFund, 80);
+    assert.equal(st.secretLedger.length, 1);
+
     const prob1 = computeScandalLeakProb(st);
     assert.ok(prob1 > 0);
 
-    spendSwissFund(st, 15, 'bribe.media');
-    spendSwissFund(st, 15, 'bribe.audit');
-    spendSwissFund(st, 15, 'bribe.union');
+    st.year = 2002;
+    assert.equal(getSwissCooldownRemaining(st), 0);
+    assert.equal(spendSwissFund(st, 15, 'bribe.media').ok, true);
+    st.year = 2004;
+    assert.equal(spendSwissFund(st, 15, 'bribe.audit').ok, true);
+    st.year = 2006;
+    assert.equal(spendSwissFund(st, 15, 'bribe.union').ok, true);
     assert.equal(st.swissFund, 35);
     assert.equal(st.treasury, initialTreasury);
     assert.equal(st.secretLedger.length, 4);
+
+    // Serialize/restore preserves swissCooldownUntil and safely defaults legacy missing field to 0
+    const restored = restoreCountryState(serializeCountryState(st));
+    assert.equal(restored.swissCooldownUntil, 2008);
+    const legacySnap = serializeCountryState(st);
+    delete legacySnap.swissCooldownUntil;
+    assert.equal(restoreCountryState(legacySnap).swissCooldownUntil, 0);
 
     const prob4 = computeScandalLeakProb(st);
     assert.ok(prob4 > prob1, `leak probability must increase monotonically (${prob4} > ${prob1})`);
@@ -369,13 +415,76 @@ describe('sim.js black-money isolation and secretLedger leak scaling', () => {
       if (stepCountryYear(s1, makeWorldCtx({ year: 2031 })).scandalLeaked) leaks1 += 1;
 
       const s5 = createCountryState('FRA', makeRng(i));
-      s5.year = 2030;
       s5.swissFund = 200;
-      for (let k = 0; k < 5; k++) spendSwissFund(s5, 10, `bribe.${k}`);
+      for (let k = 0; k < 5; k++) {
+        s5.year = 2022 + k * 2;
+        assert.equal(spendSwissFund(s5, 10, `bribe.${k}`).ok, true);
+      }
+      assert.equal(s5.year, 2030);
       if (stepCountryYear(s5, makeWorldCtx({ year: 2031 })).scandalLeaked) leaks5 += 1;
     }
     assert.equal(leaks0, 0);
     assert.ok(leaks5 > leaks1 && leaks1 > 0, `expected leaks5 (${leaks5}) > leaks1 (${leaks1}) > 0`);
+  });
+
+  it('scales scandal leak penalty monotonically with secretLedger length and caps at 2.0x', () => {
+    assert.equal(computeScandalLeakScale(0), 1.0);
+    assert.equal(computeScandalLeakScale(1), 1.0);
+    assert.equal(computeScandalLeakScale(2), 1.25);
+    assert.equal(computeScandalLeakScale(3), 1.5);
+    assert.equal(computeScandalLeakScale(4), 1.75);
+    assert.equal(computeScandalLeakScale(5), 2.0);
+    assert.equal(computeScandalLeakScale(12), 2.0);
+
+    assert.deepEqual(computeScandalLeakPenalty(1), { prestige: -6, stability: -5, happiness: -4 });
+    assert.deepEqual(computeScandalLeakPenalty(2), { prestige: -8, stability: -6, happiness: -5 });
+    assert.deepEqual(computeScandalLeakPenalty(3), { prestige: -9, stability: -8, happiness: -6 });
+    assert.deepEqual(computeScandalLeakPenalty(4), { prestige: -11, stability: -9, happiness: -7 });
+    assert.deepEqual(computeScandalLeakPenalty(5), { prestige: -12, stability: -10, happiness: -8 });
+    assert.deepEqual(computeScandalLeakPenalty(9), { prestige: -12, stability: -10, happiness: -8 });
+
+    // Live stepCountryYear comparison on identical seed where both ledger=1, ledger=5, ledger=9 leak
+    let testedSeed = null;
+    for (let seed = 1; seed <= 200; seed++) {
+      const mkState = (entries) => {
+        const s = createCountryState('FRA', makeRng(seed));
+        s.year = 2030;
+        s.prestige = 70;
+        s.stability = 70;
+        s.happiness = 70;
+        s.liberty = 80;
+        for (let k = 0; k < entries; k++) {
+          s.secretLedger.push({ year: 2010 + k * 2, amount: 8, kind: 'bribe', type: 'bribe', reasonKey: `b.${k}` });
+        }
+        return s;
+      };
+      const s0 = mkState(0);
+      const s1 = mkState(1);
+      const s5 = mkState(5);
+      const s9 = mkState(9);
+      const ctx = makeWorldCtx({ year: 2031 });
+      const r0 = stepCountryYear(s0, ctx);
+      const r1 = stepCountryYear(s1, ctx);
+      const r5 = stepCountryYear(s5, ctx);
+      const r9 = stepCountryYear(s9, ctx);
+      if (!r0.scandalLeaked && r1.scandalLeaked && r5.scandalLeaked && r9.scandalLeaked) {
+        testedSeed = seed;
+        assert.equal(Number((s1.prestige - s0.prestige).toFixed(4)), -6);
+        assert.equal(Number((s1.stability - s0.stability).toFixed(4)), -5);
+        assert.equal(Number((s1.happiness - s0.happiness).toFixed(4)), -4);
+        assert.equal(Number((s5.prestige - s0.prestige).toFixed(4)), -12);
+        assert.equal(Number((s5.stability - s0.stability).toFixed(4)), -10);
+        assert.equal(Number((s5.happiness - s0.happiness).toFixed(4)), -8);
+        assert.equal(s9.prestige, s5.prestige);
+        assert.equal(s9.stability, s5.stability);
+        assert.equal(s9.happiness, s5.happiness);
+        const log5 = s5.historyLog.find((e) => e.kind === 'scandal_leak');
+        assert.equal(log5.scale, 2.0);
+        assert.deepEqual(log5.penalty, { prestige: -12, stability: -10, happiness: -8 });
+        break;
+      }
+    }
+    assert.ok(testedSeed !== null, 'expected at least one seed triggering scandal leak for ledger 1, 5, and 9');
   });
 });
 

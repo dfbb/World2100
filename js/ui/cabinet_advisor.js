@@ -98,6 +98,19 @@ const TECH_MINISTER_TRACKS = Object.freeze(TECH_TRACK_IDS.filter((id) => id !== 
  * - advisor.base.finance.deficit_watch: {val}
  * - advisor.base.broker.soothe_watch: {faction}, {val}
  * - advisor.hold.broker_restraint: {pct}
+ * - advisor.swiss_cooldown: {years}
+ * - advisor.dissent_label: {role}
+ * - advisor.dissent.treasury: {val}
+ * - advisor.dissent.happiness: {val}
+ * - advisor.dissent.liberty: {val}
+ * - advisor.dissent.ecology: {val}
+ * - advisor.dissent.military: {val}
+ * - advisor.dissent.stability: {val}
+ * - advisor.dissent.prestige: {val}
+ * - advisor.dissent.faction: {faction}
+ * - advisor.dissent.scandal: {pct}, {delta}
+ * - advisor.dissent.anti_synergy: {synergy}
+ * - advisor.dissent.lost_synergy: {synergy}
  */
 export const ADVISOR_I18N_KEYS = Object.freeze([
   // Goals and layers
@@ -214,7 +227,83 @@ export const ADVISOR_I18N_KEYS = Object.freeze([
   'advisor.margin_chip',
   'advisor.goal_pill_crisis',
   'advisor.goal_pill_baseline',
+
+  // Wave 2 ideological tension, stance tags, opposing dissent, and black-money cooldown keys
+  'advisor.swiss_cooldown',
+  'advisor.stance.cautious',
+  'advisor.stance.bold',
+  'advisor.tradeoff_label',
+  'advisor.dissent_label',
+  'advisor.dissent.treasury',
+  'advisor.dissent.happiness',
+  'advisor.dissent.liberty',
+  'advisor.dissent.ecology',
+  'advisor.dissent.military',
+  'advisor.dissent.stability',
+  'advisor.dissent.prestige',
+  'advisor.dissent.faction',
+  'advisor.dissent.scandal',
+  'advisor.dissent.anti_synergy',
+  'advisor.dissent.lost_synergy',
 ]);
+
+const STANCE_SCORE_EPSILON = 0.2;
+const MAX_TRADEOFFS = 3;
+
+const BOLD_POLICY_BIAS = Object.freeze({
+  tech_gamble: 1.5,
+  tax_haven: 1.2,
+  military: 1.2,
+  industry: 0.8,
+  wolf_diplomacy: 1.5,
+  expansion: 2.5,
+  isolation: 1.8,
+  ai_overlord: 1.5,
+  immortality: 1.2,
+  star_ark: 1.8,
+  space_elevator: 1.0,
+  strongman: 1.0,
+  oligarchy: 1.0,
+  commune: 1.0,
+  technocracy: 0.6,
+});
+
+const SYNERGY_DISSENT_ROLES = Object.freeze({
+  fiscal_black_hole: ['finance', 'interior', 'diplomacy'],
+  world_vault: ['finance', 'diplomacy', 'interior'],
+  guns_over_butter_crash: ['finance', 'interior', 'diplomacy'],
+  cyber_smog_bill: ['tech', 'finance', 'interior'],
+  nuke_ledger_leak_sanctions: ['diplomacy', 'finance', 'interior'],
+  offshore_empty_city: ['diplomacy', 'finance', 'interior'],
+  silicon_job_steal: ['interior', 'broker', 'tech'],
+  infinite_compute_dividend: ['tech', 'finance', 'interior'],
+  orbital_infra_boom: ['tech', 'finance', 'diplomacy'],
+  regime_schizophrenia: ['interior', 'diplomacy', 'broker'],
+  immortal_class_riot: ['interior', 'broker', 'diplomacy'],
+  cyber_need_distribution: ['interior', 'tech', 'diplomacy'],
+});
+
+const FACTION_DISSENT_ROLES = Object.freeze({
+  capitalists: ['finance', 'broker', 'interior'],
+  workers: ['interior', 'broker', 'diplomacy'],
+  hawks: ['military', 'interior', 'broker'],
+  scholars: ['tech', 'diplomacy', 'interior'],
+  tradition: ['interior', 'broker', 'diplomacy'],
+  accel: ['tech', 'finance', 'diplomacy'],
+  nationalists: ['military', 'interior', 'broker'],
+  globalists: ['diplomacy', 'finance', 'interior'],
+});
+
+const METRIC_DISSENT_SPEC = Object.freeze({
+  treasury: { key: 'advisor.dissent.treasury', roles: ['finance', 'broker', 'interior'] },
+  economy: { key: 'advisor.dissent.treasury', roles: ['finance', 'broker', 'interior'] },
+  happiness: { key: 'advisor.dissent.happiness', roles: ['interior', 'broker', 'diplomacy'] },
+  liberty: { key: 'advisor.dissent.liberty', roles: ['diplomacy', 'interior', 'tech'] },
+  ecology: { key: 'advisor.dissent.ecology', roles: ['tech', 'interior', 'diplomacy'] },
+  military: { key: 'advisor.dissent.military', roles: ['military', 'interior', 'diplomacy'] },
+  stability: { key: 'advisor.dissent.stability', roles: ['interior', 'military', 'finance'] },
+  prestige: { key: 'advisor.dissent.prestige', roles: ['diplomacy', 'interior', 'military'] },
+});
 
 function num(val, fallback = 0) {
   if (val === null || val === undefined || val === '') return fallback;
@@ -542,6 +631,7 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const debtRatio = cumulativeDebt / ANNUAL_REVENUE_BASE;
   const debtHighStreak = Math.max(0, num(safeSt.debtHighStreak, 0));
   const swissFund = Math.max(0, num(safeSt.swissFund, 0));
+  const swissCooldownRemaining = Math.max(0, num(safeSt.swissCooldownUntil, 0) - year);
   const secretProgress = clamp(safeSt.secretProgress ?? 0, 0, 100);
 
   const initPop = num(safeSt.initPop ?? meta?.init2000?.pop ?? safeSt.pop, 10_000_000);
@@ -629,6 +719,7 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     debtRatio,
     debtHighStreak,
     swissFund,
+    swissCooldownRemaining,
     secretProgress,
     initPop,
     pop,
@@ -1353,10 +1444,13 @@ function createActionCollector(ctx) {
     if (seen.has(key)) return false;
     const briefModel = buildSwissBriefModel(stateWithYear, normalized, SWISS_ACTION_AMOUNT);
     const prevLedger = Array.isArray(ctx.st.secretLedger) ? ctx.st.secretLedger : [];
+    const beforeLeakProb = computeScandalLeakProb(stateWithYear);
     const projectedLeakProb = computeScandalLeakProb({
       ...stateWithYear,
       secretLedger: [...prevLedger, { kind: 'preview' }],
     });
+    const cooldownRemaining = Math.max(0, num(briefModel.cooldownRemaining, ctx.swissCooldownRemaining));
+    const onCooldown = cooldownRemaining > 0;
 
     const warnings = [];
     if (projectedLeakProb >= 0.25 || ctx.leakProb >= 0.20) {
@@ -1368,14 +1462,310 @@ function createActionCollector(ctx) {
       kind: 'swiss',
       factionId: normalized,
       amount: SWISS_ACTION_AMOUNT,
-      executable: briefModel.status === 'ready',
+      executable: briefModel.status === 'ready' && !onCooldown,
+      cooldownRemaining,
+      disabledReasonKey: onCooldown ? 'advisor.swiss_cooldown' : null,
+      disabledReasonParams: onCooldown ? { years: cooldownRemaining } : null,
       briefModel,
       warnings,
+      _leakBefore: beforeLeakProb,
+      _leakAfter: projectedLeakProb,
     });
     return true;
   };
 
   return { recommendations, addPolicy, addTech, addSwiss };
+}
+
+function synergyDeltaWeight(synergy, targetPositive) {
+  if (!synergy?.deltas || typeof synergy.deltas !== 'object') return 0;
+  let total = 0;
+  for (const val of Object.values(synergy.deltas)) {
+    if (!Number.isFinite(val)) continue;
+    if (targetPositive && val > 0) total += val;
+    if (!targetPositive && val < 0) total += Math.abs(val);
+  }
+  return total;
+}
+
+function pickOpposingRole(speakerRole, preferredRoles = []) {
+  for (const r of preferredRoles) {
+    if (r && r !== speakerRole && ROLE_ORDER.has(r)) return r;
+  }
+  for (const r of ADVISOR_ROLES) {
+    if (r !== speakerRole) return r;
+  }
+  return speakerRole === 'interior' ? 'finance' : 'interior';
+}
+
+function buildRecommendationTradeoffs(rec) {
+  const model = rec?.briefModel || {};
+  const out = [];
+
+  const antiSynergies = (Array.isArray(model.gainedSynergies) ? model.gainedSynergies : [])
+    .filter((s) => !s.positive)
+    .slice()
+    .sort((a, b) => (
+      synergyDeltaWeight(b, false) - synergyDeltaWeight(a, false)
+      || String(a.id).localeCompare(String(b.id))
+    ));
+  for (const s of antiSynergies) {
+    if (out.length >= MAX_TRADEOFFS) break;
+    out.push({ kind: 'anti_synergy', synergyId: s.id });
+  }
+
+  const lostSynergies = (Array.isArray(model.lostSynergies) ? model.lostSynergies : [])
+    .filter((s) => s.positive)
+    .slice()
+    .sort((a, b) => (
+      synergyDeltaWeight(b, true) - synergyDeltaWeight(a, true)
+      || String(a.id).localeCompare(String(b.id))
+    ));
+  for (const s of lostSynergies) {
+    if (out.length >= MAX_TRADEOFFS) break;
+    out.push({ kind: 'lost_synergy', synergyId: s.id });
+  }
+
+  if (rec.kind === 'swiss' && out.length < MAX_TRADEOFFS) {
+    const beforeProb = num(rec._leakBefore, 0);
+    const afterProb = num(rec._leakAfter, beforeProb);
+    const afterPct = Math.round(afterProb * 100);
+    const deltaPct = Math.max(0, Math.round((afterProb - beforeProb) * 100));
+    if (afterPct > 0 || deltaPct > 0) {
+      out.push({ kind: 'leak_prob', deltaPct, afterPct });
+    }
+  }
+
+  const negMetrics = [];
+  if (rec.kind === 'policy') {
+    let hasTreasuryNeg = false;
+    for (const d of model.annualDeltas || []) {
+      if (Number.isFinite(d?.value) && d.value < 0) {
+        const rounded = round4(d.value);
+        if (rounded < 0) {
+          negMetrics.push({ kind: 'metric', metric: d.key, delta: rounded });
+          if (d.key === 'treasury') hasTreasuryNeg = true;
+        }
+      }
+    }
+    const taxDelta = model.taxEfficiency?.annualDelta;
+    if (!hasTreasuryNeg && Number.isFinite(taxDelta) && taxDelta < 0) {
+      negMetrics.push({ kind: 'metric', metric: 'treasury', delta: round4(taxDelta) });
+    }
+    negMetrics.sort((a, b) => (
+      Math.abs(b.delta) - Math.abs(a.delta)
+      || a.metric.localeCompare(b.metric)
+    ));
+  }
+
+  const upsetFactions = (Array.isArray(model.factionAffinities) ? model.factionAffinities : [])
+    .filter((a) => a && a.dir === 'down')
+    .slice()
+    .sort((a, b) => (
+      Number(Boolean(b.strong)) - Number(Boolean(a.strong))
+      || Math.abs(num(b.weight, 0)) - Math.abs(num(a.weight, 0))
+      || String(a.id).localeCompare(String(b.id))
+    ))
+    .map((a) => ({ kind: 'faction', factionId: a.id, strong: Boolean(a.strong) }));
+
+  const rem = MAX_TRADEOFFS - out.length;
+  if (rem > 0) {
+    const metricBudget = upsetFactions.length > 0 && rem >= 2 ? rem - 1 : rem;
+    const pickedMetrics = Math.min(negMetrics.length, metricBudget);
+    for (let i = 0; i < pickedMetrics; i += 1) {
+      out.push(negMetrics[i]);
+    }
+    for (const f of upsetFactions) {
+      if (out.length >= MAX_TRADEOFFS) break;
+      out.push(f);
+    }
+    for (let i = pickedMetrics; i < negMetrics.length && out.length < MAX_TRADEOFFS; i += 1) {
+      out.push(negMetrics[i]);
+    }
+  }
+
+  if (out.length < MAX_TRADEOFFS && negMetrics.length === 0) {
+    if (rec.kind === 'tech' && num(model.treasuryCost, 0) > 0) {
+      out.push({ kind: 'cost', amount: num(model.treasuryCost, 0), currency: 'treasury' });
+    } else if (rec.kind === 'swiss' && num(model.cost, 0) > 0) {
+      out.push({ kind: 'cost', amount: num(model.cost, 0), currency: 'swiss' });
+    }
+  }
+
+  return out;
+}
+
+function buildRecommendationDissent(advisorRole, tradeoffs) {
+  if (!Array.isArray(tradeoffs) || tradeoffs.length === 0) return null;
+
+  let techFallback = null;
+  for (const item of tradeoffs) {
+    if (item.kind === 'anti_synergy') {
+      const roles = SYNERGY_DISSENT_ROLES[item.synergyId] || ['finance', 'diplomacy', 'interior', 'tech', 'military'];
+      return {
+        role: pickOpposingRole(advisorRole, roles),
+        key: 'advisor.dissent.anti_synergy',
+        params: {
+          synergy: item.synergyId,
+          synergyId: item.synergyId,
+          synergyKey: `synergy.${item.synergyId}`,
+        },
+      };
+    }
+    if (item.kind === 'lost_synergy') {
+      const roles = SYNERGY_DISSENT_ROLES[item.synergyId] || ['finance', 'tech', 'diplomacy', 'interior'];
+      return {
+        role: pickOpposingRole(advisorRole, roles),
+        key: 'advisor.dissent.lost_synergy',
+        params: {
+          synergy: item.synergyId,
+          synergyId: item.synergyId,
+          synergyKey: `synergy.${item.synergyId}`,
+        },
+      };
+    }
+    if (item.kind === 'leak_prob') {
+      return {
+        role: pickOpposingRole(advisorRole, ['diplomacy', 'interior', 'finance']),
+        key: 'advisor.dissent.scandal',
+        params: {
+          pct: item.afterPct,
+          delta: formatSignedPct(item.deltaPct),
+        },
+      };
+    }
+    if (item.kind === 'metric') {
+      const spec = METRIC_DISSENT_SPEC[item.metric];
+      if (spec) {
+        return {
+          role: pickOpposingRole(advisorRole, spec.roles),
+          key: spec.key,
+          params: {
+            val: formatSignedNum(item.delta),
+            metric: item.metric,
+            metricKey: `metric.${item.metric}`,
+          },
+        };
+      }
+      if (!techFallback) techFallback = item;
+      continue;
+    }
+    if (item.kind === 'faction') {
+      const roles = FACTION_DISSENT_ROLES[item.factionId] || ['broker', 'interior', 'diplomacy'];
+      return {
+        role: pickOpposingRole(advisorRole, roles),
+        key: 'advisor.dissent.faction',
+        params: {
+          faction: item.factionId,
+          factionId: item.factionId,
+          factionKey: `faction.${item.factionId}`,
+        },
+      };
+    }
+    if (item.kind === 'cost') {
+      const metric = item.currency === 'swiss' ? 'swissFund' : 'treasury';
+      return {
+        role: pickOpposingRole(advisorRole, ['finance', 'broker', 'interior']),
+        key: 'advisor.dissent.treasury',
+        params: {
+          val: formatSignedNum(-Math.abs(item.amount)),
+          metric,
+          metricKey: `metric.${metric}`,
+          isUpfront: true,
+        },
+      };
+    }
+  }
+
+  if (techFallback) {
+    return {
+      role: pickOpposingRole(advisorRole, ['tech', 'finance', 'diplomacy']),
+      key: 'advisor.dissent.treasury',
+      params: {
+        val: formatSignedNum(techFallback.delta),
+        metric: techFallback.metric,
+        metricKey: `metric.${techFallback.metric}`,
+      },
+    };
+  }
+  return null;
+}
+
+function computeRecommendationRiskScore(rec) {
+  const model = rec?.briefModel || {};
+  let score = 0;
+
+  for (const s of model.gainedSynergies || []) {
+    if (!s.positive) score += 6;
+  }
+  for (const s of model.lostSynergies || []) {
+    if (s.positive) score += 3.5;
+  }
+
+  if (rec.kind === 'policy') {
+    score += num(model.pcCost, 0) * 0.15;
+    for (const d of model.annualDeltas || []) {
+      if (Number.isFinite(d?.value) && d.value < 0) {
+        score += d.key === 'treasury' ? Math.abs(d.value) * 0.45 : Math.abs(d.value) * 2.0;
+      }
+    }
+    const taxDelta = model.taxEfficiency?.annualDelta;
+    if (Number.isFinite(taxDelta) && taxDelta < 0) {
+      score += Math.abs(taxDelta) * 0.25;
+    }
+    for (const a of model.factionAffinities || []) {
+      if (a && a.dir === 'down') {
+        score += Math.abs(num(a.weight, 0)) * 1.4;
+      }
+    }
+    if (rec.slot === 'regimeTrack') {
+      score += 3.0;
+      for (const d of model.transitionPain?.deltas || []) {
+        if (Number.isFinite(d?.value) && d.value < 0) {
+          score += Math.abs(d.value) * 0.1;
+        }
+      }
+    }
+    if (rec.slot === 'secretProject') {
+      score += num(model.resetProgressPct, 0) / 20;
+      if (model.logsNukeLedger) score += 4.0;
+      score += num(model.projectDurationYears, 0) * 0.25;
+    }
+    score += BOLD_POLICY_BIAS[rec.optionId] || 0;
+  } else if (rec.kind === 'tech') {
+    score += num(model.treasuryCost, 0) * 0.12 + num(model.nextLevel, 1) * 0.3;
+  } else if (rec.kind === 'swiss') {
+    score += num(rec._leakAfter, 0) * 10;
+    if (rec.factionId !== null) score += 0.8;
+  }
+
+  return round4(score);
+}
+
+function enrichMinisterRecommendations(advisorRole, recommendations) {
+  if (!Array.isArray(recommendations) || recommendations.length === 0) return;
+
+  const scores = [];
+  for (const rec of recommendations) {
+    const tradeoffs = buildRecommendationTradeoffs(rec);
+    const dissent = buildRecommendationDissent(advisorRole, tradeoffs);
+    scores.push(computeRecommendationRiskScore(rec));
+    rec.tradeoffs = tradeoffs;
+    rec.dissent = dissent;
+    rec.stance = null;
+    if ('_leakBefore' in rec) delete rec._leakBefore;
+    if ('_leakAfter' in rec) delete rec._leakAfter;
+  }
+
+  if (recommendations.length < 2) return;
+  const minScore = Math.min(...scores);
+  const maxScore = Math.max(...scores);
+  if ((maxScore - minScore) < STANCE_SCORE_EPSILON) return;
+
+  for (let i = 0; i < recommendations.length; i += 1) {
+    if (scores[i] === minScore) recommendations[i].stance = 'cautious';
+    else if (scores[i] === maxScore) recommendations[i].stance = 'bold';
+  }
 }
 
 function buildFinanceAdvice(ctx, goal, alert) {
@@ -1475,8 +1865,9 @@ function buildMilitaryAdvice(ctx, goal, alert) {
     || (ctx.policies.budgetFocus === 'military' && ctx.economy < MILITARY_ECON_FLOOR);
   const canNuke = ctx.year >= 2020 && !ctx.hasNukes && canSwitchSecretProject(ctx, goal, false);
   const roboticsLvl = num(ctx.techLevels.robotics, 0);
+  const roboticsMinYear = num(TECH_TRACKS.robotics?.minYear, 2026);
   const roboticsSafe = roboticsLvl < 2 || hasEntry(ctx.st.flags, 'ubi') || ctx.atWar || ctx.warLosing;
-  const canRobotics = ctx.year >= 2026 && roboticsSafe;
+  const canRobotics = ctx.year >= roboticsMinYear && roboticsSafe;
 
   let diagnosisKey = alert ? alert.diagnosisKey : 'advisor.base.military.steady';
   let diagnosisParams = alert ? alert.diagnosisParams : {};
@@ -1521,7 +1912,7 @@ function buildMilitaryAdvice(ctx, goal, alert) {
         break;
     }
   } else if (
-    ctx.year >= 2026
+    ctx.year >= roboticsMinYear
     && roboticsSafe
     && roboticsLvl < 2
     && (goal.baselineGoalId === 'base_great_power' || goal.baselineGoalId === 'base_singularity_sprint')
@@ -1868,14 +2259,19 @@ function buildBrokerAdvice(ctx, alert) {
   } else {
     const lowest = findLowestUnsuppressedFaction(ctx.st, ctx.factions);
     if (lowest && lowest.val < 36 && ctx.swissFund >= SWISS_ACTION_AMOUNT && ctx.leakProb < 0.20) {
-      addSwiss(lowest.fid);
-      diagnosisKey = 'advisor.base.broker.soothe_watch';
-      diagnosisParams = {
-        faction: lowest.fid,
-        factionId: lowest.fid,
-        factionKey: `faction.${lowest.fid}`,
-        val: round1(lowest.val),
-      };
+      if (ctx.swissCooldownRemaining > 0) {
+        holdKey = 'advisor.swiss_cooldown';
+        holdParams = { years: ctx.swissCooldownRemaining };
+      } else {
+        addSwiss(lowest.fid);
+        diagnosisKey = 'advisor.base.broker.soothe_watch';
+        diagnosisParams = {
+          faction: lowest.fid,
+          factionId: lowest.fid,
+          factionKey: `faction.${lowest.fid}`,
+          val: round1(lowest.val),
+        };
+      }
     }
   }
 
@@ -1913,6 +2309,8 @@ function buildRoleAdviceFromCtx(ctx, goal, alertBundle, rawRole) {
       body = buildInteriorAdvice(ctx, goal, alert);
       break;
   }
+
+  enrichMinisterRecommendations(role, body.recommendations);
 
   const urgency = alert
     ? 'urgent'

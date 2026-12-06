@@ -35,6 +35,14 @@ export const ANNUAL_REVENUE_BASE = 100;
 export const DEBT_BANKRUPTCY_RATIO = 1.8;
 export const DEBT_BANKRUPTCY_STREAK = 3;
 export const LIBERTY_REDLINE = 25;
+export const SWISS_COOLDOWN_YEARS = 2;
+export const SCANDAL_LEAK_BASE_PENALTY = Object.freeze({
+  prestige: -6,
+  stability: -5,
+  happiness: -4,
+});
+export const SCANDAL_LEAK_SCALE_STEP = 0.25;
+export const SCANDAL_LEAK_MAX_SCALE = 2.0;
 
 const SEA_LEVEL_SURVIVAL_FLAGS = [
   'cloud_nation',
@@ -364,6 +372,48 @@ export function computeScandalLeakProb(st) {
 }
 
 /**
+ * Compute scandal leak severity multiplier from secretLedger entry count, capped at 2.0x.
+ * Formula: min(2.0, 1 + max(0, ledgerLen - 1) * 0.25).
+ * @param {number} ledgerLen
+ * @returns {number}
+ */
+export function computeScandalLeakScale(ledgerLen) {
+  const count = Math.max(0, Math.floor(Number(ledgerLen ?? 0)));
+  if (count <= 0) return 1.0;
+  return Number(Math.min(SCANDAL_LEAK_MAX_SCALE, 1 + Math.max(0, count - 1) * SCANDAL_LEAK_SCALE_STEP).toFixed(4));
+}
+
+/**
+ * Compute rounded integer metric penalties applied when a secretLedger scandal leaks.
+ * Accepts either a numeric ledger length or a CountryState object.
+ * @param {number | object} stOrCount
+ * @returns {{ prestige: number, stability: number, happiness: number }}
+ */
+export function computeScandalLeakPenalty(stOrCount) {
+  const count = typeof stOrCount === 'number'
+    ? stOrCount
+    : (Array.isArray(stOrCount?.secretLedger) ? stOrCount.secretLedger.length : 0);
+  const scale = computeScandalLeakScale(count);
+  return {
+    prestige: -Math.round(Math.abs(SCANDAL_LEAK_BASE_PENALTY.prestige) * scale),
+    stability: -Math.round(Math.abs(SCANDAL_LEAK_BASE_PENALTY.stability) * scale),
+    happiness: -Math.round(Math.abs(SCANDAL_LEAK_BASE_PENALTY.happiness) * scale),
+  };
+}
+
+/**
+ * Return remaining cooldown years before spendSwissFund can succeed again.
+ * @param {object} state
+ * @returns {number}
+ */
+export function getSwissCooldownRemaining(state) {
+  const until = Number(state?.swissCooldownUntil ?? 0);
+  const year = Number(state?.year ?? 0);
+  if (!Number.isFinite(until) || !Number.isFinite(year)) return 0;
+  return Math.max(0, until - year);
+}
+
+/**
  * Create an initial CountryState at year 2000 for any of the 193 UN member states.
  * @param {string} iso3
  * @param {object} [rng]
@@ -455,6 +505,7 @@ export function createCountryState(iso3, rng, opts = {}) {
     // Tier 2 institutional & tracking
     policies,
     diploCooldownUntil: 2000,
+    swissCooldownUntil: 0,
     regimePainUntil: 2000,
     regimePainYearsRemaining: 0,
     secretProgress: 0,
@@ -594,12 +645,13 @@ export function switchPolicy(st, slot, value) {
 }
 
 /**
- * Spend black-money swissFund exclusively for covert operations; never touches treasury
- * and unconditionally records an entry into secretLedger.
+ * Spend black-money swissFund exclusively for covert operations; never touches treasury,
+ * enforces a 2-year cooldown via swissCooldownUntil, and unconditionally records an entry
+ * into secretLedger.
  * @param {object} st
  * @param {number} amount
  * @param {string} reasonKey
- * @returns {{ ok: boolean, reason?: string, remaining?: number, ledgerCount?: number }}
+ * @returns {{ ok: boolean, reason?: string, remaining?: number, ledgerCount?: number, cooldownRemaining?: number, cooldownUntil?: number }}
  */
 export function spendSwissFund(st, amount, reasonKey) {
   if (!st || st.dead) return { ok: false, reason: 'dead_state' };
@@ -607,15 +659,26 @@ export function spendSwissFund(st, amount, reasonKey) {
   if (!Number.isFinite(amount) || amount <= 0) {
     return { ok: false, reason: 'invalid_amount' };
   }
+  const cooldownRemaining = getSwissCooldownRemaining(st);
+  if (cooldownRemaining > 0) {
+    return {
+      ok: false,
+      reason: 'swiss_cooldown',
+      cooldownRemaining,
+      cooldownUntil: Number(st.swissCooldownUntil ?? 0),
+    };
+  }
   const current = Number(st.swissFund ?? 0);
   if (current < amount) {
     return { ok: false, reason: 'insufficient_swiss_fund' };
   }
+  const year = Number(st.year ?? 2000);
   st.swissFund = Math.max(0, current - amount);
+  st.swissCooldownUntil = year + SWISS_COOLDOWN_YEARS;
   const key = String(reasonKey || 'secret.unknown');
   const isNuke = key.includes('nuke');
   st.secretLedger.push({
-    year: Number(st.year ?? 2000),
+    year,
     amount,
     reasonKey: key,
     kind: isNuke ? 'nuke' : 'bribe',
@@ -626,6 +689,7 @@ export function spendSwissFund(st, amount, reasonKey) {
     ok: true,
     remaining: st.swissFund,
     ledgerCount: st.secretLedger.length,
+    cooldownUntil: st.swissCooldownUntil,
   };
 }
 
@@ -693,6 +757,11 @@ function ensureStateCollections(st) {
   if (!Array.isArray(st.yearMarks)) st.yearMarks = [];
   if (!Array.isArray(st.eraStamps)) st.eraStamps = [];
   const curYear = Number.isFinite(Number(st.year)) ? Number(st.year) : 2000;
+  if (!Number.isFinite(Number(st.swissCooldownUntil))) {
+    st.swissCooldownUntil = 0;
+  } else {
+    st.swissCooldownUntil = Number(st.swissCooldownUntil);
+  }
   if (!Number.isFinite(st.regimePainYearsRemaining)) {
     const painUntil = Number(st.regimePainUntil);
     st.regimePainYearsRemaining = Number.isFinite(painUntil) && painUntil > curYear
@@ -1172,12 +1241,17 @@ export function stepCountryYear(st, worldCtx = {}) {
   if (leakProb > 0 && scandalCooldownOk && stepRng.chance(leakProb)) {
     scandalLeaked = true;
     st.lastScandalYear = evalYear;
-    applyEffects(st, { prestige: -6, stability: -5, happiness: -4 });
+    const ledgerCount = st.secretLedger.length;
+    const leakScale = computeScandalLeakScale(ledgerCount);
+    const leakPenalty = computeScandalLeakPenalty(ledgerCount);
+    applyEffects(st, leakPenalty);
     st.flags.add('scandal_exposed');
     st.historyLog.push({
       year: evalYear,
       kind: 'scandal_leak',
-      ledgerCount: st.secretLedger.length,
+      ledgerCount,
+      scale: leakScale,
+      penalty: leakPenalty,
     });
   }
 

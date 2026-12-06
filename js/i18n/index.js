@@ -289,7 +289,7 @@ function resolveEventKeyFromDict(eventsDict, key) {
   return typeof cur === 'string' ? cur : null;
 }
 
-export const LOCALE_BUNDLE_VERSION = '20261206a';
+export const LOCALE_BUNDLE_VERSION = '20261206b';
 
 async function importOptionalLocale(pathSuffix, exportName, langCode) {
   try {

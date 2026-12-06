@@ -35,10 +35,18 @@ import {
 import { computeOfficialMoods } from './engine/mood.js';
 import { pickYearlyEvents, resolveEventOption, applyAmbientLog } from './engine/event_runner.js';
 import { chooseAutoOption, autoMaintainPolicies } from './engine/auto_agent.js';
-import { initI18n, setLang, getLang } from './i18n/index.js';
+import { initI18n, setLang, getLang, t } from './i18n/index.js';
 import { initAtlasManifests } from './ui/atlas.js';
 import { applyEraTheme, isReducedMotion, setReducedMotion } from './ui/era_themes.js';
 import { playFx, setFxEnabled, stopAllFx, FX_CATALOG } from './ui/fx_bridge.js';
+import {
+  SFX_STORAGE_KEY,
+  initSfx,
+  playSfx,
+  isSfxEnabled,
+  toggleSfx,
+} from './ui/sfx_bridge.js';
+import { emitAnchorWarnFloat } from './ui/hud_fx.js';
 import { showNewspaperModal, closeNewspaperModal } from './ui/newspaper.js';
 import { openWorldMapModal, closeWorldMapModal } from './ui/world_map.js';
 import { downloadPoster } from './ui/poster.js';
@@ -79,6 +87,58 @@ function getEraFromYear(year) {
   if (year < 2026) return 1;
   if (year < 2060) return 2;
   return 3;
+}
+
+const CRISIS_LOG_KINDS = new Set([
+  'bankruptcy',
+  'coup_reset',
+  'ultimatum',
+  'scandal_leak',
+  'nuke',
+]);
+
+const CRISIS_EVENT_SUBTYPES = new Set([
+  'nuke',
+  'worldwar',
+  'coup',
+  'crash',
+  'bankruptcy',
+  'scandal',
+]);
+
+const CRISIS_EVENT_ID_RE = /(bankrupt|coup|ultimatum|nuke|nuclear|scandal)/i;
+
+/**
+ * Identify whether a major newspaper event warrants the crisis alarm SFX instead of event_news.
+ * @param {object|null|undefined} ev
+ * @returns {boolean}
+ */
+export function isCrisisEvent(ev) {
+  if (!ev || typeof ev !== 'object') return false;
+  if (ev.type === 'ultimatum') return true;
+  if (ev.category === 'war') return true;
+  if (ev.fxKey === 'explosions/nuke') return true;
+  if (typeof ev.subtype === 'string' && CRISIS_EVENT_SUBTYPES.has(ev.subtype)) return true;
+  if (typeof ev.id === 'string' && CRISIS_EVENT_ID_RE.test(ev.id)) return true;
+  return false;
+}
+
+/**
+ * Format localized warning toast text for Swiss black-money failure responses.
+ * @param {object|null|undefined} res
+ * @returns {string}
+ */
+export function resolveSwissCooldownMessage(res) {
+  if (res?.reason !== 'swiss_cooldown') return '';
+  const years = Math.max(0, Number(res.cooldownRemaining ?? 0));
+  return t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
+}
+
+function parseStoredBoolDefaultTrue(raw) {
+  if (raw === null || raw === undefined) return true;
+  const norm = String(raw).trim().toLowerCase();
+  if (norm === '0' || norm === 'false') return false;
+  return true;
 }
 
 function cloneWorldSnapshot(world) {
@@ -189,6 +249,8 @@ export class GameController {
     this.onReflect = options.onReflect || null;
     this.onTransitionFx = options.onTransitionFx || null;
     this.onMilestoneFx = options.onMilestoneFx || null;
+    this.onEraChange = options.onEraChange || null;
+    this.onCrisisFx = options.onCrisisFx || null;
 
     this.screen = 'home';
     this.selectedIso3 = null;
@@ -236,6 +298,7 @@ export class GameController {
 
     this.classroomMode = this._readStorage(STORAGE_CLASSROOM_KEY) === '1';
     this.fxEnabled = this._readStorage(STORAGE_FX_KEY) !== '0';
+    this.sfxEnabled = parseStoredBoolDefaultTrue(this._readStorage(SFX_STORAGE_KEY));
   }
 
   _readStorage(key) {
@@ -337,6 +400,7 @@ export class GameController {
       pendingReflectYear: this.pendingReflectYear,
       classroomMode: this.classroomMode,
       fxEnabled: this.fxEnabled,
+      sfxEnabled: this.sfxEnabled,
       reducedMotion: isReducedMotion(),
       selfStack: this.selfStack,
       pendingMedia: this.pendingMedia,
@@ -405,6 +469,16 @@ export class GameController {
     this._writeStorage(STORAGE_FX_KEY, this.fxEnabled ? '1' : '0');
     setFxEnabled(this.fxEnabled);
     this._emitRender();
+  }
+
+  toggleSfx() {
+    const next = toggleSfx(this._storage);
+    this.sfxEnabled = next;
+    if (next) {
+      playSfx('ui_click', { force: true });
+    }
+    this._emitRender();
+    return next;
   }
 
   startGame(iso3 = this.selectedIso3) {
@@ -751,6 +825,13 @@ export class GameController {
         kind: 'swiss_fail',
         ...(factionId ? { factionId } : {}),
         reason: res.reason,
+        ...(res.reason === 'swiss_cooldown'
+          ? {
+              cooldownRemaining: res.cooldownRemaining ?? 0,
+              cooldownUntil: res.cooldownUntil ?? 0,
+              reasonKey: 'hud.reason_swiss_cooldown',
+            }
+          : {}),
       });
       return res;
     }
@@ -1056,6 +1137,7 @@ export class GameController {
       autoMaintainPolicies(this.st, this.world, 'balanced', stepRng);
     }
 
+    const prevEra = getEraFromYear(Number(this.st.year ?? 2000));
     const prevSingularity = this.st.singularityTrack || null;
     const prevPowerRank = Number(this.st.powerRank);
     const prevLogLen = (this.st.historyLog || []).length;
@@ -1115,17 +1197,28 @@ export class GameController {
     this._setLastAction({ kind: 'year' });
 
     if (!this.autoMode && !this._suppressRender) {
+      let milestoneSent = false;
+      let crisisSent = false;
       for (const entry of (this.st.historyLog || []).slice(prevLogLen)) {
-        if (entry?.kind === 'secret_project_complete') {
+        if (!milestoneSent && entry?.kind === 'secret_project_complete') {
           const projFx = entry.projectId === 'nuke'
             ? 'explosions/nuke'
             : ((entry.projectId === 'star_ark' || entry.projectId === 'space_elevator') ? 'fire/meteor' : 'explosions/firework-burst');
           this.onMilestoneFx?.(projFx);
-          break;
+          milestoneSent = true;
         }
+        if (!crisisSent && entry?.kind && CRISIS_LOG_KINDS.has(entry.kind)) {
+          this.onCrisisFx?.(entry.kind, entry);
+          crisisSent = true;
+        }
+        if (milestoneSent && crisisSent) break;
       }
       if (!prevSingularity && this.st.singularityTrack) {
         this.onMilestoneFx?.('explosions/plasma-explosion');
+      }
+      const nextEra = getEraFromYear(Number(this.st.year ?? 2000));
+      if (!this.st.dead && Number(this.st.year) < 2100 && nextEra > prevEra) {
+        this.onEraChange?.(nextEra, Number(this.st.year), prevEra);
       }
     }
 
@@ -1580,73 +1673,145 @@ export async function bootstrapWorld2100() {
 
   await Promise.all([initI18n(), initAtlasManifests({ fetchManifests: true })]);
 
+  initSfx();
+
   const ctrl = new GameController();
+  ctrl.sfxEnabled = isSfxEnabled();
   setFxEnabled(ctrl.fxEnabled);
+
+  const emitSwissResultFeedback = (res) => {
+    if (res?.ok) {
+      playSfx('swiss_clink');
+    } else if (res?.reason === 'swiss_cooldown') {
+      const msg = resolveSwissCooldownMessage(res);
+      if (msg) {
+        emitAnchorWarnFloat(appEl, modalRoot, '[data-num-key="swissFund"]', msg, getLang());
+      }
+    }
+    return res;
+  };
 
   const renderNow = () => {
     renderApp(appEl, modalRoot, fxRoot, ctrl.getViewModel(), {
       getRegionFilter: () => ctrl.regionFilter,
       onSearchChange: (q) => { ctrl.searchQuery = q; },
       onRegionChange: (region) => {
+        playSfx('ui_click');
         ctrl.regionFilter = region;
         renderNow();
       },
-      onSelectCountry: (iso3) => ctrl.openDossier(iso3),
-      onRandomCountry: () => ctrl.pickRandomCountry(),
-      onToggleClassroom: (checked) => ctrl.setClassroomMode(checked),
-      onGoHome: () => ctrl.goHome(),
-      onAcceptSeal: () => ctrl.startGame(ctrl.selectedIso3),
-      onTogglePause: () => ctrl.togglePause(),
+      onSelectCountry: (iso3) => {
+        playSfx('ui_click');
+        return ctrl.openDossier(iso3);
+      },
+      onRandomCountry: () => {
+        playSfx('ui_click');
+        return ctrl.pickRandomCountry();
+      },
+      onToggleClassroom: (checked) => {
+        playSfx('ui_click');
+        ctrl.setClassroomMode(checked);
+      },
+      onGoHome: () => {
+        playSfx('ui_click');
+        ctrl.goHome();
+      },
+      onAcceptSeal: () => {
+        playSfx('ui_click');
+        ctrl.startGame(ctrl.selectedIso3);
+      },
+      onTogglePause: () => {
+        playSfx('ui_click');
+        ctrl.togglePause();
+      },
       onAutoPauseAcquire: (reason, opts) => ctrl.acquireAutoPause(reason, opts),
       onAutoPauseRelease: (reason, opts) => ctrl.releaseAutoPause(reason, opts),
-      onSetSpeed: (sp) => ctrl.setSpeed(sp),
-      onStepToChoice: () => ctrl.stepToChoice(),
-      onToggleAuto: () => ctrl.toggleAuto(),
-      onSwitchPolicy: (slot, val) => ctrl.switchPolicy(slot, val),
-      onUpgradeTech: (trackId, targetRect) => {
-        const res = ctrl.upgradeTechTrack(trackId);
-        if (res?.ok) playFx('explosions/plasma-explosion', targetRect);
+      onSetSpeed: (sp) => {
+        playSfx('ui_click');
+        ctrl.setSpeed(sp);
+      },
+      onStepToChoice: () => {
+        playSfx('ui_click');
+        return ctrl.stepToChoice();
+      },
+      onToggleAuto: () => {
+        playSfx('ui_click');
+        ctrl.toggleAuto();
+      },
+      onUiClick: () => playSfx('ui_click'),
+      onAdvisorAlert: () => playSfx('advisor_alert'),
+      onSwitchPolicy: (slot, val) => {
+        const res = ctrl.switchPolicy(slot, val);
+        if (res?.ok) playSfx('policy_stamp');
         return res;
       },
-      onSpendSwiss: () => ctrl.spendBlackMoney(8, 'secret.cabinet_soothe'),
-      onAppeaseFaction: (fid) => ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid),
-      onOpenWorldMap: () => openWorldMapWithPause(ctrl, modalRoot),
+      onUpgradeTech: (trackId, targetRect) => {
+        const res = ctrl.upgradeTechTrack(trackId);
+        if (res?.ok) {
+          playFx('explosions/plasma-explosion', targetRect);
+          playSfx('tech_upgrade');
+        }
+        return res;
+      },
+      onSpendSwiss: () => emitSwissResultFeedback(ctrl.spendBlackMoney(8, 'secret.cabinet_soothe')),
+      onAppeaseFaction: (fid) => emitSwissResultFeedback(ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid)),
+      onOpenWorldMap: () => {
+        playSfx('ui_click');
+        return openWorldMapWithPause(ctrl, modalRoot);
+      },
       onLangChange: async (code) => {
         const prevLang = getLang();
         await setLang(code);
         if (getLang() !== prevLang) {
+          playSfx('ui_click');
           ctrl.releaseAutoPause('policy-popover', { silent: true });
           ctrl.releaseAutoPause('advisor-popover', { silent: true });
         }
         renderNow();
       },
-      onToggleFx: () => ctrl.toggleFx(),
+      onToggleFx: () => {
+        playSfx('ui_click');
+        ctrl.toggleFx();
+      },
+      onToggleSfx: () => ctrl.toggleSfx(),
       onToggleReducedMotion: () => {
+        playSfx('ui_click');
         const next = !isReducedMotion();
         setReducedMotion(next);
         if (next) stopAllFx();
         renderNow();
       },
-      onExperiencePeer: (iso3, requestedYear) => experiencePeerWithLoop(ctrl, iso3, requestedYear, {
-        renderNow,
-        modalRoot,
-      }),
+      onExperiencePeer: (iso3, requestedYear) => {
+        playSfx('ui_click');
+        return experiencePeerWithLoop(ctrl, iso3, requestedYear, {
+          renderNow,
+          modalRoot,
+        });
+      },
       onPreviewPeerArchive: (iso3) => {
+        playSfx('ui_click');
         showPeerArchiveModal(iso3, { container: modalRoot });
       },
-      onExitExperience: () => ctrl.exitExperience(),
-      onExportPoster: () => downloadPoster(
-        ctrl.st,
-        ctrl.world,
-        ctrl.st?.reflectionQuotes || [],
-        { peers: ctrl.peers, ending: ctrl.ending },
-      ),
+      onExitExperience: () => {
+        playSfx('ui_click');
+        return ctrl.exitExperience();
+      },
+      onExportPoster: () => {
+        playSfx('ui_click');
+        return downloadPoster(
+          ctrl.st,
+          ctrl.world,
+          ctrl.st?.reflectionQuotes || [],
+          { peers: ctrl.peers, ending: ctrl.ending },
+        );
+      },
     });
   };
 
   ctrl._onRender = renderNow;
   ctrl.onNewspaper = (ev, st, officialMoods, resolveFn) => {
     const modal = showNewspaperModal(ev, st, officialMoods, (optKey, optMeta, btnRect) => {
+      playSfx('ui_click');
       const choiceFx = resolveChoiceFxKey(ev, optMeta);
       if (choiceFx) playFx(choiceFx, btnRect);
       resolveFn(optKey);
@@ -1655,6 +1820,7 @@ export async function bootstrapWorld2100() {
       world: ctrl.world,
       reducedMotion: !ctrl.fxEnabled || isReducedMotion(),
     });
+    playSfx(isCrisisEvent(ev) ? 'crisis_alarm' : 'event_news');
     const openFx = resolveEventFxKey(ev);
     if (openFx) {
       const slotEl = modal.element?.querySelector?.('.newspaper-art-slot') || modal.element?.querySelector?.('.newspaper-sheet');
@@ -1663,10 +1829,21 @@ export async function bootstrapWorld2100() {
     }
   };
   ctrl.onReflect = (year, st, resolveFn) => {
-    showReflectModal(year, st, (txt) => resolveFn(txt), { container: modalRoot });
+    playSfx('event_news');
+    showReflectModal(year, st, (txt) => {
+      playSfx('ui_click');
+      resolveFn(txt);
+    }, { container: modalRoot });
   };
   ctrl.onMilestoneFx = (fxKey) => {
     playFx(fxKey);
+    playSfx('milestone_fanfare');
+  };
+  ctrl.onEraChange = () => {
+    playSfx('era_bell');
+  };
+  ctrl.onCrisisFx = () => {
+    playSfx('crisis_alarm');
   };
   ctrl.onTransitionFx = (kind) => {
     triggerEndTransitionFx(fxRoot, kind, !ctrl.fxEnabled || isReducedMotion());
@@ -1676,6 +1853,7 @@ export async function bootstrapWorld2100() {
       'ink-veil': 'explosions/big-explosion',
     };
     if (fxMap[kind]) playFx(fxMap[kind]);
+    playSfx('ending_chord', { force: true });
   };
 
   renderNow();

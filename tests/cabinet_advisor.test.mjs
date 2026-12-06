@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../js/data/countries_193.js';
+import { POLICY_CAUSAL_EFFECTS } from '../js/data/causal_graph.js';
+import { TECH_TRACKS } from '../js/data/techs.js';
 import {
   createCountryState,
   stepCountryYear,
@@ -116,6 +118,32 @@ function assertValidAdviceKeys(result, keySet, label) {
           rec.warnings.some((w) => w.kind === 'nuke_ledger'),
           `${label}.${role}: nuke missing nuke_ledger warning`,
         );
+      }
+      assert.ok(
+        Array.isArray(rec.tradeoffs) && rec.tradeoffs.length <= 3,
+        `${label}.${role}: tradeoffs must be array of length <= 3`,
+      );
+      for (const tr of rec.tradeoffs) {
+        assert.ok(
+          ['metric', 'faction', 'anti_synergy', 'lost_synergy', 'leak_prob', 'cost'].includes(tr.kind),
+          `${label}.${role}: unexpected tradeoff kind ${tr.kind}`,
+        );
+      }
+      if (rec.dissent !== null) {
+        assert.equal(typeof rec.dissent, 'object', `${label}.${role}: invalid dissent`);
+        assert.ok(ADVISOR_ROLES.includes(rec.dissent.role), `${label}.${role}: invalid dissent.role ${rec.dissent.role}`);
+        assert.notEqual(rec.dissent.role, role, `${label}.${role}: dissent.role must differ from speaker`);
+        assert.ok(keySet.has(rec.dissent.key), `${label}.${role}: unlisted dissent key ${rec.dissent.key}`);
+        assert.ok(rec.dissent.params && typeof rec.dissent.params === 'object');
+      }
+      assert.ok(
+        rec.stance === null || rec.stance === 'cautious' || rec.stance === 'bold',
+        `${label}.${role}: invalid stance ${rec.stance}`,
+      );
+    }
+    if (adv.recommendations.length < 2) {
+      for (const rec of adv.recommendations) {
+        assert.equal(rec.stance, null, `${label}.${role}: single rec must have stance null`);
       }
     }
   }
@@ -882,17 +910,52 @@ describe('9. Defensive partial and heterogeneous state handling', () => {
 describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, and live interpolation', () => {
   const extractVars = (str) => [...new Set(String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [])].sort();
 
-  it('provides all 103 ADVISOR_I18N_KEYS as non-empty strings across all 13 locales with exact placeholder parity to en', async () => {
+  const WAVE2_ADVISOR_PARAMS = {
+    'advisor.swiss_cooldown': ['{years}'],
+    'advisor.stance.cautious': [],
+    'advisor.stance.bold': [],
+    'advisor.tradeoff_label': [],
+    'advisor.dissent_label': ['{role}'],
+    'advisor.dissent.treasury': ['{val}'],
+    'advisor.dissent.happiness': ['{val}'],
+    'advisor.dissent.liberty': ['{val}'],
+    'advisor.dissent.ecology': ['{val}'],
+    'advisor.dissent.military': ['{val}'],
+    'advisor.dissent.stability': ['{val}'],
+    'advisor.dissent.prestige': ['{val}'],
+    'advisor.dissent.faction': ['{faction}'],
+    'advisor.dissent.scandal': ['{delta}', '{pct}'],
+    'advisor.dissent.anti_synergy': ['{synergy}'],
+    'advisor.dissent.lost_synergy': ['{synergy}'],
+  };
+
+  it('provides all baseline ADVISOR_I18N_KEYS (and Wave 2 keys once populated) across all 13 locales with exact placeholder parity to en', async () => {
     const { SUPPORTED_LANGS } = await import('../js/i18n/index.js');
     const { UI_COPY: enUi } = await import('../js/i18n/locales/en/ui.js');
     assert.equal(SUPPORTED_LANGS.length, 13);
-    assert.equal(ADVISOR_I18N_KEYS.length, 103);
+    assert.equal(ADVISOR_I18N_KEYS.length, 103 + Object.keys(WAVE2_ADVISOR_PARAMS).length);
 
+    const keySet = new Set(ADVISOR_I18N_KEYS);
+    for (const k of Object.keys(WAVE2_ADVISOR_PARAMS)) {
+      assert.ok(keySet.has(k), `Missing Wave 2 key in ADVISOR_I18N_KEYS: ${k}`);
+    }
+
+    const activeKeys = [];
     const enPlaceholders = new Map();
     for (const key of ADVISOR_I18N_KEYS) {
+      const isWave2 = key in WAVE2_ADVISOR_PARAMS;
+      if (isWave2 && typeof enUi[key] !== 'string') {
+        // Wave 1 before locale-dev populates all 13 locales in Wave 2.
+        continue;
+      }
       assert.equal(typeof enUi[key], 'string', `Missing en UI key: ${key}`);
       assert.ok(enUi[key].trim().length > 0, `Empty en UI key: ${key}`);
-      enPlaceholders.set(key, extractVars(enUi[key]));
+      const vars = extractVars(enUi[key]);
+      if (isWave2) {
+        assert.deepEqual(vars, WAVE2_ADVISOR_PARAMS[key], `Unexpected en placeholder contract for ${key}`);
+      }
+      enPlaceholders.set(key, vars);
+      activeKeys.push(key);
     }
 
     const expectedPopoverParams = {
@@ -921,10 +984,12 @@ describe('Task 4: 13-locale ADVISOR_I18N_KEYS completeness, placeholder parity, 
       assert.deepEqual(enPlaceholders.get(k), expectedVars, `Unexpected en placeholder contract for ${k}`);
     }
 
+    const enKeyCount = Object.keys(enUi).length;
+    assert.ok(enKeyCount >= 811, `en/ui.js expected at least 811 keys, got ${enKeyCount}`);
     for (const { code } of SUPPORTED_LANGS) {
       const { UI_COPY: locUi } = await import(`../js/i18n/locales/${code}/ui.js`);
-      assert.equal(Object.keys(locUi).length, 811, `${code}/ui.js expected 811 total UI keys (708 + 103)`);
-      for (const key of ADVISOR_I18N_KEYS) {
+      assert.equal(Object.keys(locUi).length, enKeyCount, `${code}/ui.js key count mismatch vs en (${enKeyCount})`);
+      for (const key of activeKeys) {
         assert.equal(typeof locUi[key], 'string', `Missing ${code} UI key: ${key}`);
         assert.ok(locUi[key].trim().length > 0, `Empty ${code} UI key: ${key}`);
         assert.deepEqual(
@@ -1277,5 +1342,275 @@ describe('Review fix wave: directed margins, silicon_job_steal_active, welfare_p
     const viaCtxAll = buildAllCabinetAdvice(st, directCtx);
     const viaWorldAll = buildAllCabinetAdvice(st, {}, { world: worldStub });
     assert.deepEqual(viaWorldAll, viaCtxAll);
+  });
+});
+
+describe('10. Ideological tension: tradeoffs, opposing minister dissent, stance tags, and swissCooldownUntil', () => {
+  it('populates metric, faction, anti_synergy, lost_synergy, leak_prob, and cost tradeoffs deterministically (cap 3)', () => {
+    // 1) Metric + strong faction upset: interior recommending welfare
+    const welSt = createCountryState('FRA', makeRng(1001));
+    welSt.year = 2015;
+    welSt.stability = 22;
+    welSt.liberty = 60;
+    welSt.policies.budgetFocus = 'balanced';
+    const welRec = buildMinisterAdvice(welSt, { year: 2015 }, 'interior').recommendations
+      .find((r) => r.optionId === 'welfare');
+    assert.ok(welRec);
+    assert.ok(welRec.tradeoffs.length <= 3);
+    assert.deepEqual(welRec.tradeoffs[0], {
+      kind: 'metric',
+      metric: 'treasury',
+      delta: POLICY_CAUSAL_EFFECTS.budgetFocus.welfare.treasury,
+    });
+    assert.ok(welRec.tradeoffs.some((t) => t.kind === 'faction' && t.factionId === 'capitalists' && t.strong === true));
+    assert.equal(welRec.dissent?.role, 'finance');
+    assert.equal(welRec.dissent?.key, 'advisor.dissent.treasury');
+
+    // 2) Anti-synergy tradeoff: military recommending nuke under ally_bloc during nuclear crisis
+    const nukeSt = createCountryState('DEU', makeRng(1002));
+    nukeSt.year = 2030;
+    nukeSt.hasNukes = false;
+    nukeSt.policies.diploStance = 'ally_bloc';
+    nukeSt.policies.secretProject = 'none';
+    const nukeRec = buildMinisterAdvice(nukeSt, { year: 2030, globalNuclearWinter: 30 }, 'military').recommendations
+      .find((r) => r.slot === 'secretProject' && r.optionId === 'nuke');
+    assert.ok(nukeRec);
+    assert.deepEqual(nukeRec.tradeoffs[0], { kind: 'anti_synergy', synergyId: 'nuke_ledger_leak_sanctions' });
+    assert.equal(nukeRec.dissent?.role, 'diplomacy');
+    assert.equal(nukeRec.dissent?.key, 'advisor.dissent.anti_synergy');
+    assert.equal(nukeRec.dissent?.params?.synergyKey, 'synergy.nuke_ledger_leak_sanctions');
+
+    // 3) Lost positive synergy: finance recommending balanced while inside world_vault
+    const vaultSt = createCountryState('FRA', makeRng(1003));
+    vaultSt.year = 2020;
+    vaultSt.cumulativeDebt = 210;
+    vaultSt.debtHighStreak = 1;
+    vaultSt.policies.budgetFocus = 'tax_haven';
+    vaultSt.policies.diploStance = 'neutral';
+    const balRec = buildMinisterAdvice(vaultSt, { year: 2020 }, 'finance').recommendations
+      .find((r) => r.optionId === 'balanced');
+    assert.ok(balRec);
+    assert.deepEqual(balRec.tradeoffs[0], { kind: 'lost_synergy', synergyId: 'world_vault' });
+    assert.equal(balRec.dissent?.key, 'advisor.dissent.lost_synergy');
+    assert.notEqual(balRec.dissent?.role, 'finance');
+
+    // 4) Zero-tradeoff balanced option (not in world_vault) -> tradeoffs [] and dissent null
+    const cleanBalSt = createCountryState('FRA', makeRng(1004));
+    cleanBalSt.year = 2020;
+    cleanBalSt.policies.budgetFocus = 'industry';
+    cleanBalSt.ecology = 24;
+    const cleanBalRec = buildMinisterAdvice(cleanBalSt, { year: 2020 }, 'finance').recommendations
+      .find((r) => r.optionId === 'balanced');
+    assert.ok(cleanBalRec);
+    assert.deepEqual(cleanBalRec.tradeoffs, []);
+    assert.equal(cleanBalRec.dissent, null);
+
+    // 5) Tech upgrade cost tradeoff (no negative annual metric delta) + robotics anti-synergy
+    const roboYear = Math.max(2035, TECH_TRACKS.robotics.minYear);
+    const roboSt = createCountryState('FRA', makeRng(1005));
+    roboSt.year = roboYear;
+    roboSt.tech = 90;
+    roboSt.treasury = 60;
+    roboSt.economy = 28; // overstretch prevents budgetFocus.military
+    roboSt.flags.add('at_war');
+    roboSt.techLevels.robotics = 2;
+    const roboRec = buildMinisterAdvice(roboSt, { year: roboYear }, 'military').recommendations
+      .find((r) => r.kind === 'tech' && r.trackId === 'robotics');
+    assert.ok(roboRec);
+    assert.deepEqual(roboRec.tradeoffs, [
+      { kind: 'anti_synergy', synergyId: 'silicon_job_steal' },
+      { kind: 'cost', amount: TECH_TRACKS.robotics.treasuryCostByLevel[2], currency: 'treasury' },
+    ]);
+    assert.notEqual(roboRec.dissent?.role, 'military');
+
+    // 6) Pure upfront treasury cost tradeoff on fusion upgrade
+    const ecoSt = createCountryState('FRA', makeRng(1006));
+    ecoSt.year = Math.max(2030, TECH_TRACKS.fusion.minYear);
+    ecoSt.ecology = 28;
+    ecoSt.tech = 70;
+    ecoSt.treasury = 50;
+    const fusionRec = buildMinisterAdvice(ecoSt, { year: ecoSt.year }, 'tech').recommendations
+      .find((r) => r.kind === 'tech' && r.trackId === 'fusion');
+    assert.ok(fusionRec);
+    assert.deepEqual(fusionRec.tradeoffs, [
+      { kind: 'cost', amount: TECH_TRACKS.fusion.treasuryCostByLevel[0], currency: 'treasury' },
+    ]);
+    assert.equal(fusionRec.dissent?.role, 'finance');
+    assert.equal(fusionRec.dissent?.key, 'advisor.dissent.treasury');
+
+    // 7) Black-money leak_prob jump matches computeScandalLeakProb before vs after count + 1
+    const swSt = createCountryState('FRA', makeRng(1007));
+    swSt.year = 2025;
+    swSt.liberty = 60;
+    swSt.swissFund = 40;
+    swSt.secretLedger = [{ year: 2021 }];
+    swSt.activeUltimatums = { workers: { issuedYear: 2024, deadlineYear: 2026 } };
+    const beforeP = computeScandalLeakProb(swSt);
+    const afterP = computeScandalLeakProb({ ...swSt, secretLedger: [...swSt.secretLedger, { kind: 'preview' }] });
+    const swRec = buildMinisterAdvice(swSt, { year: 2025 }, 'broker').recommendations[0];
+    assert.equal(swRec.kind, 'swiss');
+    assert.deepEqual(swRec.tradeoffs[0], {
+      kind: 'leak_prob',
+      deltaPct: Math.max(0, Math.round((afterP - beforeP) * 100)),
+      afterPct: Math.round(afterP * 100),
+    });
+    assert.deepEqual(swRec.tradeoffs[1], { kind: 'cost', amount: 8, currency: 'swiss' });
+    assert.equal(swRec.dissent?.role, 'diplomacy');
+    assert.equal(swRec.dissent?.key, 'advisor.dissent.scandal');
+  });
+
+  it('enforces dissent.role !== advisor.role even when a minister hurts their own primary domain', () => {
+    // Diplomacy recommending wolf_diplomacy (hurts prestige + globalists, both diplomacy-leaning)
+    const dipSt = createCountryState('FRA', makeRng(1010));
+    dipSt.year = 2025;
+    dipSt.policies.diploStance = 'ally_bloc';
+    dipSt.policies.secretProject = 'nuke';
+    const dipAdv = buildMinisterAdvice(dipSt, { year: 2025 }, 'diplomacy');
+    assert.equal(dipAdv.recommendations.length, 2);
+    const neutralRec = dipAdv.recommendations.find((r) => r.optionId === 'neutral');
+    const wolfRec = dipAdv.recommendations.find((r) => r.optionId === 'wolf_diplomacy');
+    assert.equal(neutralRec.dissent?.role, 'military'); // hawks upset
+    assert.equal(neutralRec.dissent?.key, 'advisor.dissent.faction');
+    assert.ok(wolfRec.dissent);
+    assert.notEqual(wolfRec.dissent.role, 'diplomacy');
+    assert.ok(ADVISOR_ROLES.includes(wolfRec.dissent.role));
+
+    // Finance recommending industry (ecology -> tech dissents)
+    const finSt = createCountryState('ETH', makeRng(1011));
+    finSt.year = 2010;
+    finSt.economy = 35;
+    finSt.ecology = 60;
+    finSt.policies.budgetFocus = 'balanced';
+    const indRec = buildMinisterAdvice(finSt, { year: 2010 }, 'finance').recommendations
+      .find((r) => r.optionId === 'industry');
+    assert.ok(indRec);
+    assert.equal(indRec.dissent?.role, 'tech');
+    assert.equal(indRec.dissent?.key, 'advisor.dissent.ecology');
+  });
+
+  it('assigns cautious and bold stance tags to contrasting 2-rec pairs without reordering, and null on ties or singles', () => {
+    // Finance debt_bankrupt while neutral -> [tax_haven (bold), balanced (cautious)] preserving order
+    const finSt = createCountryState('FRA', makeRng(1020));
+    finSt.year = 2020;
+    finSt.cumulativeDebt = 210;
+    finSt.policies.diploStance = 'neutral';
+    finSt.policies.budgetFocus = 'welfare';
+    const finRecs = buildMinisterAdvice(finSt, { year: 2020 }, 'finance').recommendations;
+    assert.equal(finRecs.length, 2);
+    assert.equal(finRecs[0].optionId, 'tax_haven');
+    assert.equal(finRecs[1].optionId, 'balanced');
+    assert.equal(finRecs[0].stance, 'bold');
+    assert.equal(finRecs[1].stance, 'cautious');
+
+    // Diplomacy nuke_sanctions -> [neutral (cautious), wolf_diplomacy (bold)]
+    const dipSt = createCountryState('FRA', makeRng(1021));
+    dipSt.year = 2025;
+    dipSt.policies.diploStance = 'ally_bloc';
+    dipSt.policies.secretProject = 'nuke';
+    const dipRecs = buildMinisterAdvice(dipSt, { year: 2025 }, 'diplomacy').recommendations;
+    assert.equal(dipRecs[0].optionId, 'neutral');
+    assert.equal(dipRecs[1].optionId, 'wolf_diplomacy');
+    assert.equal(dipRecs[0].stance, 'cautious');
+    assert.equal(dipRecs[1].stance, 'bold');
+
+    // Tech ecology_cliff -> [fusion (bold, higher cost), biotech (cautious, lower cost)]
+    const techSt = createCountryState('FRA', makeRng(1022));
+    techSt.year = Math.max(2030, TECH_TRACKS.fusion.minYear, TECH_TRACKS.biotech.minYear);
+    techSt.ecology = 28;
+    const techRecs = buildMinisterAdvice(techSt, { year: techSt.year }, 'tech').recommendations;
+    assert.equal(techRecs.length, 2);
+    assert.equal(techRecs[0].trackId, 'fusion');
+    assert.equal(techRecs[1].trackId, 'biotech');
+    assert.equal(techRecs[0].stance, 'bold');
+    assert.equal(techRecs[1].stance, 'cautious');
+
+    // Broker single ultimatum + low stability -> [targeted (bold), auto soothe (cautious)]
+    const brkContrast = createCountryState('FRA', makeRng(1023));
+    brkContrast.year = 2025;
+    brkContrast.swissFund = 40;
+    brkContrast.stability = 35;
+    brkContrast.activeUltimatums = { workers: { issuedYear: 2024, deadlineYear: 2026 } };
+    const brkRecs = buildMinisterAdvice(brkContrast, { year: 2025 }, 'broker').recommendations;
+    assert.equal(brkRecs.length, 2);
+    assert.equal(brkRecs[0].factionId, 'workers');
+    assert.equal(brkRecs[1].factionId, null);
+    assert.equal(brkRecs[0].stance, 'bold');
+    assert.equal(brkRecs[1].stance, 'cautious');
+
+    // Broker two simultaneous ultimatums -> identical risk scores -> both stance null
+    const brkTie = createCountryState('FRA', makeRng(1024));
+    brkTie.year = 2025;
+    brkTie.swissFund = 40;
+    brkTie.activeUltimatums = {
+      workers: { issuedYear: 2024, deadlineYear: 2026 },
+      hawks: { issuedYear: 2024, deadlineYear: 2026 },
+    };
+    const tieRecs = buildMinisterAdvice(brkTie, { year: 2025 }, 'broker').recommendations;
+    assert.equal(tieRecs.length, 2);
+    assert.equal(tieRecs[0].stance, null);
+    assert.equal(tieRecs[1].stance, null);
+
+    // Single recommendation -> stance null
+    const singleSt = createCountryState('CHE', makeRng(1025));
+    singleSt.factions.workers = 32;
+    singleSt.swissFund = 40;
+    singleSt.secretLedger = [];
+    const singleAdv = buildMinisterAdvice(singleSt, { year: 2000 }, 'broker');
+    assert.equal(singleAdv.recommendations.length, 1);
+    assert.equal(singleAdv.recommendations[0].stance, null);
+  });
+
+  it('respects 2-year black-money swissCooldownUntil defensively in baseline and urgent alerts', () => {
+    // Baseline low faction on cooldown -> skips blocked rec and holds with advisor.swiss_cooldown
+    const baseCd = createCountryState('CHE', makeRng(1030));
+    baseCd.year = 2010;
+    baseCd.factions.workers = 31;
+    baseCd.swissFund = 40;
+    baseCd.secretLedger = [];
+    baseCd.swissCooldownUntil = 2012;
+    const baseAdv = buildMinisterAdvice(baseCd, { year: 2010 }, 'broker');
+    assert.equal(baseAdv.urgency, 'steady');
+    assert.deepEqual(baseAdv.recommendations, []);
+    assert.equal(baseAdv.holdKey, 'advisor.swiss_cooldown');
+    assert.deepEqual(baseAdv.holdParams, { years: 2 });
+
+    // Urgent ultimatum on cooldown -> honest non-executable rec with disabledReasonKey + cooldownRemaining
+    const ultCd = createCountryState('FRA', makeRng(1031));
+    ultCd.year = 2025;
+    ultCd.swissFund = 40;
+    ultCd.secretLedger = [];
+    ultCd.swissCooldownUntil = 2027;
+    ultCd.activeUltimatums = { hawks: { issuedYear: 2024, deadlineYear: 2026 } };
+    const ultAdv = buildMinisterAdvice(ultCd, { year: 2025 }, 'broker');
+    assert.equal(ultAdv.urgency, 'urgent');
+    assert.ok(ultAdv.recommendations.length >= 1);
+    const rec = ultAdv.recommendations[0];
+    assert.equal(rec.executable, false);
+    assert.equal(rec.briefModel.status, 'cooldown');
+    assert.equal(rec.cooldownRemaining, 2);
+    assert.equal(rec.disabledReasonKey, 'advisor.swiss_cooldown');
+    assert.deepEqual(rec.disabledReasonParams, { years: 2 });
+
+    // Expired cooldown -> ready and executable again
+    ultCd.year = 2027;
+    const readyAdv = buildMinisterAdvice(ultCd, { year: 2027 }, 'broker');
+    const readyRec = readyAdv.recommendations[0];
+    assert.equal(readyRec.executable, true);
+    assert.equal(readyRec.briefModel.status, 'ready');
+    assert.equal(readyRec.cooldownRemaining, 0);
+    assert.equal(readyRec.disabledReasonKey, null);
+    assert.equal(readyRec.disabledReasonParams, null);
+
+    // High leakProb restraint without ultimatum still takes priority over cooldown
+    const restrainSt = createCountryState('FRA', makeRng(1032));
+    restrainSt.year = 2025;
+    restrainSt.liberty = 80;
+    restrainSt.swissFund = 40;
+    restrainSt.swissCooldownUntil = 2027;
+    restrainSt.factions.workers = 21;
+    restrainSt.secretLedger = [{}, {}, {}, {}];
+    const restrainAdv = buildMinisterAdvice(restrainSt, { year: 2025 }, 'broker');
+    assert.equal(restrainAdv.holdKey, 'advisor.hold.broker_restraint');
+    assert.deepEqual(restrainAdv.recommendations, []);
   });
 });

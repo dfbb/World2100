@@ -131,7 +131,7 @@ export const ENDINGS = [
   makeEnding('annexed', 'collapse', 3, (st) => Boolean(st.dead) && st.deathReason === 'annexed'),
   makeEnding('dissolved', 'collapse', 4, (st) => Boolean(st.dead)),
 
-  // Tier 2: Super sci-fi & exclusive singularity comebacks (5..11)
+  // Tier 2: True Wonder & global exclusive singularities (5..7)
   makeEnding(
     'star_pioneer',
     'singularity',
@@ -154,10 +154,134 @@ export const ENDINGS = [
     7,
     (st, ctx) => hasExclusiveSingularity(st, ctx.world, 'agi'),
   ),
+
+  // Tier 3: Small-nation prosperity & expansion comebacks (8..11)
+  makeEnding(
+    'mini_juggernaut',
+    'comeback',
+    8,
+    (st, ctx) =>
+      isBottom50Pop(st, ctx.world)
+      && ctx.prosperityRank !== null
+      && ctx.prosperityRank <= 5,
+  ),
+  makeEnding(
+    'cloud_republic',
+    'comeback',
+    9,
+    (st) => Boolean(st.seaLevelRisk) && (hasFlag(st, 'cloud_nation') || hasFlag(st, 'digital_ark')),
+  ),
+  makeEnding(
+    'small_rich_paradise',
+    'comeback',
+    10,
+    (st, ctx) =>
+      isSmallNation(st)
+      && ctx.prosperityRank !== null
+      && ctx.prosperityRank <= 30
+      && Number(st.happiness ?? 0) >= 65,
+  ),
+  makeEnding(
+    'iron_conqueror',
+    'comeback',
+    11,
+    (st, ctx) =>
+      Number(st.annexedCount ?? 0) >= 2
+      || (hasFlag(st, 'conquered_rivals') && ctx.powerRank !== null && ctx.powerRank <= 20)
+      || (getPolicy(st, 'diploStance') === 'expansion' && Number(st.military ?? 0) >= 75 && ctx.powerRank !== null && ctx.powerRank <= 20),
+  ),
+
+  // Tier 4: Great power & geopolitical standings (12..15)
+  makeEnding(
+    'century_superpower',
+    'hegemon',
+    12,
+    (st, ctx) => ctx.powerRank === 1 && Number(st.stability ?? 0) >= 55,
+  ),
+  makeEnding(
+    'nuclear_deterrence_empire',
+    'hegemon',
+    13,
+    (st) =>
+      Boolean(st.hasNukes)
+      && Number(st.military ?? 0) >= 75
+      && (Number(st.liberty ?? 50) < 40 || getPolicy(st, 'diploStance') === 'wolf_diplomacy'),
+  ),
+  makeEnding(
+    'diplomatic_grand_mediator',
+    'hegemon',
+    14,
+    (st) =>
+      Number(st.prestige ?? 0) >= 78
+      && Number(st.warsFought ?? 0) === 0
+      && !hasFlag(st, 'ever_at_war')
+      && Number(st.stability ?? 0) >= 60,
+  ),
+  makeEnding(
+    'green_ark_guardian',
+    'hegemon',
+    15,
+    (st) =>
+      Number(st.ecology ?? 0) >= 82
+      && Number(st.happiness ?? 0) >= 60
+      && Number(st.economy ?? 0) >= 50,
+  ),
+
+  // Tier 5: Satirical regimes, financial magic & crisis survivors (16..24)
+  makeEnding(
+    'iou_perpetual',
+    'satire',
+    16,
+    (st) => Number(st.bankruptCount ?? 0) >= 3 || (Number(st.bankruptCount ?? 0) >= 2 && getDebtRatio(st) > 1.2),
+  ),
+  makeEnding(
+    'tax_haven_monarch',
+    'satire',
+    17,
+    (st) =>
+      getPolicy(st, 'regimeTrack') === 'monarchy'
+      && (getPolicy(st, 'budgetFocus') === 'tax_haven' || Number(st.swissFund ?? 0) >= 80),
+  ),
+  makeEnding(
+    'financial_magician',
+    'satire',
+    18,
+    (st) =>
+      (getPolicy(st, 'budgetFocus') === 'tax_haven' || hasFlag(st, 'money_printer'))
+      && Number(st.treasury ?? 0) >= 60
+      && Number(st.economy ?? 0) >= 45,
+  ),
+  makeEnding(
+    'shadow_kleptocracy',
+    'satire',
+    19,
+    (st) => Number(st.swissFund ?? 0) >= 120 || (Array.isArray(st.secretLedger) && st.secretLedger.length >= 6),
+  ),
+  makeEnding(
+    'cyber_dystopia_censor',
+    'satire',
+    20,
+    (st) => Number(st.liberty ?? 50) < 25 && Number(st.stability ?? 0) >= 50 && Number(st.tech ?? 0) >= 60,
+  ),
+  makeEnding(
+    'oligarch_shareholder_state',
+    'satire',
+    21,
+    (st) => getPolicy(st, 'regimeTrack') === 'oligarchy' && Number(st.economy ?? 0) >= 55 && Number(st.happiness ?? 50) < 55,
+  ),
+  makeEnding(
+    'commune_dreamer',
+    'satire',
+    22,
+    (st) => getPolicy(st, 'regimeTrack') === 'commune' && Number(st.happiness ?? 0) >= 55,
+  ),
+
+  // Tier 5b: Demoted non-exclusive Lv.4 tech / Era-2 project endings (23..26)
+  // Below strong-identity Tier 3-5 endings (8..22), above generic survival fallbacks (27..29).
   makeEnding(
     'cyber_deity',
     'singularity',
-    8,
+    23,
     (st) =>
       (hasWonder(st, 'ai_overlord')
         || hasFlag(st, 'ai_overlord')
@@ -168,7 +292,7 @@ export const ENDINGS = [
   makeEnding(
     'immortal_aristocracy',
     'singularity',
-    9,
+    24,
     (st) =>
       (hasWonder(st, 'immortality') || hasFlag(st, 'immortality') || getTechLevel(st, 'biotech') >= 4)
       && Number(st.le ?? 0) >= 88,
@@ -176,7 +300,7 @@ export const ENDINGS = [
   makeEnding(
     'orbital_ascension',
     'singularity',
-    10,
+    25,
     (st) =>
       (hasWonder(st, 'space_elevator') || hasFlag(st, 'space_elevator') || getTechLevel(st, 'space') >= 4)
       && Number(st.prestige ?? 0) >= 70,
@@ -184,133 +308,14 @@ export const ENDINGS = [
   makeEnding(
     'fusion_utopia',
     'singularity',
-    11,
+    26,
     (st) =>
       getTechLevel(st, 'fusion') >= 4
       && Number(st.ecology ?? 0) >= 65
       && Number(st.economy ?? 0) >= 65,
   ),
 
-  // Tier 3: Small-nation prosperity & expansion comebacks (12..15)
-  makeEnding(
-    'mini_juggernaut',
-    'comeback',
-    12,
-    (st, ctx) =>
-      isBottom50Pop(st, ctx.world)
-      && ctx.prosperityRank !== null
-      && ctx.prosperityRank <= 5,
-  ),
-  makeEnding(
-    'cloud_republic',
-    'comeback',
-    13,
-    (st) => Boolean(st.seaLevelRisk) && (hasFlag(st, 'cloud_nation') || hasFlag(st, 'digital_ark')),
-  ),
-  makeEnding(
-    'small_rich_paradise',
-    'comeback',
-    14,
-    (st, ctx) =>
-      isSmallNation(st)
-      && ctx.prosperityRank !== null
-      && ctx.prosperityRank <= 30
-      && Number(st.happiness ?? 0) >= 65,
-  ),
-  makeEnding(
-    'iron_conqueror',
-    'comeback',
-    15,
-    (st, ctx) =>
-      Number(st.annexedCount ?? 0) >= 2
-      || (hasFlag(st, 'conquered_rivals') && ctx.powerRank !== null && ctx.powerRank <= 20)
-      || (getPolicy(st, 'diploStance') === 'expansion' && Number(st.military ?? 0) >= 75 && ctx.powerRank !== null && ctx.powerRank <= 20),
-  ),
-
-  // Tier 4: Great power & geopolitical standings (16..19)
-  makeEnding(
-    'century_superpower',
-    'hegemon',
-    16,
-    (st, ctx) => ctx.powerRank === 1 && Number(st.stability ?? 0) >= 55,
-  ),
-  makeEnding(
-    'nuclear_deterrence_empire',
-    'hegemon',
-    17,
-    (st) =>
-      Boolean(st.hasNukes)
-      && Number(st.military ?? 0) >= 75
-      && (Number(st.liberty ?? 50) < 40 || getPolicy(st, 'diploStance') === 'wolf_diplomacy'),
-  ),
-  makeEnding(
-    'diplomatic_grand_mediator',
-    'hegemon',
-    18,
-    (st) =>
-      Number(st.prestige ?? 0) >= 78
-      && Number(st.warsFought ?? 0) === 0
-      && !hasFlag(st, 'ever_at_war')
-      && Number(st.stability ?? 0) >= 60,
-  ),
-  makeEnding(
-    'green_ark_guardian',
-    'hegemon',
-    19,
-    (st) =>
-      Number(st.ecology ?? 0) >= 82
-      && Number(st.happiness ?? 0) >= 60
-      && Number(st.economy ?? 0) >= 50,
-  ),
-
-  // Tier 5: Satirical regimes, financial magic & crisis survivors (20..28)
-  makeEnding(
-    'iou_perpetual',
-    'satire',
-    20,
-    (st) => Number(st.bankruptCount ?? 0) >= 3 || (Number(st.bankruptCount ?? 0) >= 2 && getDebtRatio(st) > 1.2),
-  ),
-  makeEnding(
-    'tax_haven_monarch',
-    'satire',
-    21,
-    (st) =>
-      getPolicy(st, 'regimeTrack') === 'monarchy'
-      && (getPolicy(st, 'budgetFocus') === 'tax_haven' || Number(st.swissFund ?? 0) >= 80),
-  ),
-  makeEnding(
-    'financial_magician',
-    'satire',
-    22,
-    (st) =>
-      (getPolicy(st, 'budgetFocus') === 'tax_haven' || hasFlag(st, 'money_printer'))
-      && Number(st.treasury ?? 0) >= 60
-      && Number(st.economy ?? 0) >= 45,
-  ),
-  makeEnding(
-    'shadow_kleptocracy',
-    'satire',
-    23,
-    (st) => Number(st.swissFund ?? 0) >= 120 || (Array.isArray(st.secretLedger) && st.secretLedger.length >= 6),
-  ),
-  makeEnding(
-    'cyber_dystopia_censor',
-    'satire',
-    24,
-    (st) => Number(st.liberty ?? 50) < 25 && Number(st.stability ?? 0) >= 50 && Number(st.tech ?? 0) >= 60,
-  ),
-  makeEnding(
-    'oligarch_shareholder_state',
-    'satire',
-    25,
-    (st) => getPolicy(st, 'regimeTrack') === 'oligarchy' && Number(st.economy ?? 0) >= 55 && Number(st.happiness ?? 50) < 55,
-  ),
-  makeEnding(
-    'commune_dreamer',
-    'satire',
-    26,
-    (st) => getPolicy(st, 'regimeTrack') === 'commune' && Number(st.happiness ?? 0) >= 55,
-  ),
+  // Tier 5c: Mild / generic survival fallbacks (27..28)
   makeEnding(
     'chill_island_watcher',
     'satire',
@@ -337,11 +342,66 @@ export const ENDINGS = [
   makeEnding('ordinary_century', 'default', 29, () => true),
 ];
 
+const COLLAPSE_INCOMPATIBLE_BADGES = new Set([
+  'turbulent_survivor',
+  'chill_island_watcher',
+  'cloud_republic',
+]);
+
+const MUTUALLY_EXCLUSIVE_BADGE_PAIRS = {
+  turbulent_survivor: new Set(['chill_island_watcher']),
+  chill_island_watcher: new Set(['turbulent_survivor']),
+  diplomatic_grand_mediator: new Set(['iron_conqueror', 'nuclear_deterrence_empire']),
+  iron_conqueror: new Set(['diplomatic_grand_mediator']),
+  nuclear_deterrence_empire: new Set(['diplomatic_grand_mediator']),
+};
+
+const MILD_FALLBACK_BADGES = new Set(['chill_island_watcher', 'turbulent_survivor']);
+const MAX_SUB_BADGES = 2;
+
+function isCompatibleSubBadge(primary, candidate, chosen) {
+  if (!candidate || candidate.id === primary.id) return false;
+  if (candidate.id === 'ordinary_century') return false;
+  if (candidate.tier === 'collapse') return false;
+  if (primary.tier === 'collapse' && COLLAPSE_INCOMPATIBLE_BADGES.has(candidate.id)) return false;
+  if (MUTUALLY_EXCLUSIVE_BADGE_PAIRS[primary.id]?.has(candidate.id)) return false;
+  for (const prev of chosen) {
+    if (MUTUALLY_EXCLUSIVE_BADGE_PAIRS[prev.id]?.has(candidate.id)) return false;
+  }
+  return true;
+}
+
+function selectSubBadges(primary, matches) {
+  const strong = [];
+  const mild = [];
+  for (const def of matches) {
+    if (def.id === primary.id || def.id === 'ordinary_century' || def.tier === 'collapse') continue;
+    if (MILD_FALLBACK_BADGES.has(def.id)) {
+      mild.push(def);
+    } else {
+      strong.push(def);
+    }
+  }
+  const chosen = [];
+  for (const def of [...strong, ...mild]) {
+    if (chosen.length >= MAX_SUB_BADGES) break;
+    if (isCompatibleSubBadge(primary, def, chosen)) {
+      chosen.push({
+        id: def.id,
+        titleKey: def.titleKey,
+        tier: def.tier,
+      });
+    }
+  }
+  return chosen;
+}
+
 /**
- * Evaluate waterfall priority endings for a CountryState against WorldState.
+ * Evaluate waterfall priority endings and up to 2 compatible secondary epithet badges
+ * for a CountryState against WorldState.
  * @param {object} st
  * @param {object} [world]
- * @returns {{ id: string, tier: string, priority: number, titleKey: string, summaryKey: string, keywords: string[], keywordKeys: string[] }}
+ * @returns {{ id: string, tier: string, priority: number, titleKey: string, summaryKey: string, keywords: string[], keywordKeys: string[], subBadges: Array<{ id: string, titleKey: string, tier: string }> }}
  */
 export function evaluateEnding(st = {}, world = {}) {
   const safeSt = st && typeof st === 'object' ? st : {};
@@ -349,28 +409,22 @@ export function evaluateEnding(st = {}, world = {}) {
   const { powerRank, prosperityRank } = resolveRanks(safeSt, safeWorld);
   const ctx = { world: safeWorld, powerRank, prosperityRank };
 
+  const matches = [];
   for (const def of ENDINGS) {
     if (def.match(safeSt, ctx)) {
-      return {
-        id: def.id,
-        tier: def.tier,
-        priority: def.priority,
-        titleKey: def.titleKey,
-        summaryKey: def.summaryKey,
-        keywords: [...def.keywords],
-        keywordKeys: [...def.keywordKeys],
-      };
+      matches.push(def);
     }
   }
 
-  const fallback = ENDINGS[ENDINGS.length - 1];
+  const primary = matches[0] || ENDINGS[ENDINGS.length - 1];
   return {
-    id: fallback.id,
-    tier: fallback.tier,
-    priority: fallback.priority,
-    titleKey: fallback.titleKey,
-    summaryKey: fallback.summaryKey,
-    keywords: [...fallback.keywords],
-    keywordKeys: [...fallback.keywordKeys],
+    id: primary.id,
+    tier: primary.tier,
+    priority: primary.priority,
+    titleKey: primary.titleKey,
+    summaryKey: primary.summaryKey,
+    keywords: [...primary.keywords],
+    keywordKeys: [...primary.keywordKeys],
+    subBadges: selectSubBadges(primary, matches),
   };
 }

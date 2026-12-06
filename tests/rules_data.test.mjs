@@ -12,7 +12,7 @@ import {
   SMALL_NATION_POP_THRESHOLD,
 } from '../js/data/factions.js';
 import { TECH_TRACKS, SINGULARITY_WONDERS, isTechTrackUnlocked, meetsWonderRequirements } from '../js/data/techs.js';
-import { SYNERGY_RULES, compileCausalGraph } from '../js/data/causal_graph.js';
+import { POLICY_CAUSAL_EFFECTS, SYNERGY_RULES, compileCausalGraph } from '../js/data/causal_graph.js';
 import { ENDINGS, BOTTOM_50_POP_ISO3, evaluateEnding, isBottom50Pop } from '../js/data/endings.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -133,7 +133,7 @@ describe('factions and policy slots', () => {
       ['ai_overlord', 'immortality', 'none', 'nuke', 'space_elevator', 'star_ark'],
     );
     assert.equal(POLICY_SLOTS.secretProject.options.nuke.minYear, 2020);
-    assert.equal(POLICY_SLOTS.secretProject.options.space_elevator.minYear, 2026);
+    assert.equal(POLICY_SLOTS.secretProject.options.space_elevator.minYear, 2034);
     assert.equal(POLICY_SLOTS.secretProject.options.immortality.minYear, 2026);
     assert.equal(POLICY_SLOTS.secretProject.options.ai_overlord.minYear, 2026);
     assert.equal(POLICY_SLOTS.secretProject.options.star_ark.minYear, 2060);
@@ -167,6 +167,21 @@ describe('factions and policy slots', () => {
       assert.ok(Number.isFinite(r.pcRecovery) && r.pcRecovery >= 1);
       assert.ok(Number.isFinite(r.treasuryEfficiency) && r.treasuryEfficiency > 0);
     }
+
+    // Tuned fiscal balance constants (#6): technocracy vs commune annual gap narrowed 16 -> 8
+    assert.equal(REGIME_DEFS.technocracy.treasuryEfficiency, 1.03);
+    assert.equal(REGIME_DEFS.commune.treasuryEfficiency, 0.96);
+    assert.equal(REGIME_DEFS.commune.deltas.treasury, -1);
+    const techNet = 100 * (REGIME_DEFS.technocracy.treasuryEfficiency - 1) + (REGIME_DEFS.technocracy.deltas.treasury ?? 0);
+    const communeNet = 100 * (REGIME_DEFS.commune.treasuryEfficiency - 1) + (REGIME_DEFS.commune.deltas.treasury ?? 0);
+    assert.equal(Number((techNet - communeNet).toFixed(4)), 8);
+
+    // Tuned military budget & world_vault synergy (#6)
+    assert.equal(POLICY_CAUSAL_EFFECTS.budgetFocus.military.tech, 0.35);
+    assert.equal(POLICY_CAUSAL_EFFECTS.budgetFocus.military.economy, 0.15);
+    assert.equal(POLICY_CAUSAL_EFFECTS.budgetFocus.military.treasury, -2.0);
+    const worldVault = SYNERGY_RULES.find((r) => r.id === 'world_vault');
+    assert.deepEqual(worldVault.deltas, { treasury: 4, economy: 1.0, stability: 0.8 });
   });
 });
 
@@ -182,6 +197,9 @@ describe('techs and singularity wonders', () => {
       if (id === 'interstellar') {
         assert.equal(track.minYear, 2060);
         assert.equal(track.unlockEra, 3);
+      } else if (id === 'robotics' || id === 'space') {
+        assert.equal(track.minYear, 2034);
+        assert.equal(track.unlockEra, 2);
       } else {
         assert.equal(track.minYear, 2026);
         assert.equal(track.unlockEra, 2);
@@ -204,6 +222,14 @@ describe('techs and singularity wonders', () => {
 
     assert.equal(isTechTrackUnlocked('ai', 2025), false);
     assert.equal(isTechTrackUnlocked('ai', 2026), true);
+    assert.equal(isTechTrackUnlocked('biotech', 2026), true);
+    assert.equal(isTechTrackUnlocked('fusion', 2026), true);
+    assert.equal(isTechTrackUnlocked('robotics', 2026), false);
+    assert.equal(isTechTrackUnlocked('robotics', 2033), false);
+    assert.equal(isTechTrackUnlocked('robotics', 2034), true);
+    assert.equal(isTechTrackUnlocked('space', 2026), false);
+    assert.equal(isTechTrackUnlocked('space', 2033), false);
+    assert.equal(isTechTrackUnlocked('space', 2034), true);
     assert.equal(isTechTrackUnlocked('interstellar', 2059), false);
     assert.equal(isTechTrackUnlocked('interstellar', 2060), true);
     assert.equal(
@@ -504,13 +530,16 @@ describe('waterfall endings', () => {
       makeBaseState({
         flags: ['ai_overlord_complete'],
         happiness: 85,
+        tech: 90,
       }),
       { powerRank: 12 },
     );
     assert.equal(flagCompleteAi.id, 'cyber_deity');
 
     // Defensive null safety
-    assert.equal(evaluateEnding(null, null).id, 'ordinary_century');
+    const nullEnding = evaluateEnding(null, null);
+    assert.equal(nullEnding.id, 'ordinary_century');
+    assert.deepEqual(nullEnding.subBadges, []);
   });
 
   it('reaches every single ending with zero dead or shadowed branches', () => {
@@ -535,17 +564,30 @@ describe('waterfall endings', () => {
         makeBaseState({
           wonders: new Set(['ai_overlord']),
           happiness: 85,
+          tech: 92,
+          warsFought: 1,
         }),
         { powerRank: 12 },
       ],
       [
         'immortal_aristocracy',
-        makeBaseState({ wonders: new Set(['immortality']), le: 95, happiness: 60 }),
+        makeBaseState({
+          wonders: new Set(['immortality']),
+          le: 95,
+          happiness: 60,
+          tech: 92,
+          warsFought: 1,
+        }),
         { powerRank: 14 },
       ],
       [
         'orbital_ascension',
-        makeBaseState({ wonders: new Set(['space_elevator']), prestige: 80 }),
+        makeBaseState({
+          wonders: new Set(['space_elevator']),
+          prestige: 80,
+          tech: 92,
+          warsFought: 1,
+        }),
         { powerRank: 15 },
       ],
       [
@@ -554,6 +596,8 @@ describe('waterfall endings', () => {
           techLevels: { ai: 1, robotics: 1, biotech: 1, fusion: 5, space: 1, interstellar: 0 },
           ecology: 75,
           economy: 75,
+          tech: 98,
+          warsFought: 1,
         }),
         { powerRank: 25 },
       ],
@@ -688,6 +732,133 @@ describe('waterfall endings', () => {
       assert.equal(result.titleKey, `ending.${expectedId}.title`);
       assert.equal(result.summaryKey, `ending.${expectedId}.summary`);
       assert.equal(result.keywords.length, 4);
+      assert.ok(Array.isArray(result.subBadges), `${expectedId} must return subBadges array`);
+      assert.ok(result.subBadges.length <= 2, `${expectedId} subBadges length <= 2`);
+      for (const badge of result.subBadges) {
+        assert.notEqual(badge.id, result.id);
+        assert.notEqual(badge.id, 'ordinary_century');
+        assert.notEqual(badge.tier, 'collapse');
+        assert.equal(badge.titleKey, `ending.${badge.id}.title`);
+      }
     }
+  });
+
+  it('demotes the 4 Lv.4 tech endings below Tier 3-5 while keeping true Tier 2 singularities above and capping subBadges at 2', () => {
+    const prioById = Object.fromEntries(ENDINGS.map((e) => [e.id, e.priority]));
+    assert.ok(prioById.star_pioneer < prioById.mini_juggernaut);
+    assert.ok(prioById.superhuman_island < prioById.mini_juggernaut);
+    assert.ok(prioById.agi_hegemon < prioById.mini_juggernaut);
+    for (const demoted of ['cyber_deity', 'immortal_aristocracy', 'orbital_ascension', 'fusion_utopia']) {
+      assert.ok(prioById[demoted] > prioById.commune_dreamer, `${demoted} must be below strong-identity Tier 3-5 endings`);
+      assert.ok(prioById[demoted] < prioById.chill_island_watcher, `${demoted} must be above mild chill_island_watcher fallback`);
+      assert.ok(prioById[demoted] < prioById.turbulent_survivor, `${demoted} must be above mild turbulent_survivor fallback`);
+      assert.ok(prioById[demoted] < prioById.ordinary_century, `${demoted} must be above ordinary_century`);
+    }
+
+    // Tier 5 commune_dreamer beats demoted cyber_deity & fusion_utopia, surfacing them as subBadges
+    const luxCommune = evaluateEnding(
+      makeBaseState({
+        tech: 110,
+        warsFought: 1,
+        happiness: 82,
+        ecology: 72,
+        economy: 72,
+        le: 92,
+        policies: { budgetFocus: 'welfare', diploStance: 'ally_bloc', regimeTrack: 'commune', secretProject: 'none' },
+        techLevels: { ai: 4, robotics: 2, biotech: 4, fusion: 4, space: 1, interstellar: 0 },
+      }),
+      { powerRank: 20, prosperityRank: 40 },
+    );
+    assert.equal(luxCommune.id, 'commune_dreamer');
+    assert.deepEqual(
+      luxCommune.subBadges,
+      [
+        { id: 'cyber_deity', titleKey: 'ending.cyber_deity.title', tier: 'singularity' },
+        { id: 'immortal_aristocracy', titleKey: 'ending.immortal_aristocracy.title', tier: 'singularity' },
+      ],
+    );
+
+    // True Tier 2 singularity still beats Tier 3-5 and collects secondary identity subBadges
+    const starSuper = evaluateEnding(
+      makeBaseState({
+        wonders: new Set(['star_ark']),
+        tech: 150,
+        stability: 80,
+        ecology: 88,
+        happiness: 80,
+        economy: 80,
+      }),
+      { powerRank: 1 },
+    );
+    assert.equal(starSuper.id, 'star_pioneer');
+    assert.equal(starSuper.subBadges.length, 2);
+    assert.equal(starSuper.subBadges[0].id, 'century_superpower');
+    assert.equal(starSuper.subBadges[1].id, 'green_ark_guardian');
+
+    // Strong sci-fi tech subBadge ranks ahead of mild turbulent_survivor fallback
+    const recoveredSuper = evaluateEnding(
+      makeBaseState({
+        tech: 110,
+        warsFought: 1,
+        stability: 70,
+        happiness: 70,
+        ecology: 70,
+        economy: 70,
+        bankruptCount: 1,
+        techLevels: { ai: 0, robotics: 0, biotech: 0, fusion: 4, space: 0, interstellar: 0 },
+      }),
+      { powerRank: 1 },
+    );
+    assert.equal(recoveredSuper.id, 'century_superpower');
+    assert.deepEqual(recoveredSuper.subBadges.map((b) => b.id), ['fusion_utopia', 'turbulent_survivor']);
+
+    // Fatal Tier 1 ending never attaches another collapse badge or survival-only epithets
+    const nukedEmpire = evaluateEnding(
+      makeBaseState({
+        dead: true,
+        deathReason: 'nuked',
+        hasNukes: true,
+        military: 90,
+        liberty: 20,
+        stability: 20,
+        bankruptCount: 1,
+        seaLevelRisk: true,
+        flags: new Set(['cloud_nation']),
+        wonders: new Set(['star_ark']),
+      }),
+      { powerRank: 10 },
+    );
+    assert.equal(nukedEmpire.id, 'nuked');
+    assert.deepEqual(nukedEmpire.subBadges.map((b) => b.id), ['star_pioneer', 'nuclear_deterrence_empire']);
+    assert.equal(nukedEmpire.subBadges.some((b) => b.tier === 'collapse' || b.id === 'turbulent_survivor' || b.id === 'cloud_republic'), false);
+
+    // Contradictory survival pairings are filtered out (nuclear_deterrence_empire vs diplomatic_grand_mediator)
+    const peacefulHawk = evaluateEnding(
+      makeBaseState({
+        hasNukes: true,
+        military: 85,
+        prestige: 90,
+        stability: 75,
+        warsFought: 0,
+        policies: { budgetFocus: 'military', diploStance: 'wolf_diplomacy', regimeTrack: 'parliament', secretProject: 'none' },
+      }),
+      { powerRank: 15 },
+    );
+    assert.equal(peacefulHawk.id, 'nuclear_deterrence_empire');
+    assert.equal(peacefulHawk.subBadges.some((b) => b.id === 'diplomatic_grand_mediator'), false);
+
+    // Pure ordinary_century yields empty subBadges
+    const ordinary = evaluateEnding(
+      makeBaseState({
+        warsFought: 1,
+        bankruptCount: 0,
+        stability: 55,
+        happiness: 55,
+        policies: { budgetFocus: 'balanced', diploStance: 'ally_bloc', regimeTrack: 'parliament', secretProject: 'none' },
+      }),
+      { powerRank: 60, prosperityRank: 60 },
+    );
+    assert.equal(ordinary.id, 'ordinary_century');
+    assert.deepEqual(ordinary.subBadges, []);
   });
 });
