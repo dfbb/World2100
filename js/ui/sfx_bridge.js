@@ -621,6 +621,48 @@ export function playSfx(name, opts = {}) {
 }
 
 /**
+ * Tasteful v3.9 event-to-preset routing map reusing the exact 10 curated ZzFX presets.
+ */
+export const SFX_V39_EVENT_MAP = Object.freeze({
+  card_draft: 'policy_stamp',
+  card_draft_tech: 'tech_upgrade',
+  card_draft_rare: 'tech_upgrade',
+  draft_reroll: 'ui_click',
+  project_started: 'tech_upgrade',
+  wonder_built: 'milestone_fanfare',
+  coup_win: 'swiss_clink',
+  coup_fail: 'crisis_alarm',
+  strike_win: 'policy_stamp',
+  strike_fail: 'crisis_alarm',
+  strike_nuked: 'crisis_alarm',
+  summit: 'event_news',
+  summit_integrate: 'event_news',
+  summit_recruit_win: 'milestone_fanfare',
+  summit_recruit_fail: 'ui_click',
+  bloc_founded: 'milestone_fanfare',
+  break_free: 'era_bell',
+  mediate_win: 'event_news',
+  mediate_fail: 'ui_click',
+  bond_issued: 'swiss_clink',
+  sink_wonder: 'milestone_fanfare',
+  sink_fund: 'tech_upgrade',
+});
+
+/**
+ * Play the matching procedural SFX preset for a sim-v3.9 card draft or strategic event.
+ * Never alters SFX_PRESETS (10-preset invariant preserved).
+ * @param {string} eventKind Key in SFX_V39_EVENT_MAP or SFX_PRESETS.
+ * @param {object} [opts]
+ * @returns {boolean}
+ */
+export function playV39EventSfx(eventKind, opts = {}) {
+  const mapped = hasOwn(SFX_V39_EVENT_MAP, eventKind)
+    ? SFX_V39_EVENT_MAP[eventKind]
+    : eventKind;
+  return playSfx(mapped, opts);
+}
+
+/**
  * Reset debounce timers, global density window, gesture listeners, and default enabled state.
  * Primarily intended for deterministic unit test isolation.
  */

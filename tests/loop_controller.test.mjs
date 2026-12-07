@@ -2505,11 +2505,11 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
 
       // index.html cache-bust tag
       const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
-      assert.equal(indexHtml.includes('20261206b'), false);
-      assert.ok(indexHtml.includes('css/main.css?v=20261206c'));
-      assert.ok(indexHtml.includes('css/dq-theme.css?v=20261206c'));
-      assert.ok(indexHtml.includes('css/newspaper.css?v=20261206c'));
-      assert.ok(indexHtml.includes('js/main.js?v=20261206c'));
+      assert.equal(indexHtml.includes('20261206c'), false);
+      assert.ok(indexHtml.includes('css/main.css?v=20261206d'));
+      assert.ok(indexHtml.includes('css/dq-theme.css?v=20261206d'));
+      assert.ok(indexHtml.includes('css/newspaper.css?v=20261206d'));
+      assert.ok(indexHtml.includes('js/main.js?v=20261206d'));
     } finally {
       resetAudioContext();
       resetSfxState();

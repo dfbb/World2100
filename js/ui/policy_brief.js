@@ -1,5 +1,7 @@
 /**
- * Pure, zero-DOM consequence & official role model for policies, tech tracks, and swiss slush fund.
+ * Pure, zero-DOM consequence & official role model for the 3 v3.9 policy slots
+ * (budgetFocus, diploStance, regimeTrack), the 6 attenuated cross-slot synergies
+ * (including tax_haven OECD diminishing returns), and Swiss slush fund actions.
  */
 
 import {
@@ -13,35 +15,16 @@ import {
   WORLD_VAULT_MIN_STREAK,
   WORLD_VAULT_MIN_PRESTIGE,
   WORLD_VAULT_MAX_DEBT,
-  compileCausalGraph,
-  getTechCostDiscount,
-  getTechUpgradeCost,
+  TAX_HAVEN_OECD_START_STREAK,
+  computeWorldVaultDeltas,
+  evaluatePolicySynergies,
 } from '../data/causal_graph.js';
-import {
-  TECH_TRACKS,
-  isTechTrackUnlocked,
-} from '../data/techs.js';
 import { ANNUAL_REVENUE_BASE } from '../engine/sim.js';
-
-const CAUSAL_GRAPH = compileCausalGraph();
 
 const BUDGET_ROLE_MAP = {
   military: 'military',
   tech_gamble: 'tech',
 };
-
-const SECRET_ROLE_MAP = {
-  nuke: 'military',
-  none: 'interior',
-};
-
-function hasEntry(collection, item) {
-  if (!collection) return false;
-  if (typeof collection.has === 'function') return Boolean(collection.has(item));
-  if (Array.isArray(collection)) return collection.includes(item);
-  if (typeof collection === 'object') return Boolean(collection[item]);
-  return false;
-}
 
 function toDeltaList(record) {
   if (!record || typeof record !== 'object') return [];
@@ -78,15 +61,17 @@ function formatSynergyEntry(s) {
 }
 
 /**
- * Diff active causal-graph synergies between two country states, preserving
- * `{ id, positive }` and attaching `labelKey` and rule metric `deltas`.
+ * Diff active attenuated cross-slot synergies between two country states,
+ * preserving `{ id, positive }` and attaching `labelKey` and evaluated `deltas`
+ * (including dynamic `world_vault` OECD decay when `taxHavenStreak > 8`).
  * @param {object} beforeState
  * @param {object} afterState
+ * @param {object|null} [cardMods]
  * @returns {{ gainedSynergies: Array<{ id: string, labelKey: string, positive: boolean, deltas: Record<string, number> }>, lostSynergies: Array<{ id: string, labelKey: string, positive: boolean, deltas: Record<string, number> }> }}
  */
-export function diffSynergies(beforeState, afterState) {
-  const before = CAUSAL_GRAPH.evalSynergies(beforeState || {});
-  const after = CAUSAL_GRAPH.evalSynergies(afterState || {});
+export function diffSynergies(beforeState, afterState, cardMods = null) {
+  const before = evaluatePolicySynergies(beforeState || {}, cardMods);
+  const after = evaluatePolicySynergies(afterState || {}, cardMods);
   const beforeIds = new Set(before.map((s) => s.id));
   const afterIds = new Set(after.map((s) => s.id));
 
@@ -223,6 +208,7 @@ export function collectFactionAffinities(slot, optionId) {
 
 /**
  * Resolve which cabinet official speaks for a given policy slot option.
+ * Covers all 17 options across the 3 v3.9 policy slots (budgetFocus, diploStance, regimeTrack).
  * @param {string} slot
  * @param {string} optionId
  * @returns {'finance'|'military'|'tech'|'diplomacy'|'interior'|'broker'}
@@ -231,7 +217,6 @@ export function resolvePolicyOfficialRole(slot, optionId) {
   if (slot === 'budgetFocus') return BUDGET_ROLE_MAP[optionId] || 'finance';
   if (slot === 'diploStance') return 'diplomacy';
   if (slot === 'regimeTrack') return 'interior';
-  if (slot === 'secretProject') return SECRET_ROLE_MAP[optionId] || 'tech';
   return 'interior';
 }
 
@@ -307,7 +292,53 @@ export function buildWorldVaultRampHint(st) {
 }
 
 /**
- * Build a pure consequence & gate-status model for switching to a policy option.
+ * Return the TAX_HAVEN OECD diminishing-returns hint once `taxHavenStreak` exceeds
+ * `TAX_HAVEN_OECD_START_STREAK` (8 yrs) while holding or previewing `tax_haven + neutral`.
+ * @param {object} st
+ * @param {object|null} [cardMods]
+ * @returns {null | { id: 'world_vault_decay', labelKey: 'synergy.oecd_decay_hint', labelParams: { years: number, net: string }, years: number, excessYears: number, netTreasury: number, prestigePenalty: number }}
+ */
+export function buildWorldVaultDecayHint(st, cardMods = null) {
+  const state = st && typeof st === 'object' ? st : {};
+  if (state.policies?.budgetFocus !== 'tax_haven' || state.policies?.diploStance !== 'neutral') {
+    return null;
+  }
+  const rawStreak = Number(state.taxHavenStreak ?? 0);
+  const streak = Number.isFinite(rawStreak) ? Math.max(0, Math.floor(rawStreak)) : 0;
+  if (streak <= TAX_HAVEN_OECD_START_STREAK) return null;
+  const prestige = Number(state.prestige ?? 50);
+  const debt = Number(state.cumulativeDebt ?? 0);
+  const debtHighStreak = Number(state.debtHighStreak ?? 0);
+  if (
+    !Number.isFinite(prestige)
+    || !Number.isFinite(debt)
+    || !Number.isFinite(debtHighStreak)
+    || prestige < WORLD_VAULT_MIN_PRESTIGE
+    || debt >= WORLD_VAULT_MAX_DEBT
+    || debtHighStreak !== 0
+  ) {
+    return null;
+  }
+  const deltas = computeWorldVaultDeltas(state, cardMods);
+  const netTreasury = roundDelta(deltas.treasury);
+  const prestigePenalty = roundDelta(deltas.prestige || 0);
+  const displayNet = Number(netTreasury.toFixed(2));
+  return {
+    id: 'world_vault_decay',
+    labelKey: 'synergy.oecd_decay_hint',
+    labelParams: {
+      years: streak,
+      net: formatSignedNumber(displayNet),
+    },
+    years: streak,
+    excessYears: streak - TAX_HAVEN_OECD_START_STREAK,
+    netTreasury,
+    prestigePenalty,
+  };
+}
+
+/**
+ * Build a pure consequence & gate-status model for switching to one of the 3 v3.9 policy slots.
  * @param {object} st
  * @param {string} slot
  * @param {string} optionId
@@ -315,6 +346,7 @@ export function buildWorldVaultRampHint(st) {
  */
 export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
   const state = st && typeof st === 'object' ? st : {};
+  const cardMods = opts?.cardMods ?? null;
   const slotDef = POLICY_SLOTS[slot] || null;
   const optDef = slotDef?.options?.[optionId] || null;
 
@@ -337,16 +369,13 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
     }
   }
 
-  const isCurrent = state.policies?.[slot] === optionId;
-  const isCompleted = slot === 'secretProject'
-    && optionId !== 'none'
-    && ((optionId === 'nuke' && Boolean(state.hasNukes)) || hasEntry(state.wonders, optionId));
+  const isCurrent = Boolean(slotDef && optDef && state.policies?.[slot] === optionId);
 
   let status = 'ready';
-  if (isCurrent) {
+  if (!slotDef || !optDef) {
+    status = 'invalid_slot';
+  } else if (isCurrent) {
     status = 'current';
-  } else if (isCompleted) {
-    status = 'already_completed';
   } else if (year < minYear) {
     status = 'era_locked';
   } else if (missingTechs.length > 0) {
@@ -385,35 +414,25 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
     }
   }
 
-  const duration = Number(optDef?.durationYears ?? 0);
-  const projectDurationYears = slot === 'secretProject' && optionId !== 'none' && duration > 0
-    ? duration
-    : null;
-
-  const rawProgress = Math.max(0, Math.min(100, Math.round(Number(state.secretProgress ?? 0))));
-  const resetProgressPct = Boolean(slotDef?.resetOnSwitch) && !isCurrent && rawProgress > 0
-    ? rawProgress
-    : 0;
-
-  const logsNukeLedger = slot === 'secretProject' && optionId === 'nuke';
   const factionAffinities = collectFactionAffinities(slot, optionId);
 
-  const nextState = {
-    ...state,
-    policies: {
-      ...(state.policies || {}),
-      [slot]: optionId,
-    },
-  };
-  const { gainedSynergies, lostSynergies } = diffSynergies(state, nextState);
-  const synergyBadge = isCurrent || isCompleted
+  const nextState = slotDef && optDef
+    ? {
+        ...state,
+        policies: {
+          ...(state.policies || {}),
+          [slot]: optionId,
+        },
+      }
+    : state;
+  const { gainedSynergies, lostSynergies } = diffSynergies(state, nextState, cardMods);
+  const synergyBadge = isCurrent || !slotDef || !optDef
     ? null
     : buildSynergyBadge(gainedSynergies, lostSynergies);
   const isVaultPolicyOption = (slot === 'budgetFocus' && optionId === 'tax_haven')
     || (slot === 'diploStance' && optionId === 'neutral');
   const worldVaultRamp = isVaultPolicyOption ? buildWorldVaultRampHint(nextState) : null;
-
-  void opts;
+  const worldVaultDecay = isVaultPolicyOption ? buildWorldVaultDecayHint(nextState, cardMods) : null;
 
   return {
     kind: 'policy',
@@ -435,180 +454,20 @@ export function buildPolicyBriefModel(st, slot, optionId, opts = {}) {
     taxEfficiency,
     birthBonus,
     transitionPain,
-    projectDurationYears,
-    resetProgressPct,
-    logsNukeLedger,
+    projectDurationYears: null,
+    resetProgressPct: 0,
+    logsNukeLedger: false,
     factionAffinities,
     gainedSynergies,
     lostSynergies,
     synergyBadge,
     worldVaultRamp,
+    worldVaultDecay,
   };
 }
 
 /**
- * Build a pure consequence & gate-status model for upgrading a tech track.
- * @param {object} st
- * @param {string} trackId
- */
-export function buildTechBriefModel(st, trackId) {
-  const state = st && typeof st === 'object' ? st : {};
-  const track = TECH_TRACKS[trackId] || null;
-  const year = Number(state.year ?? 2000);
-  const level = Number(state.techLevels?.[trackId] ?? 0);
-  const maxLevel = Number(track?.maxLevel ?? 5);
-  const isMax = !track || level >= maxLevel;
-  const nextLevel = isMax ? maxLevel : level + 1;
-  const minYear = Number(track?.minYear ?? 2000);
-  const reqTech = isMax ? 0 : Number(track.minTechByLevel?.[level] ?? 0);
-  const baseTreasuryCost = isMax ? 0 : Number(track.treasuryCostByLevel?.[level] ?? 0);
-  const discount = isMax ? 0 : getTechCostDiscount(state);
-  const discountPct = discount > 0 ? Math.round(discount * 100) : 0;
-  const treasuryCost = isMax ? 0 : getTechUpgradeCost(state, trackId);
-
-  let status = 'ready';
-  if (isMax) {
-    status = 'max';
-  } else if (!isTechTrackUnlocked(trackId, year)) {
-    status = 'era_locked';
-  } else if (Number(state.tech ?? 0) < reqTech) {
-    status = 'tech_low';
-  } else if (Number(state.treasury ?? 0) < treasuryCost) {
-    status = 'treasury_low';
-  }
-
-  const passiveDeltas = toDeltaList(track?.passiveDeltasPerLevel);
-  const nextState = isMax
-    ? state
-    : {
-        ...state,
-        techLevels: {
-          ...(state.techLevels || {}),
-          [trackId]: nextLevel,
-        },
-      };
-  const { gainedSynergies, lostSynergies } = diffSynergies(state, nextState);
-  const synergyBadge = isMax ? null : buildSynergyBadge(gainedSynergies, lostSynergies);
-
-  return {
-    kind: 'tech',
-    role: 'tech',
-    trackId,
-    labelKey: track?.labelKey || `tech.track.${trackId}`,
-    quipKey: 'policy.quip.tech_upgrade',
-    level,
-    maxLevel,
-    nextLevel,
-    status,
-    minYear,
-    reqTech,
-    baseTreasuryCost,
-    discount,
-    discountPct,
-    treasuryCost,
-    passiveDeltas,
-    gainedSynergies,
-    lostSynergies,
-    synergyBadge,
-  };
-}
-
-/**
- * Build a compact inline badge descriptor for a tech track row (always visible, no hover needed).
- * Covers Era wave unlock year (`minYear` read dynamically from TECH_TRACKS), next-level synergy
- * diff preview, currently enabled synergies, and secret projects unlocked at the next level.
- * @param {object} st
- * @param {string} techId
- */
-export function buildTechBriefBadge(st, techId) {
-  const track = TECH_TRACKS[techId] || null;
-  if (!track) return null;
-
-  const state = st && typeof st === 'object' ? st : {};
-  const year = Number(state.year ?? 2000);
-  const model = buildTechBriefModel(state, techId);
-  const unlockEra = Number(track.unlockEra ?? 1);
-  const minYear = Number(track.minYear ?? 2000);
-  const eraWave = unlockEra === 2 && minYear > 2026 ? 2 : 1;
-  const isEraLocked = year < minYear;
-  const lockedUntilYear = isEraLocked ? minYear : null;
-  const yearsUntilUnlock = isEraLocked ? Math.max(0, minYear - year) : 0;
-
-  let activeSynergies = [];
-  if (model.level > 0) {
-    const withoutTrack = {
-      ...state,
-      techLevels: {
-        ...(state.techLevels || {}),
-        [techId]: 0,
-      },
-    };
-    activeSynergies = diffSynergies(withoutTrack, state).gainedSynergies;
-  }
-
-  const unlocksProjects = [];
-  if (model.status !== 'max') {
-    const secretOpts = POLICY_SLOTS.secretProject?.options || {};
-    for (const [optId, optDef] of Object.entries(secretOpts)) {
-      if (optId === 'none') continue;
-      if (hasEntry(state.wonders, optId)) continue;
-      if (optDef?.requiredTech?.[techId] === model.nextLevel) {
-        unlocksProjects.push(optId);
-      }
-    }
-  }
-
-  let kind = null;
-  let labelKey = null;
-  let labelParams = {};
-  if (model.status === 'max') {
-    kind = 'max';
-  } else if (lockedUntilYear !== null) {
-    kind = 'era_locked';
-    labelKey = 'tech.badge.locked_year';
-    labelParams = { year: lockedUntilYear };
-  } else if (model.synergyBadge) {
-    kind = model.synergyBadge.kind;
-    labelKey = model.synergyBadge.labelKey;
-  } else if (model.status === 'ready') {
-    kind = 'ready';
-    labelKey = 'tech.badge.ready';
-  }
-
-  const discountBadge = model.status !== 'max' && model.discountPct > 0
-    ? {
-        labelKey: 'policy.tech_discount_badge',
-        labelParams: { pct: model.discountPct },
-        pct: model.discountPct,
-      }
-    : null;
-
-  return {
-    trackId: techId,
-    status: model.status,
-    kind,
-    labelKey,
-    labelParams,
-    unlockEra,
-    minYear,
-    eraWave,
-    lockedUntilYear,
-    yearsUntilUnlock,
-    level: model.level,
-    nextLevel: model.nextLevel,
-    maxLevel: model.maxLevel,
-    baseTreasuryCost: model.baseTreasuryCost,
-    treasuryCost: model.treasuryCost,
-    discountPct: model.discountPct,
-    discountBadge,
-    synergyBadge: model.synergyBadge,
-    activeSynergies,
-    unlocksProjects,
-  };
-}
-
-/**
- * Build a pure consequence model for spending swiss black money, matching main.js spendBlackMoney.
+ * Build a pure consequence model for spending Swiss black money, matching main.js spendBlackMoney.
  * Reads `state.swissCooldownUntil` defensively for 2-year black-money cooldown gating.
  * @param {object} st
  * @param {string|null} [factionId]
@@ -664,3 +523,4 @@ export function buildSwissBriefModel(st, factionId = null, amount = 8) {
     factionGain,
   };
 }
+

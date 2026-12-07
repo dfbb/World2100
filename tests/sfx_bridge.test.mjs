@@ -587,4 +587,31 @@ describe('sfx_bridge.js lazy AudioContext, gesture unlock, storage & debounce', 
     globalThis.AudioContext = syncThrow.MockAudioContext;
     assert.equal(unlockSfx(), false);
   });
+
+  it('routes sim-v3.9 card draft, wonder, coup, strike, and summit events onto the exact 10 presets', () => {
+    const { SFX_V39_EVENT_MAP, playV39EventSfx } = sfxMod;
+    assert.equal(Object.keys(SFX_PRESETS).length, 10);
+    assert.ok(Object.isFrozen(SFX_V39_EVENT_MAP));
+    for (const [evKey, presetName] of Object.entries(SFX_V39_EVENT_MAP)) {
+      assert.ok(Object.hasOwn(SFX_PRESETS, presetName), `${evKey} must route to one of the 10 curated presets`);
+    }
+
+    const { MockAudioContext, instances } = createMockAudioContextClass({ initialState: 'running' });
+    globalThis.AudioContext = MockAudioContext;
+    resetAudioContext();
+    resetSfxState();
+    let clock = 1000;
+    const now = () => clock;
+    assert.equal(playV39EventSfx('card_draft', { now }), true);
+    clock += 500;
+    assert.equal(playV39EventSfx('wonder_built', { now }), true);
+    clock += 500;
+    assert.equal(playV39EventSfx('coup_win', { now }), true);
+    clock += 500;
+    assert.equal(playV39EventSfx('strike_fail', { now }), true);
+    clock += 500;
+    assert.equal(playV39EventSfx('summit', { now }), true);
+    assert.equal(instances[0].sources.length, 5);
+    assert.equal(playV39EventSfx('unknown_event_xyz', { now }), false);
+  });
 });

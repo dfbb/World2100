@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as i18n from '../js/i18n/index.js';
-import { buildPolicyBriefModel, buildTechBriefModel, buildSwissBriefModel } from '../js/ui/policy_brief.js';
+import { buildPolicyBriefModel, buildSwissBriefModel } from '../js/ui/policy_brief.js';
 import {
   computeYearProgressPct,
   getRollDurationMs,
@@ -972,8 +972,8 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     btn.classList.add('is-touch-armed');
     appEl.appendChild(btn);
 
-    const techModel = buildTechBriefModel({ ...vm1.st, techLevels: { ai: 1 } }, 'ai');
-    schedulePreviewBubble(appEl, modalRoot, techModel, btn, vm1, false);
+    const policyPreview = buildPolicyBriefModel({ ...vm1.st, pc: 10 }, 'budgetFocus', 'industry');
+    schedulePreviewBubble(appEl, modalRoot, policyPreview, btn, vm1, false);
     assert.equal(stage.querySelector('.official-bubble'), null, '80ms hover debounce must not show synchronously');
     t.mock.timers.tick(80);
     const previewBubble = stage.querySelector('.official-bubble.is-preview');
@@ -1245,6 +1245,33 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     assert.equal(ypWrap.classList.contains('is-auto-paused'), false);
 
     resetHudFx(appEl);
+    await i18n.setLang('zh-CN');
+  });
+
+  it('resolves and emits localized v3.9 event floats for card draft, wonder, coup, strike, and summit', async () => {
+    const { resolveActionEventFloat, emitActionEventFloat } = await import('../js/ui/hud_fx.js');
+    await i18n.initI18n('en');
+
+    const draftSpec = resolveActionEventFloat({ kind: 'draft_pick', cardId: 't_stem_reform' });
+    assert.equal(draftSpec?.polarity, 'pos');
+    assert.ok(draftSpec?.text.includes(i18n.tCard('t_stem_reform').name));
+
+    const wonderSpec = resolveActionEventFloat({ kind: 'draft_pick', cardId: 't_stem_reform', wonderCompleted: 'space_elevator' });
+    assert.equal(wonderSpec?.polarity, 'pos');
+    assert.ok(wonderSpec?.text.startsWith('★'));
+
+    const coupWin = resolveActionEventFloat({ kind: 'strategic_action', actionId: 'coup_vassal', outcome: 'win' });
+    assert.equal(coupWin?.polarity, 'pos');
+    const coupFail = resolveActionEventFloat({ kind: 'strategic_action', actionId: 'coup_vassal', outcome: 'fail' });
+    assert.equal(coupFail?.polarity, 'warn');
+
+    const nukeStrike = resolveActionEventFloat({ kind: 'strategic_action', actionId: 'military_strike', outcome: 'nuked' });
+    assert.equal(nukeStrike?.polarity, 'neg');
+
+    const summitSpec = resolveActionEventFloat({ kind: 'strategic_action', actionId: 'bloc_summit', outcome: 'integrate' });
+    assert.equal(summitSpec?.polarity, 'pos');
+
+    assert.equal(emitActionEventFloat(null, null, draftSpec, 'en'), false);
     await i18n.setLang('zh-CN');
   });
 });

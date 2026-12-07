@@ -5,7 +5,7 @@
  * Safe in headless Node environments with null or stubbed DOM/timing globals.
  */
 
-import { t, getLang, getDir, biDiNum } from '../i18n/index.js';
+import { t, tCard, tSinkWonder, getLang, getDir, biDiNum } from '../i18n/index.js';
 import { ANNUAL_REVENUE_BASE, METRIC_KEYS } from '../engine/sim.js';
 import { FACTION_PAIRS, FACTION_IDS } from '../data/factions.js';
 import { TECH_TRACK_IDS } from '../data/techs.js';
@@ -177,6 +177,7 @@ function getOrCreateAppState(appEl) {
       touchArm: createTouchArmState(),
       speakingRole: null,
       endAnimatedKey: null,
+      lastActionRef: null,
       miscTimers: new Set(),
     };
     APP_STATES.set(appEl, state);
@@ -352,6 +353,8 @@ function isCostKeyForAction(key, lastActionMeta) {
   if (kind === 'tech' && key === 'treasury') return true;
   if (kind === 'swiss' && key === 'swissFund') return true;
   if (kind === 'choice' && (key === 'pc' || key === 'swissFund')) return true;
+  if ((kind === 'draft_pick' || kind === 'draft_reroll') && (key === 'pc' || key === 'treasury')) return true;
+  if (kind === 'strategic_action' && (key === 'pc' || key === 'treasury' || key === 'swissFund')) return true;
   return false;
 }
 
@@ -738,6 +741,7 @@ export function resetHudFx(appEl) {
   state.bubbleMode = null;
   state.bubbleModel = null;
   state.bubbleAnchor = null;
+  state.lastActionRef = null;
 
   clearSpeakingClass(appEl, state);
 
@@ -1036,6 +1040,9 @@ function extractSnapshot(appEl, vm, opts) {
     activeNations: countActiveNations(world),
     centuryElapsed: clamp(year - 2000, 0, 100),
     techTotalLevel,
+    army: Math.round(Number(st.army ?? st.military ?? 0)),
+    navy: Math.round(Number(st.navy ?? 0)),
+    intel: Math.round(Number(st.intel ?? 0)),
     chroniclePlayerCount,
     chronicleWorldCount,
     metrics,
@@ -1303,7 +1310,17 @@ export function syncGameHudFx(appEl, modalRoot, vm, opts = {}) {
   const actionKind = vm.lastActionMeta?.kind;
   const isAction = opts.isAction !== undefined
     ? Boolean(opts.isAction)
-    : (actionKind === 'policy' || actionKind === 'tech' || actionKind === 'swiss' || actionKind === 'choice' || actionKind === 'reflect');
+    : (
+        actionKind === 'policy'
+        || actionKind === 'tech'
+        || actionKind === 'swiss'
+        || actionKind === 'choice'
+        || actionKind === 'reflect'
+        || actionKind === 'draft_pick'
+        || actionKind === 'draft_reroll'
+        || actionKind === 'strategic_action'
+        || actionKind === 'bloc_founder_resolved'
+      );
   const stepping = Boolean(vm.yearClock?.stepping);
   const awaitChoice = Boolean(vm.awaitChoice || vm.yearClock?.waiting);
 
@@ -1329,6 +1346,9 @@ export function syncGameHudFx(appEl, modalRoot, vm, opts = {}) {
     ['activeNations', prevSnap.activeNations, nextSnap.activeNations, false],
     ['centuryElapsed', prevSnap.centuryElapsed, nextSnap.centuryElapsed, false],
     ['techTotalLevel', prevSnap.techTotalLevel, nextSnap.techTotalLevel, false],
+    ['army', prevSnap.army, nextSnap.army, false],
+    ['navy', prevSnap.navy, nextSnap.navy, false],
+    ['intel', prevSnap.intel, nextSnap.intel, false],
     ['chroniclePlayerCount', prevSnap.chroniclePlayerCount, nextSnap.chroniclePlayerCount, false],
     ['chronicleWorldCount', prevSnap.chronicleWorldCount, nextSnap.chronicleWorldCount, false],
   ];
@@ -1462,6 +1482,13 @@ export function syncGameHudFx(appEl, modalRoot, vm, opts = {}) {
         now,
       });
     }
+
+    if (vm.lastActionMeta && vm.lastActionMeta !== state.lastActionRef) {
+      state.lastActionRef = vm.lastActionMeta;
+      emitActionEventFloat(appEl, modalRoot, vm.lastActionMeta, lang);
+    }
+  } else if (vm.lastActionMeta && vm.lastActionMeta !== state.lastActionRef) {
+    state.lastActionRef = vm.lastActionMeta;
   }
 
   state.snapshot = nextSnap;
@@ -1567,6 +1594,9 @@ function buildOfficialBubbleHtml(model, mode, { showMiniPortrait, portraitUrl, r
     }
     if (chips.length === 0 && !model.transitionPain && !model.factionAffinities?.length) {
       chips.push(`<span class="official-bubble__chip">${escapeHtml(t('hud.no_annual_delta'))}</span>`);
+    }
+    if (model.worldVaultDecay?.labelKey) {
+      warnings.push(`<div class="official-bubble__line is-warn">${escapeHtml(t(model.worldVaultDecay.labelKey, model.worldVaultDecay.labelParams || {}))}</div>`);
     }
     if (model.transitionPain?.deltas?.length) {
       const painList = model.transitionPain.deltas
@@ -1871,6 +1901,116 @@ export function hideOfficialBubble(appEl, force = false) {
 }
 
 // ---------- Anchor Warn Floats & End Screen Entrance ----------
+
+/**
+ * Resolve floating banner feedback descriptor for sim-v3.9 draft / strategic actions.
+ * Pure helper safe to unit test without a DOM.
+ * @param {object|null} actionMeta
+ * @returns {null | { selector: string, text: string, polarity: 'pos'|'neg'|'warn'|'cost' }}
+ */
+export function resolveActionEventFloat(actionMeta) {
+  if (!actionMeta || typeof actionMeta !== 'object') return null;
+  const kind = actionMeta.kind;
+  if (kind === 'draft_pick') {
+    const cardName = actionMeta.cardId ? tCard(actionMeta.cardId).name : '';
+    if (actionMeta.wonderCompleted) {
+      return {
+        selector: '[data-hud="v39-wonders"], [data-policy-menu="draft"]',
+        text: `★ ${cardName || t('hud.wonders')}`,
+        polarity: 'pos',
+      };
+    }
+    if (actionMeta.projectStarted) {
+      return {
+        selector: '[data-hud="v39-wonders"], [data-policy-menu="draft"]',
+        text: `⚒ ${cardName || t('policy.menu.draft')}`,
+        polarity: 'pos',
+      };
+    }
+    return {
+      selector: '[data-policy-menu="draft"], [data-hud="quick-policy-panel"]',
+      text: `✦ ${cardName || t('policy.menu.draft')}`,
+      polarity: 'pos',
+    };
+  }
+  if (kind === 'strategic_action') {
+    const aid = actionMeta.actionId;
+    const outcome = actionMeta.outcome || '';
+    const isFail = outcome === 'fail' || outcome === 'nuked';
+    if (aid === 'sovereign_sink') {
+      const wonderId = actionMeta.logVars?.wonderId;
+      const wName = wonderId ? tSinkWonder(wonderId).name : '';
+      return {
+        selector: wonderId ? '[data-hud="v39-wonders"], [data-policy-menu="actions"]' : '[data-policy-menu="actions"]',
+        text: wName ? `★ ${wName}` : `✦ ${t('action.sovereign_sink.title')}`,
+        polarity: 'pos',
+      };
+    }
+    if (aid === 'coup_vassal') {
+      return {
+        selector: '[data-policy-menu="actions"], [data-hud="v39-vassals"]',
+        text: `${isFail ? '!' : '🕶️'} ${t('action.coup_vassal.title')}`,
+        polarity: isFail ? 'warn' : 'pos',
+      };
+    }
+    if (aid === 'military_strike') {
+      return {
+        selector: '[data-policy-menu="actions"], [data-hud="v39-vassals"]',
+        text: `${isFail ? '!' : '⚔️'} ${t('action.military_strike.title')}`,
+        polarity: outcome === 'nuked' ? 'neg' : (isFail ? 'warn' : 'pos'),
+      };
+    }
+    if (aid === 'bloc_summit') {
+      return {
+        selector: '[data-policy-menu="actions"], [data-hud="v39-bloc"]',
+        text: `🤝 ${t('action.bloc_summit.title')}`,
+        polarity: isFail ? 'warn' : 'pos',
+      };
+    }
+    if (aid === 'found_bloc' || aid === 'break_free' || aid === 'mediate' || aid === 'issue_bond') {
+      return {
+        selector: '[data-policy-menu="actions"], [data-hud="quick-policy-panel"]',
+        text: `${isFail ? '!' : '✦'} ${t(`action.${aid}.title`)}`,
+        polarity: isFail ? 'warn' : 'pos',
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Emit a tasteful floating banner for sim-v3.9 draft picks, wonders, coups, strikes, or summits.
+ * @param {Element|object|null} appEl
+ * @param {Element|object|null} modalRoot
+ * @param {object|null} actionMeta
+ * @param {string} [lang]
+ */
+export function emitActionEventFloat(appEl, modalRoot, actionMeta, lang = getLang()) {
+  if (!appEl || typeof appEl !== 'object' || !actionMeta) return false;
+  if (isReducedMotion(appEl)) return false;
+  const spec = resolveActionEventFloat(actionMeta);
+  if (!spec) return false;
+  const doc = appEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof doc.createElement !== 'function') return false;
+
+  const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+  const { vw, vh } = getViewportSize(doc, win);
+  const anchorEl = appEl.querySelector?.(spec.selector) || null;
+  const rect = getVisibleAnchorRect(anchorEl, vw, vh);
+  if (!rect) return false;
+
+  const state = getOrCreateAppState(appEl);
+  const dir = getDir(lang);
+  return spawnCombatFloatEl(state, doc, modalRoot, win, {
+    anchorKey: `v39:${actionMeta.kind}:${actionMeta.actionId || actionMeta.cardId || ''}`,
+    rect,
+    htmlContent: escapeHtml(spec.text),
+    polarity: spec.polarity,
+    size: 'lg',
+    dir,
+    now: resolveNow(state),
+  });
+}
 
 /**
  * Emit a warning float (e.g. ! PC) above the matched visible anchor selector.

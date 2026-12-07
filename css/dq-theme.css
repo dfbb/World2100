@@ -368,3 +368,15 @@
     padding-inline-end: 56px;
   }
 }
+
+
+/* sim-v3.9 DQ-Chronicle Frame Accents for Draft Cards & Strategic Overlays */
+.draft-modal.dq-parchment,
+.founder-modal.dq-parchment,
+.strat-drawer.dq-parchment {
+  box-shadow: 0 12px 36px rgba(10, 16, 32, 0.48), inset 0 0 28px rgba(139, 102, 50, 0.14);
+}
+
+.draft-card--rarity-legendary {
+  outline: 1px solid rgba(246, 213, 115, 0.7);
+}

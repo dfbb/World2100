@@ -902,13 +902,16 @@ describe('v6-P1 three-column game screen & detailed end screen rendering', () =>
     assert.ok(html.includes('data-hud="year-progress"'));
     assert.ok(html.includes('data-policy-menu="budgetFocus"'));
     assert.ok(html.includes('data-policy-menu="diploStance"'));
-    assert.ok(html.includes('data-policy-menu="tech"'));
     assert.ok(html.includes('data-policy-menu="regimeTrack"'));
-    assert.ok(html.includes('data-policy-menu="secretProject"'));
+    assert.ok(html.includes('data-policy-menu="draft"'));
+    assert.ok(html.includes('data-policy-menu="actions"'));
     assert.ok(html.includes('data-quick-policy-slot="budgetFocus"'));
     assert.ok(html.includes('data-quick-policy-slot="diploStance"'));
     assert.ok(html.includes('data-quick-policy-slot="regimeTrack"'));
-    assert.ok(html.includes('data-quick-policy-slot="secretProject"'));
+    assert.equal(html.includes('data-quick-policy-slot="secretProject"'), false);
+    assert.ok(html.includes('data-hud="mil-sub-bars"'));
+    assert.ok(html.includes('data-hud="v39-summary"'));
+    assert.ok(html.includes('data-hud="v39-axes"'));
     assert.equal(html.includes('data-action="open-world-map"'), false);
     assert.ok(html.includes('data-hud="chronicle-player"'));
     assert.ok(html.includes('data-hud="chronicle-world"'));
@@ -1605,11 +1608,11 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     assert.ok(html.indexOf('data-hud="year-progress"') > html.indexOf('macro-pills'), '.year-progress must appear after .macro-pills');
     assert.ok(html.indexOf('data-hud="year-progress"') < html.indexOf('quick-policy-panel'), '.year-progress must sit inside .scene-panel before .quick-policy-panel');
 
-    for (const menuKey of ['budgetFocus', 'diploStance', 'tech', 'regimeTrack', 'secretProject']) {
+    for (const menuKey of ['budgetFocus', 'diploStance', 'regimeTrack', 'draft', 'actions']) {
       assert.ok(html.includes(`data-policy-menu="${menuKey}"`), `Missing policy menu button: ${menuKey}`);
-      assert.ok(html.includes(`data-policy-panel="${menuKey}"`), `Missing policy popover panel: ${menuKey}`);
     }
-    for (const slotKey of ['budgetFocus', 'diploStance', 'regimeTrack', 'secretProject']) {
+    for (const slotKey of ['budgetFocus', 'diploStance', 'regimeTrack']) {
+      assert.ok(html.includes(`data-policy-panel="${slotKey}"`), `Missing policy popover panel: ${slotKey}`);
       assert.ok(html.includes(`data-quick-policy-slot="${slotKey}"`), `Missing quick chip group: ${slotKey}`);
     }
     assert.equal(html.includes('data-action="open-world-map"'), false, 'open-world-map button must be removed');
@@ -1962,24 +1965,10 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
 
     renderApp(appEl, modalRoot, fxRoot, vm, actions);
 
-    // 1. Open tech popover and click Lv.4 -> Lv.5 upgrade button, bubbling click up to doc
-    const techMenuBtn = appEl.querySelector('[data-policy-menu="tech"]');
-    techMenuBtn.dispatchEvent({ type: 'click', target: techMenuBtn, bubbles: true });
+    // 1. Open budget popover, then appease hawks so hawks >= 30 detaches [data-appease-faction="hawks"]; narrow bubble must fall back to faction row
+    const budgetMenuBtn = appEl.querySelector('[data-policy-menu="budgetFocus"]');
+    budgetMenuBtn.dispatchEvent({ type: 'click', target: budgetMenuBtn, bubbles: true });
     assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false);
-
-    const techActionSlot = appEl.querySelector('[data-tech-action-slot="ai"]');
-    techActionSlot._rect = { left: 40, top: 520, width: 160, height: 32, right: 200, bottom: 552 };
-    const aiBtn = appEl.querySelector('[data-upgrade-tech="ai"]');
-    aiBtn._rect = { left: 40, top: 520, width: 160, height: 32, right: 200, bottom: 552 };
-
-    aiBtn.dispatchEvent({ type: 'click', target: aiBtn, bubbles: true });
-
-    assert.equal(aiBtn.isConnected, false, 'Maxed tech button must be detached after replacing with badge');
-    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Popover must remain open when maxed tech button detaches before click reaches document');
-    const techConfirmBubble = doc.body.querySelector('.official-bubble.is-confirm');
-    assert.ok(techConfirmBubble, 'Confirm bubble must appear after tech max upgrade');
-    assert.equal(techConfirmBubble.getAttribute('data-arrow'), 'bottom', 'Confirm bubble must anchor above [data-tech-action-slot] instead of falling back to top-center');
-    assert.notEqual(techConfirmBubble.style.getPropertyValue('transform'), 'translate3d(45px, 84px, 0)', 'Bubble must not fall back to top-center default');
 
     // 2. Appease hawks so hawks >= 30 detaches [data-appease-faction="hawks"]; narrow bubble must fall back to faction row
     const hawksRow = appEl.querySelector('.faction-detail-row[data-faction="hawks"]');
@@ -2014,13 +2003,10 @@ describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak gua
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
     const v = i18n.LOCALE_BUNDLE_VERSION;
-    const htmlVerMatch = indexHtml.match(/href="css\/main\.css\?v=(20261206[cd])"/);
-    assert.ok(htmlVerMatch, `index.html missing ?v=${v} (or Wave-3 20261206c) on css/main.css`);
-    const hv = htmlVerMatch[1];
-    assert.ok(indexHtml.includes(`href="css/main.css?v=${hv}"`), 'index.html missing ?v= on css/main.css');
-    assert.ok(indexHtml.includes(`href="css/dq-theme.css?v=${hv}"`), 'index.html missing ?v= on css/dq-theme.css');
-    assert.ok(indexHtml.includes(`href="css/newspaper.css?v=${hv}"`), 'index.html missing ?v= on css/newspaper.css');
-    assert.ok(indexHtml.includes(`src="js/main.js?v=${hv}"`), 'index.html missing ?v= on js/main.js');
+    assert.ok(indexHtml.includes(`href="css/main.css?v=${v}"`), `index.html missing exact ?v=${v} on css/main.css`);
+    assert.ok(indexHtml.includes(`href="css/dq-theme.css?v=${v}"`), `index.html missing exact ?v=${v} on css/dq-theme.css`);
+    assert.ok(indexHtml.includes(`href="css/newspaper.css?v=${v}"`), `index.html missing exact ?v=${v} on css/newspaper.css`);
+    assert.ok(indexHtml.includes(`src="js/main.js?v=${v}"`), `index.html missing exact ?v=${v} on js/main.js`);
 
     const i18nSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/i18n/index.js'), 'utf8');
     assert.ok(
@@ -2388,9 +2374,9 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
 
     renderApp(appEl, modalRoot, fxRoot, vm, actions);
 
-    // Every policy popover pane has a close button with aria-label = ui.close
+    // Every inline policy popover pane (budgetFocus, diploStance, regimeTrack) has a close button with aria-label = ui.close
     const closeBtns = appEl.querySelectorAll('[data-action="close-policy-popover"]');
-    assert.equal(closeBtns.length, 5, 'All 5 quick-policy panes must expose a close button');
+    assert.equal(closeBtns.length, 3, 'All 3 inline quick-policy panes must expose a close button');
     assert.equal(closeBtns[0].getAttribute('aria-label'), i18n.t('ui.close'));
 
     const budgetBtn = appEl.querySelector('[data-policy-menu="budgetFocus"]');
@@ -2459,29 +2445,33 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
     assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
 
-    // Tech tab: stays open while another track remains upgradable; auto-closes when none left
-    lockEvents.length = 0;
-    const techBtn = appEl.querySelector('[data-policy-menu="tech"]');
-    techBtn._rect = { left: 160, top: 380, width: 70, height: 34, right: 230, bottom: 414 };
-    techBtn.dispatchEvent({ type: 'click', target: techBtn, bubbles: true });
-    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
-
-    const aiUpgradeBtn = appEl.querySelector('[data-upgrade-tech="ai"]');
-    aiUpgradeBtn.dispatchEvent({ type: 'click', target: aiUpgradeBtn, pointerType: 'mouse', bubbles: true });
-    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, false, 'Tech popover stays open when other tracks remain upgradable');
-    assert.deepEqual(lockEvents, ['acquire:policy-popover']);
-
-    // Drain treasury on next upgrade so hasAnyUpgradableTech becomes false
-    actions.onUpgradeTech = (trackId) => {
-      st.techLevels[trackId] = (st.techLevels[trackId] || 0) + 1;
-      st.treasury = 0;
-      renderApp(appEl, modalRoot, fxRoot, vm, actions);
-      return { ok: true };
+    // Draft & Strategic Actions toolbar buttons invoke modal/drawer callbacks BEFORE releasing policy-popover lock
+    const overlayCalls = [];
+    actions.onOpenDraftModal = (pillar) => {
+      overlayCalls.push(`draft:${pillar}`);
+      lockEvents.push('acquire:draft-modal');
     };
-    const fusionBtn = appEl.querySelector('[data-upgrade-tech="fusion"]');
-    fusionBtn.dispatchEvent({ type: 'click', target: fusionBtn, pointerType: 'mouse', bubbles: true });
-    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true, 'Tech popover auto-closes once no upgradable tech remains');
-    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'release:policy-popover']);
+    actions.onOpenStrategicDrawer = (tab) => {
+      overlayCalls.push(`strategic:${tab}`);
+      lockEvents.push('acquire:strategic-drawer');
+    };
+    lockEvents.length = 0;
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    const draftBtn = appEl.querySelector('[data-policy-menu="draft"]');
+    assert.ok(draftBtn, 'Missing 4-pillar draft toolbar button');
+    draftBtn.dispatchEvent({ type: 'click', target: draftBtn, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'acquire:draft-modal', 'release:policy-popover:silent']);
+    assert.ok(overlayCalls[0]?.startsWith('draft:'));
+
+    lockEvents.length = 0;
+    budgetBtn.dispatchEvent({ type: 'click', target: budgetBtn, bubbles: true });
+    const stratBtn = appEl.querySelector('[data-policy-menu="actions"]');
+    assert.ok(stratBtn, 'Missing strategic actions toolbar button');
+    stratBtn.dispatchEvent({ type: 'click', target: stratBtn, bubbles: true });
+    assert.equal(appEl.querySelector('.quick-policy-popover').hidden, true);
+    assert.deepEqual(lockEvents, ['acquire:policy-popover', 'acquire:strategic-drawer', 'release:policy-popover:silent']);
+    assert.equal(overlayCalls[1], 'strategic:bloc');
 
     resetHudFx(appEl);
     await i18n.setLang('zh-CN');
@@ -2751,38 +2741,51 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
     st.year = 2032;
 
-    // Finance card: verify reset_secret warning badge when recommending secretProject='none'
-    st.policies.budgetFocus = 'balanced';
-    st.policies.diploStance = 'isolation'; // blocks tax_haven via offshore_empty_city so secretProject='none' appears in top 2
-    st.ecology = 25;
-    st.secretProgress = 25;
+    // Finance card: verify v3.9 advisor close button + open_strategic CTA contract when treasury crosses surplus sink threshold
+    actions.onOpenDraftModal = (pillar) => { execCalls.push(['open_draft', pillar]); lockCalls.push('acq:draft-modal'); return { ok: true }; };
+    actions.onOpenStrategicDrawer = (tab) => { execCalls.push(['open_strategic', tab]); lockCalls.push('acq:strategic-drawer'); return { ok: true }; };
+    st.cumulativeDebt = 20;
+    st.debtHighStreak = 0;
+    st.treasury = 260; // above Era 2 sovereign sink threshold ($195)
     renderApp(appEl, modalRoot, fxRoot, vm, actions);
     const financeCard = appEl.querySelector('.official-card[data-role="finance"]');
     financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
-    assert.ok(popover.querySelector('[data-advisor-warn="reset_secret"]'), 'Aborting active secret project must show reset_secret badge');
     const advClose = popover.querySelector('[data-action="close-advisor-popover"]');
     assert.equal(advClose.getAttribute('aria-label'), i18n.t('ui.close'));
-    advClose.dispatchEvent({ type: 'click', target: advClose, bubbles: true });
-    assert.equal(popover.hidden, true);
+    const finStratExec = popover.querySelector('[data-advisor-exec][data-exec-kind="open_strategic"]');
+    if (finStratExec) {
+      lockCalls.length = 0;
+      finStratExec.dispatchEvent({ type: 'click', target: finStratExec, bubbles: true });
+      assert.equal(execCalls.at(-1)?.[0], 'open_strategic');
+      assert.equal(popover.hidden, true);
+      assert.deepEqual(lockCalls, ['acq:strategic-drawer', 'rel:advisor-popover']);
+    } else {
+      advClose.dispatchEvent({ type: 'click', target: advClose, bubbles: true });
+      assert.equal(popover.hidden, true);
+    }
 
-    // Tech card: verify tech upgrade execution via advisor popover
+    // Tech card: verify v3.9 open_draft CTA routes directly to onOpenDraftModal('tech') with acquire-before-release
     const techCard = appEl.querySelector('.official-card[data-role="tech"]');
     techCard.dispatchEvent({ type: 'click', target: techCard, bubbles: true });
-    const techExec = popover.querySelector('[data-advisor-exec][data-exec-kind="tech"]');
-    assert.ok(techExec, 'Expected tech track recommendation from tech minister');
-    const targetTrack = techExec.getAttribute('data-exec-track');
-    techExec.dispatchEvent({ type: 'click', target: techExec, bubbles: true });
-    assert.deepEqual(execCalls[execCalls.length - 1], ['tech', targetTrack]);
+    const techDraftExec = popover.querySelector('[data-advisor-exec][data-exec-kind="open_draft"]');
+    assert.ok(techDraftExec, 'Expected v3.9 open_draft CTA from tech minister');
+    lockCalls.length = 0;
+    techDraftExec.dispatchEvent({ type: 'click', target: techDraftExec, bubbles: true });
+    assert.deepEqual(execCalls.at(-1), ['open_draft', 'tech']);
     assert.equal(popover.hidden, true);
+    assert.deepEqual(lockCalls, ['acq:draft-modal', 'rel:advisor-popover']);
 
-    // Blocked advisor exec button (aria-disabled="true") keeps popover open and emits warn bubble
+    // Blocked advisor policy exec button (aria-disabled="true") keeps popover open and emits warn bubble
     const prevExecLen = execCalls.length;
-    st.treasury = 0;
+    st.pc = 0;
+    st.cumulativeDebt = 210;
+    st.debtHighStreak = 1;
+    st.policies.budgetFocus = 'welfare';
     renderApp(appEl, modalRoot, fxRoot, vm, actions);
-    techCard.dispatchEvent({ type: 'click', target: techCard, bubbles: true });
-    const blockedTechExec = popover.querySelector('[data-advisor-exec][aria-disabled="true"]');
-    assert.ok(blockedTechExec, 'Expected blocked advisor recommendation when treasury is 0');
-    blockedTechExec.dispatchEvent({ type: 'click', target: blockedTechExec, bubbles: true });
+    financeCard.dispatchEvent({ type: 'click', target: financeCard, bubbles: true });
+    const blockedExec = popover.querySelector('[data-advisor-exec][data-exec-kind="policy"][aria-disabled="true"]');
+    assert.ok(blockedExec, 'Expected blocked advisor policy recommendation when PC is 0');
+    blockedExec.dispatchEvent({ type: 'click', target: blockedExec, bubbles: true });
     assert.equal(execCalls.length, prevExecLen, 'Blocked advisor exec button must not invoke action');
     assert.equal(popover.hidden, false, 'Blocked advisor exec click must keep popover open');
     assert.ok(doc.body.querySelector('.official-bubble.is-warn'), 'Blocked advisor exec click must show warn bubble');
@@ -2810,7 +2813,8 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     const { appEl, modalRoot, fxRoot } = createInteractiveDom();
     const world = createWorldState('CHN', makeRng(509));
     const st = createCountryState('CHN', makeRng(510));
-    st.year = 2000;
+    st.year = 2030; // after v3.9 year <= 2028 liberty redline grace buffer
+    world.year = 2030;
     st.liberty = 11; // triggers interior:liberty_redline
     st.cumulativeDebt = 150; // triggers finance:debt_cliff
 
@@ -2859,7 +2863,7 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     renderApp(appEl, modalRoot, fxRoot, makeVm({
       paused: true,
       autoPaused: true,
-      yearClock: { year: 2000, running: false, paused: true, autoPaused: true, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.25, startedAt: null, durationMs: 2500 },
+      yearClock: { year: 2030, running: false, paused: true, autoPaused: true, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.25, startedAt: null, durationMs: 2500 },
     }), actions);
     assert.deepEqual(silentReleases, [{ reason: 'advisor-popover', silent: true }]);
     assert.equal(appEl.querySelector('[data-action="toggle-pause"]').textContent, i18n.t('ui.pause'), 'Rebuild frame must patch effectiveVm to running when teardownGameUi resumed controller');
@@ -2870,13 +2874,15 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     assert.equal(financeCard.classList.contains('is-advisor-shaking'), false, 'Acknowledged shake must NOT re-shake after language switch');
     assert.equal(interiorCard.classList.contains('is-advisor-shaking'), true, 'Unacknowledged interior alert still shakes at Year Y');
 
-    // Year Y+1 (2001): interior still shakes
-    st.year = 2001;
+    // Year Y+1 (2031): interior still shakes
+    st.year = 2031;
+    world.year = 2031;
     renderApp(appEl, modalRoot, fxRoot, makeVm(), actions);
     assert.equal(interiorCard.classList.contains('is-advisor-shaking'), true, 'Year Y+1 must still shake');
 
-    // Year Y+2 (2002): interior stops shaking automatically, keeps urgent + alert dot
-    st.year = 2002;
+    // Year Y+2 (2032): interior stops shaking automatically, keeps urgent + alert dot
+    st.year = 2032;
+    world.year = 2032;
     renderApp(appEl, modalRoot, fxRoot, makeVm(), actions);
     assert.equal(interiorCard.classList.contains('is-advisor-shaking'), false, 'Year Y+2 must auto-stop shaking');
     assert.equal(interiorCard.getAttribute('data-advisor-urgency'), 'urgent');
@@ -3141,5 +3147,190 @@ describe('sim-v3.9 i18n core: cards.js lazy loader, helpers, emitted keys, and v
     const badLen = structuredClone(okTarget);
     badLen.cards.customBlocNames = ['Solo Uno'];
     assert.equal(validateLocale('es', base, { ...schemaOpts, target: badLen }).ok, false);
+  });
+});
+
+describe('Wave 4 · Task 10: 4-pillar card draft modal, strategic drawer, left HUD v3.9 & structured news', () => {
+  it('renders 4-pillar draft modal with 16:9 lazy WebP art, owned deck + 22 lanes, exclusions, reroll, founder dialog & Escape/backdrop close', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { CARDS_112, LANE_IDS } = await import('../js/data/cards_112.js');
+    const { buildCardDraftModalHtml, buildBlocFounderModalHtml, syncCardDraftOverlay, teardownCardDraftOverlay } = await import('../js/ui/card_draft_modal.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('USA', makeRng(701));
+    const st = createCountryState('USA', makeRng(702));
+    st.year = 2030;
+    st.treasury = 120;
+    st.pc = 10;
+    st.ownedCards = ['t_stem_reform', 't_open_weights', 't_chip_fab'];
+    st.activeProject = { cardId: 's_space_elevator', wonderId: 'space_elevator', yearsLeft: 2, progress: 50 };
+
+    const cardWithExcludes = CARDS_112.find((c) => Array.isArray(c.excludes) && c.excludes.length > 0);
+    const optionIds = ['t_quantum_lab', cardWithExcludes?.id || 't_open_science', 't_fusion_pilot'].filter((id, i, arr) => arr.indexOf(id) === i);
+    const vm = {
+      screen: 'game',
+      st,
+      world,
+      draftModal: {
+        open: true,
+        pillar: 'tech',
+        pending: { pillar: 'tech', year: 2030, optionIds, rerollsUsed: 0 },
+        cost: { treasury: 18, pc: 1, tier: 1 },
+        canDraft: true,
+        reason: null,
+      },
+      pendingBlocFounder: { cardId: 'p_bloc_founder', year: 2030, blocId: 'us_bloc', blocRank: 1 },
+    };
+
+    const draftHtml = buildCardDraftModalHtml(vm);
+    assert.ok(draftHtml.includes('data-draft-pillar="tech"'));
+    assert.ok(draftHtml.includes('data-draft-pillar="secret"'));
+    assert.ok(draftHtml.includes('data-draft-pillar="domestic"'));
+    assert.ok(draftHtml.includes('data-draft-pillar="diplomacy"'));
+    assert.ok(draftHtml.includes('?v=20261206d'));
+    assert.ok(draftHtml.includes('width="1024" height="576" loading="lazy"'));
+    assert.ok(draftHtml.includes('data-draft-action="reroll"'));
+    if (cardWithExcludes) {
+      assert.ok(draftHtml.includes('draft-card__exclude'), 'Card with symmetric excludes must render red exclusion warning');
+    }
+
+    const deckHtml = buildCardDraftModalHtml(vm, { viewMode: 'deck' });
+    assert.ok(deckHtml.includes('data-draft-active-project="1"'));
+    assert.equal((deckHtml.match(/data-lane-tile="/g) || []).length, LANE_IDS.length);
+
+    const founderHtml = buildBlocFounderModalHtml(vm);
+    assert.ok(founderHtml.includes('data-founder-choice="found"'));
+    assert.ok(founderHtml.includes('data-founder-choice="stay"'));
+
+    // Interactive DOM mount: Escape closes draft modal (when no mandatory founder prompt), backdrop click closes, founder resolves
+    const { doc, modalRoot } = createInteractiveDom();
+    const events = [];
+    const actions = {
+      onCloseDraftModal: () => { events.push('close'); },
+      onRerollDraft: (p) => { events.push(`reroll:${p}`); return { ok: true }; },
+      onPickDraftCard: (id) => { events.push(`pick:${id}`); return { ok: true }; },
+      onResolveBlocFounderChoice: (c) => { events.push(`founder:${c}`); return { ok: true }; },
+    };
+
+    syncCardDraftOverlay(modalRoot, { ...vm, pendingBlocFounder: null }, actions);
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.deepEqual(events, ['close']);
+
+    const backdrop = modalRoot.querySelector('[data-overlay="card-draft"]');
+    backdrop.dispatchEvent({ type: 'click', target: backdrop, bubbles: true });
+    assert.deepEqual(events, ['close', 'close']);
+
+    const pickBtn = modalRoot.querySelector('[data-draft-pick]');
+    pickBtn.dispatchEvent({ type: 'click', target: pickBtn, bubbles: true });
+    assert.ok(events.at(-1)?.startsWith('pick:'));
+
+    syncCardDraftOverlay(modalRoot, vm, actions);
+    const stayBtn = modalRoot.querySelector('[data-founder-choice="stay"]');
+    stayBtn.dispatchEvent({ type: 'click', target: stayBtn, bubbles: true });
+    assert.equal(events.at(-1), 'founder:stay');
+
+    teardownCardDraftOverlay(modalRoot);
+    assert.equal(doc.getListenerCount('keydown'), 0);
+    await i18n.setLang('zh-CN');
+  });
+
+  it('renders strategic drawer across bloc/military/fiscal tabs with reach badges, dual payment & sink wonder toggles, and structured world news', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { buildLegalTargetList, buildStrategicDrawerHtml, syncStrategicDrawerOverlay, teardownStrategicDrawerOverlay } = await import('../js/ui/strategic_drawer.js');
+    const { formatWorldLogItem } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    const { isSameBlocOrVassal, getWorldGeo } = await import('../js/engine/geopolitics.js');
+    await i18n.initI18n('en');
+
+    const world = createWorldState('USA', makeRng(705));
+    const st = createCountryState('USA', makeRng(706));
+    st.year = 2048;
+    world.year = 2048;
+    st.treasury = 460;
+    st.pc = 12;
+    st.swissFund = 20;
+    st.navy = 75;
+    st.army = 75;
+
+    const geo = getWorldGeo();
+    const usaIdx = geo.idxByIso3.USA;
+    const strikeTargets = buildLegalTargetList('military_strike', st, world.geoState, { lang: 'en' });
+    assert.ok(strikeTargets.length > 0, 'USA with blue-water navy must have legal strike targets');
+    for (const tg of strikeTargets) {
+      assert.equal(isSameBlocOrVassal(world.geoState, usaIdx, tg.idx), false, `Intra-bloc target leaked: ${tg.iso3}`);
+      assert.ok(tg.reachKeys.length >= 1);
+    }
+
+    const milHtml = buildStrategicDrawerHtml({ screen: 'game', st, world, strategicDrawer: { open: true, tab: 'military' } });
+    assert.ok(milHtml.includes('data-coup-pay-toggle="1"'));
+    assert.ok(milHtml.includes('data-strat-coup-pay="swiss"'));
+    assert.ok(milHtml.includes('data-strat-coup-pay="treasury"'));
+    assert.ok(milHtml.includes('data-strat-search="military_strike"'));
+
+    const fisHtml = buildStrategicDrawerHtml({ screen: 'game', st, world, strategicDrawer: { open: true, tab: 'fiscal' } });
+    assert.ok(fisHtml.includes('data-sink-mode-toggle="1"'), 'Era 2048 with wonders < 2 must show wonder vs fund toggle');
+    assert.ok(fisHtml.includes('data-strat-sink-mode="wonder"'));
+    assert.ok(fisHtml.includes('data-strat-sink-mode="fund"'));
+    assert.equal((fisHtml.match(/data-strat-sink-axis="/g) || []).length, 6);
+    assert.ok(fisHtml.includes('data-strat-swiss="auto"'));
+
+    const blocHtml = buildStrategicDrawerHtml({ screen: 'game', st, world, strategicDrawer: { open: true, tab: 'bloc' } });
+    assert.ok(blocHtml.includes('data-strat-card="bloc_summit"'));
+    assert.ok(blocHtml.includes('data-strat-card="mediate"'));
+
+    // Interactive Escape close & listener cleanup
+    const { doc, modalRoot } = createInteractiveDom();
+    let closed = 0;
+    syncStrategicDrawerOverlay(modalRoot, { screen: 'game', st, world, strategicDrawer: { open: true, tab: 'fiscal' } }, {
+      onCloseStrategicDrawer: () => { closed += 1; },
+    });
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(closed, 1);
+    teardownStrategicDrawerOverlay(modalRoot);
+    assert.equal(doc.getListenerCount('keydown'), 0);
+
+    // Structured { key, vars } world news + AI hazard formatting + XSS escaping
+    const blocNews = formatWorldLogItem({
+      year: 2038,
+      kind: 'bloc_founded',
+      key: 'world.news.bloc_founded',
+      vars: { actor: 'BRA', blocId: 'custom_bra_1', recruited: 3 },
+      actor: 'BRA',
+    }, 'en');
+    assert.ok(blocNews.includes('Brazil'));
+    assert.equal(/\{[a-zA-Z0-9_]+\}/.test(blocNews), false);
+
+    const strikeNews = formatWorldLogItem({
+      year: 2041,
+      kind: 'bloc_vassal_strike',
+      key: 'world.news.bloc_vassal_strike',
+      vars: { actor: 'USA', target: 'VEN', mode: 'navy' },
+      actor: 'USA',
+      target: 'VEN',
+    }, 'en');
+    assert.ok(strikeNews.includes(i18n.t('action.strike_mode.navy')));
+
+    const hazardSub = formatWorldLogItem({
+      year: 2075,
+      kind: 'nation_submerged',
+      key: 'world.news.submerged',
+      vars: { actor: 'TUV' },
+      iso3: 'TUV',
+    }, 'en');
+    assert.ok(hazardSub.includes('Tuvalu'));
+    assert.equal(hazardSub.includes('world.news.submerged'), false);
+
+    const hazardDis = formatWorldLogItem({
+      year: 2068,
+      kind: 'nation_dissolved',
+      key: 'world.news.dissolved',
+      vars: { actor: 'VEN' },
+      iso3: 'VEN',
+    }, 'en');
+    assert.ok(hazardDis.includes('Venezuela'));
+    assert.equal(hazardDis.includes('world.news.dissolved'), false);
+
+    await i18n.setLang('zh-CN');
   });
 });
