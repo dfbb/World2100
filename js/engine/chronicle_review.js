@@ -5,8 +5,11 @@
  */
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { CARDS_112, LANE_SYNERGIES, SINK_WONDERS } from '../data/cards_112.js';
 import { POLICY_SLOTS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
 import { evaluateEnding } from '../data/endings.js';
+import { deriveCardMods } from './card_draft.js';
+import { evaluateVictory } from './victory.js';
 import { computePowerScore, computeProsperityScore } from './world_sim.js';
 import { countryName, getLang } from '../i18n/index.js';
 
@@ -52,9 +55,77 @@ export const VERDICT_KEYS = [
 const TURNING_POINT_LIMIT = 8;
 const TURNING_POINT_PER_KIND_SOFT_CAP = 2;
 
-const KNOWN_SECRET_PROJECT_IDS = new Set(
-  Object.keys(POLICY_SLOTS?.secretProject?.options || {}).filter((id) => id && id !== 'none'),
+const CANONICAL_SECRET_PROJECT_IDS = Object.freeze([
+  'nuke',
+  'space_elevator',
+  'immortality',
+  'ai_overlord',
+  'star_ark',
+]);
+
+const KNOWN_SECRET_PROJECT_IDS = new Set([
+  ...CANONICAL_SECRET_PROJECT_IDS,
+  ...Object.keys(POLICY_SLOTS?.secretProject?.options || {}).filter((id) => id && id !== 'none'),
+]);
+
+const PILLAR_ORDER = Object.freeze(['tech', 'secret', 'domestic', 'diplomacy']);
+const V39_MAX_DECK_SIZE = 24;
+const VALID_VICTORY_ROUTES = new Set([
+  'science',
+  'domination',
+  'economic',
+  'diplomatic',
+  'utopia',
+  'bloc',
+  'score',
+  'collapse',
+]);
+const SINK_WONDER_IDS = new Set(Object.values(SINK_WONDERS || {}));
+const WONDER_CARD_BY_ID = Object.freeze(
+  Object.fromEntries(
+    CARDS_112
+      .filter((c) => c && c.wonder_id)
+      .map((c) => [c.wonder_id, c.id]),
+  ),
 );
+
+function toUniqueIdList(col) {
+  if (!col) return [];
+  const raw = col instanceof Set ? Array.from(col) : (Array.isArray(col) ? col : []);
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function roundTo(value, digits = 2) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  const factor = Math.pow(10, digits);
+  return Math.round(n * factor) / factor;
+}
+
+function resolveNationVassalCount(world, iso3, wn) {
+  const gs = world?.geoState;
+  if (gs && Array.isArray(gs.nations) && iso3) {
+    const gn = gs.nations.find((item) => item && item.iso3 === iso3);
+    if (gn && Number.isInteger(gn.idx)) {
+      const vlist = gs.vassalsOf?.[gn.idx] || [];
+      let count = 0;
+      for (let i = 0; i < vlist.length; i += 1) {
+        if (gs.nations[vlist[i]]?.status === 'active') count += 1;
+      }
+      return count;
+    }
+  }
+  return Math.max(0, Math.round(firstFinite(wn?.vassalCount, 0)));
+}
 
 function resolveKnownSecretProjectId(entry) {
   for (const candidate of [entry?.project, entry?.projectId]) {
@@ -279,6 +350,8 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
     let gdpPpp = Math.max(1, firstFinite(wn?.gdpPpp, Math.round(gdp / pop), m.gdpPpp, 1));
     let tech = clamp(firstFinite(wn?.tech, m.tech, 0), 0, 200);
     let military = clamp(firstFinite(wn?.military, wn?.mil, m.military, 0), 0, 100);
+    let army = clamp(firstFinite(wn?.army, military), 0, 100);
+    let navy = clamp(firstFinite(wn?.navy, military), 0, 100);
     let happiness = clamp(firstFinite(wn?.happiness, m.happiness, 0), 0, 100);
     let stability = clamp(firstFinite(wn?.stability, wn?.stab, m.stability, 50), 0, 100);
     let le = clamp(firstFinite(wn?.le, m.le, 70), 35, 120);
@@ -287,6 +360,7 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
     let singularityMult = firstFinite(wn?.singularityMult, 1);
     let hasNukes = Boolean(wn?.hasNukes ?? m.hasNukes);
     let wondersRaw = wn?.wonders || [];
+    let vassalCount = resolveNationVassalCount(world, c.iso3, wn);
     let powerScore = firstFinite(wn?.powerScore, 0);
     let prosperityScore = firstFinite(wn?.prosperityScore, 0);
     let recomputeScores = !wn || powerScore <= 0 || prosperityScore <= 0;
@@ -299,6 +373,8 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
       gdpPpp = Math.max(1, Math.round(gdp / pop));
       tech = clamp(firstFinite(st.tech, tech), 0, 200);
       military = clamp(firstFinite(st.military, military), 0, 100);
+      army = clamp(firstFinite(st.army, wn?.army, military), 0, 100);
+      navy = clamp(firstFinite(st.navy, wn?.navy, military), 0, 100);
       happiness = clamp(firstFinite(st.happiness, happiness), 0, 100);
       stability = clamp(firstFinite(st.stability, stability), 0, 100);
       le = clamp(firstFinite(st.le, le), 35, 120);
@@ -307,6 +383,7 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
       singularityMult = st.dead ? 1 : firstFinite(st.singularityMult, singularityMult, 1);
       hasNukes = Boolean(st.hasNukes ?? hasNukes);
       wondersRaw = st.wonders ?? wondersRaw;
+      vassalCount = Math.max(0, Math.round(firstFinite(st.vassalCount, vassalCount)));
       recomputeScores = true;
     }
 
@@ -322,8 +399,11 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
         const snap = {
           gdp,
           pop,
-          gdpPpp,
+          gdpPpp: gdp / Math.max(1, pop),
           tech,
+          military,
+          army,
+          navy,
           stability,
           happiness,
           le,
@@ -331,9 +411,10 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
           wonders: wondersRaw instanceof Set ? Array.from(wondersRaw) : wondersRaw,
           singularityTrack,
           singularityMult: holdsSingularity ? singularityMult : 1,
+          vassalCount,
           status: 'active',
         };
-        powerScore = computePowerScore(snap, evalYear, holdsSingularity);
+        powerScore = computePowerScore(snap, evalYear, holdsSingularity, vassalCount);
         prosperityScore = computeProsperityScore(snap);
       }
     } else {
@@ -664,8 +745,17 @@ function buildTurningPoints(st, ctx) {
       });
     } else if (kind === 'singularity') {
       singularitySeen = true;
-      const trackKey = h.track === 'superhuman' ? 'review.tp.singularity_superhuman' : 'review.tp.singularity_agi';
-      pushUnique({ year: y, kind: 'singularity', labelKey: trackKey, params: { year: y } });
+      if (h.track === 'star_ark') {
+        pushUnique({
+          year: y,
+          kind: 'singularity',
+          labelKey: 'review.tp.secret_project_complete_named',
+          params: { year: y, project: 'star_ark', projectKey: 'policy.secretProject.star_ark' },
+        }, `${y}:singularity:star_ark`);
+      } else {
+        const trackKey = h.track === 'superhuman' ? 'review.tp.singularity_superhuman' : 'review.tp.singularity_agi';
+        pushUnique({ year: y, kind: 'singularity', labelKey: trackKey, params: { year: y } });
+      }
     } else if (kind === 'wonder') {
       pushUnique({ year: y, kind: 'wonder', labelKey: 'review.tp.wonder', params: { year: y } });
     } else if (kind === 'secret_project_complete') {
@@ -708,8 +798,17 @@ function buildTurningPoints(st, ctx) {
     pushUnique({ year: endYear, kind: 'bankruptcy', labelKey: 'review.tp.bankruptcy', params: { year: endYear, count: bankruptCount } });
   }
   if (hasSingularity && !singularitySeen) {
-    const trackKey = singularityTrack === 'superhuman' ? 'review.tp.singularity_superhuman' : 'review.tp.singularity_agi';
-    pushUnique({ year: endYear, kind: 'singularity', labelKey: trackKey, params: { year: endYear } });
+    if (singularityTrack === 'star_ark') {
+      pushUnique({
+        year: endYear,
+        kind: 'singularity',
+        labelKey: 'review.tp.secret_project_complete_named',
+        params: { year: endYear, project: 'star_ark', projectKey: 'policy.secretProject.star_ark' },
+      }, `${endYear}:singularity:star_ark`);
+    } else {
+      const trackKey = singularityTrack === 'superhuman' ? 'review.tp.singularity_superhuman' : 'review.tp.singularity_agi';
+      pushUnique({ year: endYear, kind: 'singularity', labelKey: trackKey, params: { year: endYear } });
+    }
   }
   if (lastScandalYear !== null) {
     pushUnique({
@@ -1280,11 +1379,388 @@ export function buildCenturyReview(st, world = null, peers = [], ending = null) 
     },
   ];
 
+function buildV39ReviewData(safeSt, safeWorld, wn, resolvedEnding, iso3, isDead) {
+  const ownedIds = toUniqueIdList(safeSt.ownedCards);
+  const cardMods = deriveCardMods(ownedIds);
+  const acc = safeSt.victoryAcc && typeof safeSt.victoryAcc === 'object' ? safeSt.victoryAcc : {};
+
+  let rawReport = resolvedEnding?.victoryReport && typeof resolvedEnding.victoryReport === 'object'
+    ? resolvedEnding.victoryReport
+    : null;
+  if (!rawReport || !rawReport.axisScores) {
+    try {
+      const worldCtx = typeof safeWorld.getWorldCtx === 'function'
+        ? safeWorld.getWorldCtx(iso3)
+        : safeWorld;
+      const geoArg = safeWorld?.geoState
+        ? {
+            ...safeWorld.geoState,
+            blocRankings: Array.isArray(safeWorld.blocRankings) ? safeWorld.blocRankings : undefined,
+            singularityHolders: safeWorld.singularityHolders || worldCtx?.singularityHolders || {},
+            singularityStarArk: safeWorld.singularityStarArk ?? safeWorld.geoState.singularityStarArk ?? null,
+          }
+        : worldCtx;
+      rawReport = evaluateVictory(safeSt, acc, cardMods, geoArg);
+    } catch {
+      rawReport = null;
+    }
+  }
+
+  const rawPrimary = String(rawReport?.primaryVictory || (isDead ? 'collapse' : 'score'));
+  const primaryVictory = (isDead || rawPrimary === 'annexed' || rawPrimary === 'collapse')
+    ? 'collapse'
+    : (VALID_VICTORY_ROUTES.has(rawPrimary) ? rawPrimary : 'score');
+  const blocVictoryRole = rawReport?.blocVictoryRole === 'hegemon_leader'
+    || rawReport?.blocVictoryRole === 'coalition_victor'
+    ? rawReport.blocVictoryRole
+    : 'none';
+  const blocRoleKey = blocVictoryRole === 'hegemon_leader'
+    ? 'poster.v39.role_hegemon'
+    : (blocVictoryRole === 'coalition_victor' ? 'poster.v39.role_member' : null);
+  const rawLegacyId = String(resolvedEnding?.id || rawReport?.legacyEndingId || 'ordinary_century');
+  const legacyEndingId = rawLegacyId === 'annexed' ? 'dissolved' : rawLegacyId;
+
+  const axisScores = {
+    science: roundTo(Math.max(0, firstFinite(rawReport?.axisScores?.science, 0)), 2),
+    domination: roundTo(Math.max(0, firstFinite(rawReport?.axisScores?.domination, 0)), 2),
+    economic: roundTo(Math.max(0, firstFinite(rawReport?.axisScores?.economic, 0)), 2),
+    diplomatic: roundTo(Math.max(0, firstFinite(rawReport?.axisScores?.diplomatic, 0)), 2),
+    utopia: roundTo(Math.max(0, firstFinite(rawReport?.axisScores?.utopia, 0)), 2),
+  };
+  const axisCapped = {
+    science: Math.round(clamp(firstFinite(rawReport?.axisCapped?.science, axisScores.science), 0, 100)),
+    domination: Math.round(clamp(firstFinite(rawReport?.axisCapped?.domination, axisScores.domination), 0, 100)),
+    economic: Math.round(clamp(firstFinite(rawReport?.axisCapped?.economic, axisScores.economic), 0, 100)),
+    diplomatic: Math.round(clamp(firstFinite(rawReport?.axisCapped?.diplomatic, axisScores.diplomatic), 0, 100)),
+    utopia: Math.round(clamp(firstFinite(rawReport?.axisCapped?.utopia, axisScores.utopia), 0, 100)),
+  };
+  const blocScore = roundTo(Math.max(0, firstFinite(rawReport?.blocScore, 0)), 2);
+  const blocCapped = Math.round(clamp(firstFinite(rawReport?.blocCapped, blocScore), 0, 100));
+  const rawOverall = roundTo(Math.max(0, firstFinite(rawReport?.rawOverall, 0)), 2);
+  const reportOverallScore = Math.round(clamp(firstFinite(rawReport?.overallScore, rawOverall), 0, 100));
+  const synBonus = roundTo(Math.max(0, firstFinite(rawReport?.synBonus, 0)), 2);
+  const reportGrade = ['S', 'A', 'B', 'C', 'D'].includes(rawReport?.grade)
+    ? rawReport.grade
+    : scoreToGrade(reportOverallScore);
+
+  const victorySummary = {
+    primaryVictory,
+    primaryLabelKey: `axis.${primaryVictory}`,
+    leadingAxis: VALID_VICTORY_ROUTES.has(rawReport?.leadingAxis) ? rawReport.leadingAxis : 'science',
+    grade: reportGrade,
+    overallScore: reportOverallScore,
+    rawOverall,
+    synBonus,
+    blocVictory: Boolean(rawReport?.blocVictory ?? primaryVictory === 'bloc'),
+    blocVictoryRole,
+    blocRoleKey,
+    blocScore,
+    blocCapped,
+    axisScores,
+    axisCapped,
+    topMargin: roundTo(Math.max(0, firstFinite(rawReport?.topMargin, 0)), 2),
+    legacyEndingId,
+  };
+
+  // Deck-building summary (owned cards, 4-pillar distribution, >=2 & >=3 lane synergies)
+  const pillarCounts = {};
+  const pillarEntries = [];
+  for (const p of PILLAR_ORDER) {
+    const count = Math.max(0, Math.round(firstFinite(cardMods.pillarPickCounts?.[p], 0)));
+    pillarCounts[p] = count;
+    pillarEntries.push({ id: p, labelKey: `pillar.${p}`, count });
+  }
+  const activeLanes = (Array.isArray(cardMods.activeLanes) ? cardMods.activeLanes : [])
+    .map((laneId) => {
+      const count = Math.max(2, Math.round(firstFinite(cardMods.laneCounts?.[laneId], 2)));
+      const tier = count >= 3 ? 3 : 2;
+      const spec = LANE_SYNERGIES?.[laneId] || {};
+      return {
+        id: laneId,
+        count,
+        stacks: count - 1,
+        tier,
+        axisHint: typeof spec.axis_hint === 'string' ? spec.axis_hint : '',
+      };
+    })
+    .sort((a, b) => (b.count - a.count) || (b.tier - a.tier) || a.id.localeCompare(b.id));
+
+  const deck = {
+    ownedCount: ownedIds.length,
+    maxDeckSize: V39_MAX_DECK_SIZE,
+    ownedIds,
+    pillarCounts,
+    pillarEntries,
+    axisPickCounts: {
+      science: Math.max(0, Math.round(firstFinite(cardMods.axisPickCounts?.science, 0))),
+      domination: Math.max(0, Math.round(firstFinite(cardMods.axisPickCounts?.domination, 0))),
+      economic: Math.max(0, Math.round(firstFinite(cardMods.axisPickCounts?.economic, 0))),
+      diplomatic: Math.max(0, Math.round(firstFinite(cardMods.axisPickCounts?.diplomatic, 0))),
+      utopia: Math.max(0, Math.round(firstFinite(cardMods.axisPickCounts?.utopia, 0))),
+    },
+    rarityCounts: {
+      common: Math.max(0, Math.round(firstFinite(cardMods.rarityCounts?.common, 0))),
+      uncommon: Math.max(0, Math.round(firstFinite(cardMods.rarityCounts?.uncommon, 0))),
+      rare: Math.max(0, Math.round(firstFinite(cardMods.rarityCounts?.rare, 0))),
+      legendary: Math.max(0, Math.round(firstFinite(cardMods.rarityCounts?.legendary, 0))),
+    },
+    upkeep: roundTo(Math.max(0, firstFinite(cardMods.upkeep, 0)), 2),
+    totalStacks: Math.max(0, Math.round(firstFinite(cardMods.totalStacks, 0))),
+    synBonus,
+    synergyScoreBonus: roundTo(Math.max(0, firstFinite(cardMods.synergyScoreBonus, 0)), 2),
+    activeLanes,
+    tier3Lanes: activeLanes.filter((l) => l.tier >= 3).map((l) => l.id),
+  };
+
+  // Wonders & global exclusive singularities (agi, superhuman, star_ark)
+  const rawWonders = toUniqueIdList(safeSt.wonders ?? wn?.wonders);
+  const builtWonders = [];
+  let regularCount = 0;
+  let sinkCount = 0;
+  for (const wid of rawWonders) {
+    if (wid === 'agi_dominance' || wid === 'superhuman_legion') continue;
+    const isSink = SINK_WONDER_IDS.has(wid);
+    const cardId = WONDER_CARD_BY_ID[wid] || null;
+    const kind = isSink ? 'sink' : (cardId ? 'card' : 'legacy');
+    if (isSink) sinkCount += 1;
+    else regularCount += 1;
+    builtWonders.push({ id: wid, kind, cardId });
+  }
+
+  const holders = safeWorld.singularityHolders || {};
+  const gs = safeWorld.geoState || {};
+  const holdsAgi = Boolean(
+    !isDead && (
+      safeSt.singularityTrack === 'agi'
+      || wn?.singularityTrack === 'agi'
+      || (iso3 && (holders.agi === iso3 || gs.singularityAgi === iso3))
+    ),
+  );
+  const holdsSuperhuman = Boolean(
+    !isDead && (
+      safeSt.singularityTrack === 'superhuman'
+      || wn?.singularityTrack === 'superhuman'
+      || (iso3 && (holders.superhuman === iso3 || gs.singularitySuperhuman === iso3))
+    ),
+  );
+  const holdsStarArk = Boolean(
+    !isDead && (
+      safeSt.singularityTrack === 'star_ark'
+      || (iso3 && (
+        holders.starArk === iso3
+        || safeWorld.singularityStarArk === iso3
+        || gs.singularityStarArk === iso3
+      ))
+    ),
+  );
+  const singularities = [];
+  if (holdsAgi) singularities.push({ track: 'agi', labelKey: 'wonder.agi_dominance' });
+  if (holdsSuperhuman) singularities.push({ track: 'superhuman', labelKey: 'wonder.superhuman_legion' });
+  if (holdsStarArk) singularities.push({ track: 'star_ark', labelKey: 'policy.secretProject.star_ark' });
+
+  const wonders = {
+    built: builtWonders,
+    regularCount,
+    sinkCount,
+    totalCount: builtWonders.length,
+    singularities,
+    holdsAgi,
+    holdsSuperhuman,
+    holdsStarArk,
+  };
+
+  // Vassals & bloc trajectory / rank #1 changes
+  const rawBlocs = Array.isArray(rawReport?.blocRankings) && rawReport.blocRankings.length > 0
+    ? rawReport.blocRankings
+    : (Array.isArray(safeWorld.blocRankings) ? safeWorld.blocRankings : []);
+  const topBlocs = rawBlocs
+    .filter((b) => b && b.id)
+    .slice(0, 5)
+    .map((b, idx) => ({
+      rank: Number.isFinite(Number(b.rank)) && Number(b.rank) > 0 ? Math.trunc(Number(b.rank)) : idx + 1,
+      id: String(b.id),
+      leaderIso3: String(b.leaderIso3 || b.leader || '').toUpperCase(),
+      members: Math.max(0, Math.round(firstFinite(b.members ?? b.memberCount, 0))),
+      vassals: Math.max(0, Math.round(firstFinite(b.vassals ?? b.vassalCount, 0))),
+      gdpSharePct: roundTo(clamp(
+        Number.isFinite(Number(b.gdpSharePct)) ? Number(b.gdpSharePct) : firstFinite(b.gdpShare, 0) * 100,
+        0,
+        100,
+      ), 1),
+      cohesion: roundTo(clamp(firstFinite(b.cohesion, 0), 0, 100), 1),
+      isCustom: Boolean(b.isCustom ?? String(b.id).startsWith('custom_')),
+      customNameIndex: Number.isInteger(b.customNameIndex) ? b.customNameIndex : null,
+      playerRole: typeof b.playerRole === 'string' ? b.playerRole : 'none',
+    }));
+
+  const rawBlocId = rawReport?.playerBlocId
+    ?? wn?.blocId
+    ?? safeSt.blocId
+    ?? (wn?.bloc && wn.bloc !== 'non_aligned' ? wn.bloc : null);
+  const blocId = rawBlocId && rawBlocId !== 'non_aligned' ? String(rawBlocId) : null;
+  const playerBlocRow = blocId ? rawBlocs.find((b) => b && b.id === blocId) || null : null;
+  const blocMeta = blocId ? (safeWorld.blocs?.[blocId] || gs.blocs?.[blocId] || null) : null;
+  const blocRank = blocId
+    ? Math.max(0, Math.round(firstFinite(rawReport?.playerBlocRank, playerBlocRow?.rank, blocMeta?.rank, 0)))
+    : 0;
+  const overlordIso3 = wn?.overlordIso3 || safeSt.overlordIso3 || null;
+  const isVassal = Boolean(overlordIso3);
+  const leaderIso = String(playerBlocRow?.leaderIso3 || playerBlocRow?.leader || '').toUpperCase();
+  const isBlocLeader = Boolean(
+    blocId && (
+      playerBlocRow?.playerRole === 'leader'
+      || (iso3 && leaderIso === iso3)
+      || blocVictoryRole === 'hegemon_leader'
+    ),
+  );
+  const currentVassals = resolveNationVassalCount(safeWorld, iso3, wn);
+  const blocRank1Changes = Math.max(
+    0,
+    Math.round(firstFinite(safeWorld.blocRank1Changes, gs.blocRank1Changes, 0)),
+  );
+
+  const geopolitics = {
+    blocId,
+    blocRank,
+    isBlocLeader,
+    isVassal,
+    overlordIso3,
+    blocMembers: Math.max(0, Math.round(firstFinite(playerBlocRow?.members, blocMeta?.memberCount, 0))),
+    blocVassals: Math.max(0, Math.round(firstFinite(playerBlocRow?.vassals, blocMeta?.vassalCount, 0))),
+    blocCohesion: roundTo(clamp(firstFinite(playerBlocRow?.cohesion, blocMeta?.cohesion, 0), 0, 100), 1),
+    blocGdpSharePct: roundTo(clamp(
+      Number.isFinite(Number(playerBlocRow?.gdpSharePct))
+        ? Number(playerBlocRow.gdpSharePct)
+        : firstFinite(playerBlocRow?.gdpShare, blocMeta?.gdpShare, 0) * 100,
+      0,
+      100,
+    ), 1),
+    currentVassals,
+    peakVassals: Math.max(currentVassals, Math.round(firstFinite(acc.peakVassals, 0))),
+    vassalYears: Math.max(0, Math.round(firstFinite(acc.vassalYears, 0))),
+    vassalizedYears: Math.max(0, Math.round(firstFinite(acc.vassalizedYears, 0))),
+    coupsSucceeded: Math.max(0, Math.round(firstFinite(acc.coupsSucceeded, 0))),
+    puppetsWonWar: Math.max(0, Math.round(firstFinite(acc.puppetsWonWar, 0))),
+    mediations: Math.max(0, Math.round(firstFinite(acc.mediations, 0))),
+    blocLeaderYears: Math.max(0, Math.round(firstFinite(acc.blocLeaderYears, 0))),
+    blocRank1Changes,
+    customBlocFounded: Boolean(safeSt.customBlocFounded),
+    playerUsurpedBloc: Boolean(safeSt.playerUsurpedBloc),
+    topBlocs,
+  };
+
+  // Bond & sovereign sink activity
+  const rawSinkMap = safeSt.sinkBonusByAxis && typeof safeSt.sinkBonusByAxis === 'object'
+    ? safeSt.sinkBonusByAxis
+    : {};
+  const sinkBonusByAxis = {};
+  let sinkBonusTotal = 0;
+  for (const [k, v] of Object.entries(rawSinkMap)) {
+    const val = roundTo(Math.max(0, firstFinite(v, 0)), 2);
+    if (val > 0) {
+      sinkBonusByAxis[k] = val;
+      sinkBonusTotal += val;
+    }
+  }
+  const fiscal = {
+    bondsIssued: Math.max(0, Math.round(firstFinite(safeSt.bondsIssued, 0))),
+    sinkUses: Math.max(0, Math.round(firstFinite(safeSt.sinkUses, 0))),
+    sinkBonusTotal: roundTo(sinkBonusTotal, 2),
+    sinkBonusByAxis,
+    fiscalSpentSum: roundTo(Math.max(0, firstFinite(acc.fiscalSpentSum, 0)), 2),
+  };
+
+  // Key-backed narrative recap entries (strictly using existing 13-locale keys, zero hardcoded prose)
+  const narrativeItems = [
+    {
+      kind: 'primary_victory',
+      labelKey: 'poster.v39.primary_victory',
+      valueKey: `axis.${primaryVictory}`,
+      roleKey: blocRoleKey,
+      grade: reportGrade,
+      overallScore: reportOverallScore,
+      rawOverall,
+      synBonus,
+    },
+    {
+      kind: 'deck',
+      labelKey: 'poster.v39.cards_drafted',
+      count: deck.ownedCount,
+      max: deck.maxDeckSize,
+      totalStacks: deck.totalStacks,
+      synBonus: deck.synBonus,
+    },
+    {
+      kind: 'bloc',
+      labelKey: 'hud.bloc',
+      valueKey: blocId ? null : 'hud.non_aligned',
+      blocId,
+      rank: blocRank,
+      isLeader: isBlocLeader,
+      members: geopolitics.blocMembers,
+      vassals: geopolitics.blocVassals,
+      cohesion: geopolitics.blocCohesion,
+      gdpSharePct: geopolitics.blocGdpSharePct,
+      rank1Changes: blocRank1Changes,
+    },
+  ];
+  for (const ln of activeLanes) {
+    narrativeItems.push({
+      kind: 'synergy_lane',
+      labelKey: 'poster.v39.core_lanes',
+      laneId: ln.id,
+      count: ln.count,
+      tier: ln.tier,
+    });
+  }
+  for (const sg of singularities) {
+    narrativeItems.push({
+      kind: 'singularity',
+      labelKey: 'poster.v39.wonders_built',
+      track: sg.track,
+      valueKey: sg.labelKey,
+    });
+  }
+  for (const w of builtWonders) {
+    narrativeItems.push({
+      kind: 'wonder',
+      labelKey: 'poster.v39.wonders_built',
+      wonderId: w.id,
+      wonderKind: w.kind,
+      cardId: w.cardId,
+    });
+  }
+  if (geopolitics.peakVassals > 0 || geopolitics.currentVassals > 0) {
+    narrativeItems.push({
+      kind: 'vassals',
+      labelKey: 'hud.vassals',
+      current: geopolitics.currentVassals,
+      peak: geopolitics.peakVassals,
+      coupsSucceeded: geopolitics.coupsSucceeded,
+      puppetsWonWar: geopolitics.puppetsWonWar,
+    });
+  }
+
+  return {
+    victorySummary,
+    v39Summary: {
+      deck,
+      wonders,
+      geopolitics,
+      fiscal,
+      narrativeItems,
+    },
+  };
+}
+
+  const { victorySummary, v39Summary } = buildV39ReviewData(safeSt, safeWorld, wn, resolvedEnding, iso3, isDead);
+
   return {
     arcKey,
     rankDelta,
     prospDelta,
     overallGrade,
+    overallScore,
     sections,
     grades,
     turningPoints,
@@ -1293,5 +1769,7 @@ export function buildCenturyReview(st, world = null, peers = [], ending = null) 
     verdictParams,
     posterOneLinerKey,
     posterOneLinerParams,
+    victorySummary,
+    v39Summary,
   };
 }
