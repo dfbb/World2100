@@ -855,11 +855,21 @@ function renderSynergyStripHtml(st, cardMods = null) {
   return `<div class="${cls}" data-hud="synergy-strip" data-synergy-sig="${escapeHtml(payload.sig)}"${rampAttr}>${escapeHtml(payload.text)}</div>`;
 }
 
-function safeEvaluateVictorySnapshot(st, world) {
+function safeEvaluateVictorySnapshot(st, world, cardMods = null) {
+  if (!st || typeof st !== 'object') return null;
   try {
-    return evaluateVictory(st, world || null);
+    const mods = cardMods || deriveCardMods(st.ownedCards || []);
+    const geoArg = world?.geoState
+      ? {
+          ...world.geoState,
+          blocRankings: Array.isArray(world.blocRankings) ? world.blocRankings : undefined,
+          singularityHolders: world.singularityHolders || {},
+          singularityStarArk: world.singularityStarArk ?? world.geoState.singularityStarArk ?? null,
+        }
+      : null;
+    return evaluateVictory(st, st.victoryAcc || null, mods, geoArg);
   } catch {
-    return st?.victorySnapshot || null;
+    return st?.lastVictorySnapshot || st?.victorySnapshot || null;
   }
 }
 
@@ -895,8 +905,8 @@ function buildV39SummaryRowsHtml(st, world, cardMods, lang) {
   );
 }
 
-function buildSixAxesBarsHtml(st, world) {
-  const report = safeEvaluateVictorySnapshot(st, world);
+function buildSixAxesBarsHtml(st, world, cardMods = null) {
+  const report = safeEvaluateVictorySnapshot(st, world, cardMods);
   const leading = report?.primaryVictory === 'bloc' ? 'bloc' : (report?.leadingAxis || '');
   return SIX_VICTORY_AXES.map((axis) => {
     const rawScore = axis === 'bloc'
@@ -2335,7 +2345,7 @@ function renderGameScreen(vm, opts = {}) {
     + `<span class="pill-badge">${renderSpriteHtml('icons_metrics', 'crown', 16)} ${rankBadgeHtml}</span>`
     + '</div>'
     + '<div class="topbar-group">'
-    + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-pause">${escapeHtml(t(vm.paused ? 'ui.play' : 'ui.pause'))}</button>`
+    + `<button type="button" class="dq-btn dq-btn--ghost" data-action="toggle-pause" aria-pressed="${vm.paused ? 'true' : 'false'}">${escapeHtml(t(vm.paused ? 'ui.play' : 'ui.pause'))}</button>`
     + speedButtons
     + `<button type="button" class="dq-btn dq-btn--ghost" data-action="step-choice">⏩ ${escapeHtml(t('ui.skip_next'))}</button>`
     + `<button type="button" class="dq-btn ${vm.autoMode ? 'dq-btn--gold' : 'dq-btn--ghost'}" data-action="toggle-auto">🤖 ${escapeHtml(t('ui.auto_rule'))}</button>`
@@ -4330,7 +4340,10 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   if (expSpan) expSpan.textContent = `🧭 ${t('game.experience_banner', { country, year })}`;
 
   const pauseBtn = appEl.querySelector?.('[data-action="toggle-pause"]');
-  if (pauseBtn) pauseBtn.textContent = t(effectiveVm.paused ? 'ui.play' : 'ui.pause');
+  if (pauseBtn) {
+    pauseBtn.textContent = t(effectiveVm.paused ? 'ui.play' : 'ui.pause');
+    pauseBtn.setAttribute?.('aria-pressed', effectiveVm.paused ? 'true' : 'false');
+  }
 
   for (const spdBtn of appEl.querySelectorAll?.('[data-speed]') || []) {
     const sp = Number(spdBtn.dataset?.speed || spdBtn.getAttribute?.('data-speed'));

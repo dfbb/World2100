@@ -77,7 +77,16 @@ let cachedSampleStates = null;
 
 function getDefaultSampleStates() {
   if (!cachedSampleStates) {
-    cachedSampleStates = DEFAULT_SAMPLE_ISO3.map((iso3) => createCountryState(iso3, makeRng(2100)));
+    // sim-v3.9 year-2000 opening treasuries start tight ($16..$52), whereas authored
+    // mid-era dynamicEffects reserve branches (e.g. hist_2003..hist_2022) check accumulated
+    // reserve thresholds ($45..$90). Seed representative reserve fixtures here without
+    // mutating createCountryState() or any 13-locale event copy.
+    cachedSampleStates = DEFAULT_SAMPLE_ISO3.map((iso3) => {
+      const st = createCountryState(iso3, makeRng(2100));
+      const reserveFloor = Math.round(85 + (Number(st.economy ?? 50) / 100) * 30);
+      st.treasury = Math.max(Number(st.treasury ?? 0), reserveFloor);
+      return st;
+    });
   }
   return cachedSampleStates;
 }

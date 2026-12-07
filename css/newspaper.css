@@ -891,13 +891,13 @@
 .world-bloc-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-block: 7px;
-  padding-inline: 9px;
+  gap: 3px;
+  padding-block: 5px;
+  padding-inline: 8px;
   border-radius: 5px;
   border-inline-start: 3px solid transparent;
   background: rgba(255, 252, 245, 0.65);
-  margin-block-end: 6px;
+  margin-block-end: 4px;
   text-align: start;
 }
 
@@ -910,7 +910,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
+  min-inline-size: 0;
+}
+
+.world-bloc-head .world-rank-num {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .world-bloc-swatch {
@@ -950,8 +957,11 @@
 
 .world-bloc-gdp {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .world-bloc-meta {

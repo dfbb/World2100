@@ -339,11 +339,15 @@ export function buildCardDraftModalHtml(vm, uiOpts = {}) {
     ? t('draft.cooldown', { years: activeCheck.cdRemaining })
     : t('draft.ready');
   const pityCur = Math.min(PITY_MAX, Math.max(0, Math.floor(Number(st.pityStreak ?? 0))));
+  const formatBiDiTokens = (text) => escapeHtml(text).replace(
+    /(\$[\d.,]+|\d[\d.,]*\s*(?:\$|PC)|\d+\s*\/\s*\d+)/g,
+    '<bdi dir="ltr">$1</bdi>',
+  );
   const metaHtml = (
     '<div class="draft-meta-bar">'
-    + `<span class="pill-badge draft-meta-pill">${biDiNum(t('draft.cost', { cost: formatNumCompact(cost.treasury), pc: cost.pc }))}</span>`
+    + `<span class="pill-badge draft-meta-pill">${formatBiDiTokens(t('draft.cost', { cost: formatNumCompact(cost.treasury), pc: cost.pc }))}</span>`
     + `<span class="pill-badge draft-meta-pill${activeCheck.cdRemaining > 0 ? ' pill-badge--warn' : ' is-ready'}">${escapeHtml(cdText)}</span>`
-    + `<span class="pill-badge draft-meta-pill">${biDiNum(t('draft.pity', { cur: pityCur, max: PITY_MAX }))}</span>`
+    + `<span class="pill-badge draft-meta-pill">${formatBiDiTokens(t('draft.pity', { cur: pityCur, max: PITY_MAX }))}</span>`
     + `<div class="draft-syn-bar"><span class="draft-syn-label">${escapeHtml(t('draft.active_synergies'))}:</span>${renderActiveSynergiesHtml(cardMods)}</div>`
     + '</div>'
   );

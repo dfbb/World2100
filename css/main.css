@@ -1137,6 +1137,8 @@ button {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
 }
 
 @media (max-width: 560px) {
@@ -1154,23 +1156,27 @@ button {
   justify-content: center;
   gap: 2px;
   min-inline-size: 0;
+  max-inline-size: 100%;
   min-block-size: 46px;
   padding-block: 5px;
-  padding-inline: 7px;
+  padding-inline: 6px;
   border-radius: var(--radius-sm);
   text-align: start;
   box-shadow: none;
+  overflow: hidden;
 }
 
 .qp-head {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   font-weight: 700;
   color: inherit;
   opacity: 0.85;
   min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
 }
 
 .qp-icon {
@@ -1233,18 +1239,31 @@ button {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.77rem;
+  font-size: 0.73rem;
   font-weight: 700;
   min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
 }
 
 .qp-val-text {
   display: block;
-  flex: 1;
+  flex: 1 1 0%;
   min-inline-size: 0;
+  max-inline-size: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+  .quick-policy-menu-btn {
+    padding-inline: 5px;
+  }
+
+  .qp-val {
+    font-size: 0.7rem;
+  }
 }
 
 @media (max-width: 560px) {
@@ -2226,12 +2245,29 @@ button {
   border: 1px solid var(--era-border);
 }
 
-.world-legend-row,
-.world-tab-row {
+.world-legend-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-block-start: var(--space-2);
+}
+
+.world-tab-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-block-start: var(--space-2);
+}
+
+.world-tab-btn {
+  min-inline-size: 0;
+  padding-block: 4px;
+  padding-inline: 5px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 .wl-dot {
@@ -4371,7 +4407,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px;
+  padding-block: 22px;
+  padding-inline: 26px;
   overflow: hidden;
   animation: v39ModalRise 0.2s ease-out both;
 }
