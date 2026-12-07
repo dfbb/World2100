@@ -505,3 +505,157 @@ describe('event_runner scheduler and resolution rules', () => {
     }
   });
 });
+
+describe('event_runner.js Review Focus #4 — EVENT_DELTA_SCALE & gentle structural reward translation', () => {
+  it('scales effects, treasury, swissFund, cost.treasury, inertia, and gdpMul/popMul by 0.55 while leaving factions/flags/techLevels/chains unscaled', () => {
+    const st = createCountryState('FRA', makeRng(401));
+    const world = createWorldState('FRA', makeRng(402));
+    st.year = 2065;
+    world.year = 2065;
+    st.treasury = 50;
+    st.swissFund = 10;
+    st.economy = 50;
+    st.stability = 50;
+    st.gdp = 1_000_000;
+    st.pop = 1_000_000;
+    st.factions.workers = 50;
+    st.victoryAcc.era3InflowSum = 0;
+
+    const ev = {
+      id: 'rf4_scale_check',
+      type: 'choice',
+      options: [
+        {
+          key: 'a',
+          cost: { treasury: 20, pc: 1 },
+          effects: {
+            economy: 10,
+            treasury: 10,
+            swissFund: 10,
+            gdpMul: 0.10,
+            popMul: 0.02,
+          },
+          factions: { workers: 8 },
+          setFlags: ['rf4_flag'],
+          techLevels: { interstellar: 1 },
+          inertia: [
+            {
+              delayYears: 3,
+              deltas: { treasury: -10, stability: -4 },
+              factionDeltas: { workers: -6 },
+            },
+          ],
+          scheduleChain: { id: 'rf4_next', delay: 2 },
+        },
+        { key: 'b', effects: { stability: 1 } },
+      ],
+    };
+
+    const res = resolveEventOption(st, world, ev, 'a');
+    assert.equal(res.ok, true);
+    assert.equal(res.scaledTreasuryCost, 11); // 20 * 0.55
+    assert.equal(st.economy, 55.5); // 50 + 10 * 0.55
+    assert.equal(st.treasury, 44.5); // 50 - 11 + 5.5
+    assert.equal(st.swissFund, 15.5); // 10 + 10 * 0.55
+    assert.equal(st.gdp, 1_055_000); // 1_000_000 * (1 + 0.10 * 0.55)
+    assert.equal(st.pop, 1_011_000); // 1_000_000 * (1 + 0.02 * 0.55)
+    assert.equal(st.factions.workers, 58); // unscaled
+    assert.equal(st.flags.has('rf4_flag'), true);
+    assert.equal(st.techLevels.interstellar, 1); // unscaled
+    assert.equal(st.scheduledChains.length, 1);
+    assert.equal(st.victoryAcc.era3InflowSum, 5.5); // positive event treasury in Era 3 tracked
+
+    assert.equal(st.inertiaQueue.length, 1);
+    assert.equal(st.inertiaQueue[0].deltas.treasury, -5.5); // -10 * 0.55
+    assert.equal(st.inertiaQueue[0].deltas.stability, -2.2); // -4 * 0.55
+    assert.equal(st.inertiaQueue[0].factionDeltas.workers, -6); // unscaled
+  });
+
+  it('never writes claimSingularity into st.wonders, requires science >= 4 cards, enforces 4x mult (overriding 5x), and translates gracefully otherwise', () => {
+    const world = createWorldState('USA', makeRng(410));
+    world.year = 2045;
+    const stLow = createCountryState('USA', makeRng(411));
+    stLow.year = 2045;
+    stLow.tech = 100;
+    stLow.prestige = 50;
+    stLow.ownedCards = ['t_stem_reform', 't_open_weights', 't_public_genomics']; // only 3 science cards
+
+    const singEv5x = {
+      id: 'rf4_sing_5x',
+      type: 'choice',
+      options: [
+        { key: 'claim', claimSingularity: { track: 'agi', mult: 5 } },
+        { key: 'pass', effects: { stability: 1 } },
+      ],
+    };
+
+    const rLow = resolveEventOption(stLow, world, singEv5x, 'claim');
+    assert.equal(rLow.ok, true);
+    assert.equal(rLow.singularityClaimed, false);
+    assert.equal(rLow.singularityTranslated, true);
+    assert.equal(world.singularityHolders.agi, null);
+    assert.equal(stLow.wonders.size, 0);
+    assert.equal(stLow.tech, 106); // +6 compensation
+    assert.equal(stLow.prestige, 54); // +4 compensation
+
+    // Now grant 4th science card: claim succeeds with standard 4x (not 5x) and NEVER enters st.wonders
+    stLow.ownedCards.push('t_sovereign_cloud');
+    const rOk = resolveEventOption(stLow, world, singEv5x, 'claim');
+    assert.equal(rOk.ok, true);
+    assert.equal(rOk.singularityClaimed, true);
+    assert.equal(stLow.singularityTrack, 'agi');
+    assert.equal(stLow.singularityMult, 4);
+    assert.equal(world.nations.USA.singularityMult, 4);
+    assert.equal(world.singularityHolders.agi, 'USA');
+    assert.equal(stLow.wonders.has('agi_dominance'), false);
+    assert.equal(stLow.wonders.size, 0);
+
+    // Second claim when slot taken translates gently to tech +6, prestige +4
+    const stOther = createCountryState('CHN', makeRng(412));
+    stOther.year = 2045;
+    stOther.tech = 100;
+    stOther.prestige = 50;
+    stOther.ownedCards = ['t_stem_reform', 't_open_weights', 't_public_genomics', 't_sovereign_cloud'];
+    const rTaken = resolveEventOption(stOther, world, singEv5x, 'claim');
+    assert.equal(rTaken.singularityClaimed, false);
+    assert.equal(rTaken.singularityTranslated, true);
+    assert.equal(stOther.tech, 106);
+    assert.equal(stOther.prestige, 54);
+  });
+
+  it('caps addWonders at 2 including activeProject and translates overflow to prestige +4, tech +4, and +1y activeProject advance', () => {
+    const world = createWorldState('DEU', makeRng(420));
+    world.year = 2050;
+    const st = createCountryState('DEU', makeRng(421));
+    st.year = 2050;
+    st.tech = 90;
+    st.prestige = 50;
+    st.wonders.add('artificial_sun');
+    st.activeProject = {
+      cardId: 's_space_elevator',
+      wonderId: 'space_elevator',
+      yearsLeft: 3,
+      totalYears: 3,
+      progress: 0,
+    };
+
+    const wonderEv = {
+      id: 'rf4_wonder_overflow',
+      type: 'choice',
+      options: [
+        { key: 'build', addWonders: ['ai_overlord'] },
+        { key: 'skip', effects: { stability: 1 } },
+      ],
+    };
+
+    const res = resolveEventOption(st, world, wonderEv, 'build');
+    assert.equal(res.ok, true);
+    assert.equal(st.wonders.size, 1);
+    assert.equal(st.wonders.has('ai_overlord'), false);
+    assert.deepEqual(res.translatedWonders, ['ai_overlord']);
+    assert.equal(st.prestige, 54);
+    assert.equal(st.tech, 94);
+    assert.equal(st.activeProject.yearsLeft, 2);
+    assert.ok(st.historyLog.some((e) => e.kind === 'wonder_translated' && e.wonderId === 'ai_overlord'));
+  });
+});

@@ -1,19 +1,21 @@
 /**
  * Peer-nation manager (3-4 full sim.js peer states):
- * - 2000-2026 history lock matching world_history.js with zero GDP/Pop deviation
- * - 2026+ full sim.js evolution, optional AI autoPickFn, and bidirectional sync into world.nations
- * - 5-year serialized CountryState snapshots (from 2026) plus pre-death (deathYear - 1) preservation
+ * - 2000-2026 history lock matching world_history.js with zero GDP/Pop/LE deviation
+ * - Annual sim-v3.9 card drafting & strategic geopolitical actions via auto_agent.js
+ * - Bidirectional sync of army/navy/intel/vassals/bloc/wonders into world.nations & world.geoState
+ * - ZERO annexation death (never maps to 'annexed')
+ * - 5-year lossless serialized CountryState snapshots (from 2026) plus pre-death (deathYear - 1) preservation
+ * Strictly logic-only: zero DOM dependencies and zero hardcoded prose.
  */
 
 import { makeRng } from '../rng.js';
 import { COUNTRIES_193 } from '../data/countries_193.js';
 import { histVal } from '../data/world_history.js';
 import { SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
-import { TECH_TRACKS, TECH_TRACK_IDS, isTechTrackUnlocked } from '../data/techs.js';
 import {
   createCountryState,
   stepCountryYear,
-  switchPolicy,
+  hasSeaLevelSurvival,
   serializeCountryState,
 } from './sim.js';
 import {
@@ -22,6 +24,9 @@ import {
   syncCountryStateIntoNation,
   applyPendingPeerSync,
 } from './world_sim.js';
+import { autoMaintainPolicies } from './auto_agent.js';
+
+const PEER_STRATEGIES = Object.freeze(['tech', 'balanced', 'military', 'tax_haven', 'diplomatic', 'utopia']);
 
 function clamp(val, min, max) {
   const num = Number(val);
@@ -30,7 +35,6 @@ function clamp(val, min, max) {
 }
 
 function mapWorldStatusToDeathReason(status) {
-  if (status === 'fallen') return 'annexed';
   if (status === 'nuked' || status === 'submerged' || status === 'dissolved') return status;
   return 'dissolved';
 }
@@ -87,7 +91,7 @@ function selectPeerCountries(playerIso3, world, rng, count) {
     rng,
   ));
 
-  // 3. Top-15 major power anchor (or mid-tier power if player/rivals already cover top 15)
+  // 3. Top-15 major power anchor
   addPick(pickFromBucket(
     pool.filter((c) => getRankOf(world, c.iso3, 'power', 193) <= 15),
     chosenSet,
@@ -123,15 +127,22 @@ export function createPeers(playerIso3, world = null, rng = null, count = 4) {
   const targetCount = clamp(Math.round(Number(count) || 4), 1, 8);
   const isoList = selectPeerCountries(playerIso3, world, safeRng, targetCount);
 
-  return isoList.map((iso3) => {
+  return isoList.map((iso3, idx) => {
     const peerRng = makeRng(safeRng.int(1, 0x7FFFFFFF));
     const state = createCountryState(iso3, peerRng, { isPeer: true });
-    const initSnapshot = serializeCountryState(state);
     if (world?.nations?.[iso3]) {
-      world.nations[iso3].isPeer = true;
+      const wn = world.nations[iso3];
+      wn.isPeer = true;
+      state.blocId = wn.blocId ?? null;
+      state.overlordIso3 = wn.overlordIso3 ?? null;
+      if (wn.diplo && state.policies) {
+        state.policies.diploStance = wn.diplo;
+      }
     }
+    const initSnapshot = serializeCountryState(state);
     return {
       iso3,
+      strategy: PEER_STRATEGIES[idx % PEER_STRATEGIES.length],
       state,
       snapshots: new Map(),
       dead: false,
@@ -146,55 +157,28 @@ export function createPeers(playerIso3, world = null, rng = null, count = 4) {
   });
 }
 
-function defaultPeerAutoPick(st, evalYear) {
-  if (!st || st.dead || evalYear <= 2026) return;
+function defaultPeerAutoPick(st, world, evalYear, strategy, rng) {
+  if (!st || st.dead) return;
 
-  // Avoid avoidable submersion when seaLevelRisk island reaches warning window
-  if (st.seaLevelRisk && evalYear >= 2050 && !st.flags.has('super_seawall') && !st.flags.has('cloud_nation')) {
+  // Avoid avoidable submersion when seaLevelRisk island enters late warning window
+  if (st.seaLevelRisk && evalYear >= 2055 && !hasSeaLevelSurvival(st)) {
     if (st.treasury >= 25) {
-      st.treasury -= 20;
+      st.treasury = Math.round((st.treasury - 20) * 100) / 100;
       st.flags.add('super_seawall');
     } else {
       st.flags.add('cloud_nation');
     }
   }
 
-  // Invest surplus treasury into unlocked tech tracks
-  if (st.treasury >= 95 && st.tech >= 35) {
-    for (let i = 0; i < TECH_TRACK_IDS.length; i++) {
-      const trackId = TECH_TRACK_IDS[i];
-      if (!isTechTrackUnlocked(trackId, evalYear)) continue;
-      const lvl = Number(st.techLevels?.[trackId] ?? 0);
-      if (lvl >= 5) continue;
-      const track = TECH_TRACKS[trackId];
-      const reqTech = track.minTechByLevel[lvl];
-      const cost = track.treasuryCostByLevel[lvl];
-      if (st.tech >= reqTech && st.treasury >= cost + 35) {
-        st.treasury -= cost;
-        st.techLevels[trackId] = lvl + 1;
-        break;
-      }
-    }
-  }
-
-  // Basic fiscal/policy adjustments when PC allows
-  if (st.cumulativeDebt > 120 && st.policies.budgetFocus !== 'balanced' && st.pc >= 1) {
-    switchPolicy(st, 'budgetFocus', 'balanced');
-  } else if (st.economy < 42 && st.policies.budgetFocus !== 'industry' && st.pc >= 1) {
-    switchPolicy(st, 'budgetFocus', 'industry');
-  } else if (evalYear >= 2030 && st.policies.secretProject === 'none' && st.pc >= 2) {
-    if ((st.techLevels?.ai ?? 0) >= 3 && !st.wonders.has('ai_overlord')) {
-      switchPolicy(st, 'secretProject', 'ai_overlord');
-    } else if ((st.techLevels?.space ?? 0) >= 2 && !st.wonders.has('space_elevator')) {
-      switchPolicy(st, 'secretProject', 'space_elevator');
-    }
-  }
+  // Run sim-v3.9 card drafting, strategic actions, 3-slot policies & covert relief
+  autoMaintainPolicies(st, world || {}, strategy || 'balanced', rng);
 }
 
 /**
  * Advance all peer nations by 1 simulation year.
- * - 2000-2026: locks gdp/pop to world_history.js (zero deviation) and blocks deaths
- * - 2026+: evolves freely via sim.js, syncs back into world.nations, saves 5-year and pre-death snapshots
+ * - 2000-2026: locks gdp/pop/le to world_history.js (zero deviation) while drafting cards & participating in geopolitics
+ * - 2027+: evolves freely via sim.js + auto_agent.js, syncs army/navy/intel/vassals/bloc back into world,
+ *   and saves lossless 5-year and pre-death snapshots
  * @param {Array<object>} peers
  * @param {object} [world]
  * @param {Function} [autoPickFn]
@@ -202,7 +186,7 @@ function defaultPeerAutoPick(st, evalYear) {
 export function stepPeersYear(peers, world = null, autoPickFn = null) {
   if (!Array.isArray(peers) || peers.length === 0) return;
 
-  for (let i = 0; i < peers.length; i++) {
+  for (let i = 0; i < peers.length; i += 1) {
     const peer = peers[i];
     if (!peer || !peer.state) continue;
 
@@ -219,7 +203,7 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
       ? Number(world.year)
       : Number(peer.state.year ?? 2000) + 1;
 
-    if (evalYear > 2026 && wn) {
+    if (wn) {
       applyPendingPeerSync(peer.state, wn, world?.frontierPerCapita ?? 0);
     }
 
@@ -228,17 +212,18 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
     peer._prevAliveYear = preStepYear;
     peer._prevAliveSnapshot = preStepSnapshot;
 
+    const peerRng = peer._rng || makeRng(((Number(peer.state.rngSeed ?? 1)) ^ Math.imul(evalYear, 2654435761)) >>> 0);
     const baseCtx = world ? getWorldCtx(world, peer.iso3) : {};
     const worldCtx = {
       ...baseCtx,
       year: evalYear,
-      rng: peer._rng || makeRng(((Number(peer.state.rngSeed ?? 1)) ^ Math.imul(evalYear, 2654435761)) >>> 0),
+      rng: peerRng,
     };
 
     if (typeof autoPickFn === 'function') {
       autoPickFn(peer.state, worldCtx, peer);
-    } else if (evalYear > 2026) {
-      defaultPeerAutoPick(peer.state, evalYear);
+    } else {
+      defaultPeerAutoPick(peer.state, world, evalYear, peer.strategy || 'balanced', peerRng);
     }
 
     const tickRes = stepCountryYear(peer.state, worldCtx);
@@ -249,7 +234,7 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
     }
 
     if (evalYear <= 2026) {
-      // 2000-2026 historical anchor lock: zero deviation from world_history.js
+      // 2000-2026 historical anchor lock: zero deviation from world_history.js on gdp/pop/le
       peer.state.gdp = histVal(peer.iso3, 'gdp', evalYear);
       peer.state.pop = histVal(peer.iso3, 'pop', evalYear);
       peer.state.gdpPpp = Math.round(peer.state.gdp / Math.max(1, peer.state.pop));
@@ -275,7 +260,9 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
     if (peer.state.dead || tickRes.dead) {
       peer.dead = true;
       peer.deathYear = evalYear;
-      peer.deathReason = peer.state.deathReason || tickRes.deathReason || 'dissolved';
+      const rawReason = peer.state.deathReason || tickRes.deathReason || 'dissolved';
+      peer.deathReason = mapWorldStatusToDeathReason(rawReason);
+      peer.state.deathReason = peer.deathReason;
       if (peer.snapshots instanceof Map && preStepYear >= 2026) {
         peer.snapshots.set(preStepYear, preStepSnapshot);
       }
@@ -302,10 +289,9 @@ export function stepPeersYear(peers, world = null, autoPickFn = null) {
 }
 
 /**
- * Retrieve a takeover snapshot for a peer nation.
+ * Retrieve a lossless takeover snapshot for a peer nation (preserves ownedCards, pendingDraft,
+ * activeProject, army/navy/intel, bloc/overlord, sink/bond state, victoryAcc, wonders/flags/onceFired).
  * Returns { canTakeover: false } before 2026.
- * Returns deep-cloned serialized CountryState from 2026+, prioritizing pre-death (deathYear - 1) if dead,
- * and otherwise selecting the latest strictly playable (< 2100) snapshot when requestedYear is omitted.
  * @param {object} peer
  * @param {number} [requestedYear]
  * @returns {{ canTakeover: boolean, year?: number, snapshot?: object }}

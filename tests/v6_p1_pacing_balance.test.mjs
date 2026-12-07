@@ -662,8 +662,8 @@ describe('v6-P1 11-dim option balance validator & zero-disabled fallback resolve
     assert.equal(res1.scandalTriggered, false);
     assert.equal(st1.swissFund, 0);
     assert.equal(st1.secretLedger.length, 0);
-    assert.equal(st1.stability, 46);
-    assert.equal(st1.prestige, 47);
+    assert.equal(st1.stability, 47.8);
+    assert.equal(st1.prestige, 48.35);
     assert.equal(st1.flags.has('main_bribe_applied'), false);
     assert.equal(st1.flags.has('fallback_audit_applied'), true);
 
@@ -701,7 +701,7 @@ describe('v6-P1 11-dim option balance validator & zero-disabled fallback resolve
     assert.equal(st2.pc, 1);
     assert.equal(st2.swissFund, 20);
     assert.equal(st2.secretLedger.length, 0);
-    assert.equal(st2.economy, 48);
+    assert.equal(st2.economy, 48.9);
     assert.equal(st2.flags.has('bill_passed'), false);
     assert.equal(st2.flags.has('bill_stalled'), true);
 
@@ -722,8 +722,9 @@ describe('v6-P1 11-dim option balance validator & zero-disabled fallback resolve
     assert.equal(res3.ok, true);
     assert.equal(res3.usedFallback, false);
     assert.equal(st3.treasury, 0);
-    assert.equal(st3.cumulativeDebt, 30);
-    assert.equal(st3.stability, 54);
+    // cost.treasury = 25 * EVENT_DELTA_SCALE (0.55) = 13.75; 5 - 13.75 -> 8.75 shortfall rolled into debt 10
+    assert.equal(st3.cumulativeDebt, 18.75);
+    assert.equal(st3.stability, 52.2);
 
     // 4. Fallback with its own unaffordable cost.pc / cost.swissFund never drives values negative
     const st4 = createCountryState('JPN', makeRng(53));
@@ -754,7 +755,7 @@ describe('v6-P1 11-dim option balance validator & zero-disabled fallback resolve
     assert.equal(res4a.usedFallback, true);
     assert.equal(st4.pc, 1);
     assert.ok(st4.pc >= 0);
-    assert.equal(st4.stability, 48);
+    assert.equal(st4.stability, 48.9);
 
     const fbSwissEv = {
       id: 'fb_swiss_guard_ev',
@@ -778,7 +779,7 @@ describe('v6-P1 11-dim option balance validator & zero-disabled fallback resolve
     assert.equal(res4b.reason, 'insufficient_swiss_fund');
     assert.equal(st4.swissFund, 2);
     assert.equal(st4.secretLedger.length, 0);
-    assert.equal(st4.stability, 48);
+    assert.equal(st4.stability, 48.9);
 
     // 5. Primary unaffordable pc without fallbackOption fails cleanly without mutating state
     const st5 = createCountryState('KEN', makeRng(54));

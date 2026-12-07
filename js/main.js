@@ -5,17 +5,12 @@
 
 import { makeRng, randomSeed } from './rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from './data/countries_193.js';
-import { TECH_TRACKS, isTechTrackUnlocked } from './data/techs.js';
+import { PILLARS } from './data/cards_112.js';
 import { evaluateEnding } from './data/endings.js';
 import {
-  UBI_POLICY_COST,
-  RUSH_PROJECT_COST,
-  getTechUpgradeCost,
   createCountryState,
   stepCountryYear,
   switchPolicy as simSwitchPolicy,
-  enactUbiPolicy,
-  accelerateSecretProject as simAccelerateSecretProject,
   spendSwissFund,
   applyEffects,
   updateRankTelemetry,
@@ -24,13 +19,31 @@ import {
   restoreCountryState,
 } from './engine/sim.js';
 import {
+  canDraftPillar,
+  openOrGetPendingDraft,
+  rerollPendingDraft,
+  activateCard,
+  deriveCardMods,
+} from './engine/card_draft.js';
+import {
+  getWorldGeo,
+  hasCoastalAccess,
+  canExecuteStrategicAction as geoCanExecuteStrategicAction,
+  executeStrategicAction as geoExecuteStrategicAction,
+  foundNewBloc,
+  restoreGeoState,
+} from './engine/geopolitics.js';
+import { evaluateVictory } from './engine/victory.js';
+import {
   createWorldState,
   stepWorldYear,
   syncCountryStateIntoNation,
+  syncGeoToWorld,
   applyPendingPeerSync,
   refreshRankings,
   getWorldCtx,
   pushWorldLogEntry,
+  createWorldNewsHandler,
 } from './engine/world_sim.js';
 import {
   createPeers,
@@ -139,99 +152,13 @@ export function resolveSwissCooldownMessage(res) {
   return t('hud.reason_swiss_cooldown', { years: Number.isFinite(years) ? years : 0 });
 }
 
-function buildUbiFeedbackMeta(res, st) {
-  if (res?.ok) {
-    return { toastKey: 'policy.action.ubi_done_toast', toastParams: {} };
-  }
-  const reason = res?.reason;
-  if (reason === 'already_enacted') {
-    return { reasonKey: 'hud.reason_already_enacted', reasonParams: {} };
-  }
-  if (reason === 'tech_locked') {
-    const reqs = `${t('tech.track.robotics')} Lv.${UBI_POLICY_COST.minRoboticsLevel}`;
-    return { reasonKey: 'hud.reason_tech_locked', reasonParams: { reqs } };
-  }
-  if (reason === 'insufficient_pc') {
-    return {
-      reasonKey: 'hud.reason_insufficient_pc',
-      reasonParams: {
-        need: res?.pcCost ?? UBI_POLICY_COST.pc,
-        have: Math.max(0, Math.round(Number(st?.pc ?? 0))),
-      },
-    };
-  }
-  if (reason === 'insufficient_treasury') {
-    return {
-      reasonKey: 'hud.reason_insufficient_treasury',
-      reasonParams: { need: res?.treasuryCost ?? UBI_POLICY_COST.treasury },
-    };
-  }
-  return {};
-}
+const VALID_STRATEGIC_TABS = new Set(['bloc', 'military', 'fiscal']);
+const VALID_PILLARS = new Set(PILLARS);
 
-function buildRushFeedbackMeta(res, st) {
-  if (res?.ok) {
-    return {
-      toastKey: 'policy.action.rush_done_toast',
-      toastParams: { years: RUSH_PROJECT_COST.progressYears },
-    };
-  }
-  const reason = res?.reason;
-  if (reason === 'rush_cooldown') {
-    const years = Math.max(0, Number(res?.cooldownRemaining ?? 0));
-    return {
-      reasonKey: 'hud.reason_rush_cooldown',
-      reasonParams: { years: Number.isFinite(years) ? years : 0 },
-    };
-  }
-  if (reason === 'no_active_project') {
-    return { reasonKey: 'hud.reason_no_active_project', reasonParams: {} };
-  }
-  if (reason === 'already_completed') {
-    return { reasonKey: 'hud.reason_already_completed', reasonParams: {} };
-  }
-  if (reason === 'insufficient_pc') {
-    return {
-      reasonKey: 'hud.reason_insufficient_pc',
-      reasonParams: {
-        need: res?.pcCost ?? RUSH_PROJECT_COST.pc,
-        have: Math.max(0, Math.round(Number(st?.pc ?? 0))),
-      },
-    };
-  }
-  if (reason === 'insufficient_treasury') {
-    return {
-      reasonKey: 'hud.reason_insufficient_treasury',
-      reasonParams: { need: res?.treasuryCost ?? RUSH_PROJECT_COST.treasury },
-    };
-  }
-  return {};
-}
-
-/**
- * Format localized toast or warning message for UBI legislation action responses.
- * @param {object|null|undefined} res
- * @param {object|null|undefined} [st]
- * @returns {string}
- */
-export function resolveUbiActionMessage(res, st = null) {
-  const meta = buildUbiFeedbackMeta(res, st);
-  if (meta.toastKey) return t(meta.toastKey, meta.toastParams);
-  if (meta.reasonKey) return t(meta.reasonKey, meta.reasonParams);
-  return '';
-}
-
-/**
- * Format localized toast or warning message for secret-project acceleration action responses.
- * @param {object|null|undefined} res
- * @param {object|null|undefined} [st]
- * @returns {string}
- */
-export function resolveRushActionMessage(res, st = null) {
-  const meta = buildRushFeedbackMeta(res, st);
-  if (meta.toastKey) return t(meta.toastKey, meta.toastParams);
-  if (meta.reasonKey) return t(meta.reasonKey, meta.reasonParams);
-  return '';
+function clampNum(val, min, max) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return min;
+  return Math.max(min, Math.min(max, n));
 }
 
 function parseStoredBoolDefaultTrue(raw) {
@@ -299,6 +226,16 @@ function restoreWorldSnapshot(snap, playerIso3, rngSeed) {
   if (!w._alertFlags || typeof w._alertFlags !== 'object') {
     w._alertFlags = { doomsday50: false, doomsday75: false, nuclearWinter20: false };
   }
+  if (w.geoState && typeof w.geoState === 'object') {
+    w.geoState = restoreGeoState(w.geoState);
+    w.blocs = w.geoState.blocs;
+    w.blocOrder = w.geoState.blocOrder;
+    w.blocRank1Changes = w.geoState.blocRank1Changes;
+    w.singularityStarArk = w.geoState.singularityStarArk ?? w.singularityHolders?.starArk ?? null;
+    for (let i = 0; i < w.geoState.nations.length; i += 1) {
+      w.geoState.nations[i].isPlayer = false;
+    }
+  }
   const nationList = COUNTRIES_193.map((c) => w.nations[c.iso3]).filter(Boolean);
   for (const n of nationList) {
     n.isPlayer = false;
@@ -321,6 +258,13 @@ function restoreWorldSnapshot(snap, playerIso3, rngSeed) {
     w.nations[playerIso3].isPlayer = true;
     w.nations[playerIso3].isPeer = false;
     w.nations[playerIso3].status = 'active';
+    if (w.geoState) {
+      const pIdx = getWorldGeo().idxByIso3[playerIso3];
+      if (Number.isInteger(pIdx) && w.geoState.nations[pIdx]) {
+        w.geoState.nations[pIdx].isPlayer = true;
+        w.geoState.nations[pIdx].status = 'active';
+      }
+    }
   }
   return w;
 }
@@ -370,6 +314,9 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.draftModal = null;
+    this.pendingBlocFounder = null;
+    this.strategicDrawer = null;
     this.reflectDone = new Set();
     this.selfStack = [];
     this.worldSnapshots = new Map();
@@ -498,6 +445,9 @@ export class GameController {
       awaitChoice: this.awaitChoice,
       pendingEvent: this.pendingEvent,
       pendingReflectYear: this.pendingReflectYear,
+      draftModal: this.draftModal,
+      pendingBlocFounder: this.pendingBlocFounder,
+      strategicDrawer: this.strategicDrawer,
       classroomMode: this.classroomMode,
       fxEnabled: this.fxEnabled,
       sfxEnabled: this.sfxEnabled,
@@ -533,6 +483,9 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.draftModal = null;
+    this.pendingBlocFounder = null;
+    this.strategicDrawer = null;
     this.ending = null;
     applyEraTheme(2000, 0);
     this._emitRender();
@@ -602,6 +555,10 @@ export class GameController {
     this.st = createCountryState(targetIso, makeRng(rootRng.int(1, 0x7FFFFFFF)), {
       classroomMode: this.classroomMode,
     });
+    if (this.world?.nations?.[targetIso]) {
+      this.st.blocId = this.world.nations[targetIso].blocId ?? null;
+      this.st.overlordIso3 = this.world.nations[targetIso].overlordIso3 ?? null;
+    }
     this.st.reflectionQuotes = [];
     this.peers = createPeers(targetIso, this.world, makeRng(rootRng.int(1, 0x7FFFFFFF)), 4);
 
@@ -611,6 +568,9 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.draftModal = null;
+    this.pendingBlocFounder = null;
+    this.strategicDrawer = null;
     this.reflectDone = new Set();
     this.ending = null;
     this.pendingMedia = {
@@ -845,19 +805,14 @@ export class GameController {
       this._setLastAction({ kind: 'policy_fail', slot, value, reason: 'invalid_state' });
       return { ok: false, reason: 'invalid_state' };
     }
-    const prevSecretProgress = slot === 'secretProject' ? Number(this.st.secretProgress ?? 0) : 0;
     const res = simSwitchPolicy(this.st, slot, value);
     if (res.ok) {
-      const meta = {
+      this._setLastAction({
         kind: 'policy',
         slot,
         value,
         pcCost: res.pcCost ?? 0,
-      };
-      if (slot === 'secretProject' && prevSecretProgress > 0) {
-        meta.secretResetFrom = prevSecretProgress;
-      }
-      this._setLastAction(meta);
+      });
       this.st.historyLog.push({ year: this.st.year, kind: 'policy', slot, value });
       if (this.world?.nations?.[this.st.iso3]) {
         syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
@@ -869,125 +824,456 @@ export class GameController {
     return res;
   }
 
-  upgradeTechTrack(trackId) {
-    if (!this.st || this.st.dead) {
-      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'invalid_state' });
+  _makeActionRng(salt = 0) {
+    const year = Number(this.st?.year ?? 2000);
+    const seed = (
+      (this._baseSeed >>> 0)
+      ^ Math.imul(year + 17, 2654435761)
+      ^ Math.imul((this._actionSeq + 1) + salt, 2246822519)
+    ) >>> 0;
+    return makeRng(seed || 1);
+  }
+
+  _buildDraftGeoCtx() {
+    const geo = getWorldGeo();
+    const iso3 = this.st?.iso3;
+    const pIdx = iso3 && geo.idxByIso3[iso3] !== undefined ? geo.idxByIso3[iso3] : -1;
+    const meta = pIdx >= 0 ? geo.countries[pIdx] : null;
+    const gs = this.world?.geoState || null;
+    const gn = gs && pIdx >= 0 ? gs.nations?.[pIdx] : null;
+    const isCoastal = gs && pIdx >= 0
+      ? hasCoastalAccess(gs, pIdx)
+      : Boolean(meta ? meta.isCoastal : !(this.st?.resourceTag || []).includes('landlocked'));
+    const isIsland = Boolean(meta ? meta.isIsland : (this.st?.resourceTag || []).includes('island'));
+    const blocId = gn?.blocId ?? this.st?.blocId ?? null;
+    const bloc = blocId && gs?.blocs?.[blocId]?.active ? gs.blocs[blocId] : null;
+    return {
+      isCoastal,
+      hasCoastalAccess: isCoastal,
+      isIsland,
+      isLandlocked: !isCoastal,
+      pIdx,
+      blocId,
+      bloc,
+      inTop2Bloc: Boolean(bloc && Number(bloc.rank) > 0 && Number(bloc.rank) <= 2),
+      isBlocLeader: Boolean(bloc && pIdx >= 0 && bloc.leaderIdx === pIdx),
+      isVassal: Boolean(gn ? gn.overlordIdx >= 0 : this.st?.overlordIso3),
+    };
+  }
+
+  _refreshPlayerVictorySnapshot() {
+    if (!this.st) return;
+    const cardMods = deriveCardMods(this.st.ownedCards || []);
+    const geoArg = this.world?.geoState
+      ? {
+          ...this.world.geoState,
+          powerRanks: this.world.powerRanks,
+          prosperityRanks: this.world.prosperityRanks,
+          singularityHolders: this.world.singularityHolders,
+          singularityStarArk: this.world.singularityStarArk,
+          blocRankings: this.world.blocRankings,
+        }
+      : (this.world || null);
+    this.st.lastVictorySnapshot = evaluateVictory(this.st, this.st.victoryAcc, cardMods, geoArg);
+  }
+
+  /**
+   * Open the 4-pillar 3-choice card draft modal under the shared auto-pause lock.
+   * Locks candidate cards in `st.pendingDraft` per `(year, pillar)` to prevent free close/reopen rerolling.
+   * NOTE: Never invoked automatically when affordable; player-initiated only.
+   * @param {'tech'|'secret'|'domestic'|'diplomacy'} [pillar='tech']
+   */
+  openDraftModal(pillar = 'tech') {
+    if (this.screen !== 'game' || !this.st || this.st.dead) {
       return { ok: false, reason: 'invalid_state' };
     }
-    const track = TECH_TRACKS[trackId];
-    if (!track) {
-      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'invalid_track' });
-      return { ok: false, reason: 'invalid_track' };
+    if (!VALID_PILLARS.has(pillar)) {
+      return { ok: false, reason: 'invalid_pillar' };
+    }
+    const cardMods = deriveCardMods(this.st.ownedCards || []);
+    const geoCtx = this._buildDraftGeoCtx();
+    const check = canDraftPillar(this.st, pillar, cardMods, {
+      blocId: geoCtx.blocId,
+      lockSecretDuringProject: false,
+    });
+    const year = Number(this.st.year ?? 2000);
+    const alreadyDrafted = Number(this.st.lastDraftYear ?? 0) >= year;
+    let pending = null;
+    if (!alreadyDrafted) {
+      const salt = pillar.charCodeAt(0) * 97;
+      pending = openOrGetPendingDraft(this.st, pillar, geoCtx, this._makeActionRng(salt));
+    }
+    this.acquireAutoPause('draft-modal', { silent: true });
+    this.draftModal = {
+      open: true,
+      pillar,
+      pending,
+      cost: check.cost,
+      canDraft: check.ok,
+      reason: check.reason,
+    };
+    this._setLastAction({ kind: 'draft_open', pillar, canDraft: check.ok });
+    this._emitRender();
+    return {
+      ok: true,
+      pillar,
+      pending,
+      optionIds: pending ? [...pending.optionIds] : [],
+      rerollsUsed: pending ? pending.rerollsUsed : 0,
+      cost: check.cost,
+      canDraft: check.ok,
+      reason: check.reason,
+    };
+  }
+
+  /**
+   * Pick and activate a drafted card (or start its timed wonder `activeProject`).
+   * Handles `p_bloc_founder` top-2 bloc pending choice via shared `'bloc-founder'` auto-pause lock.
+   * @param {string} cardId
+   * @param {object} [opts]
+   */
+  pickDraftCard(cardId, opts = {}) {
+    if (this.screen !== 'game' || !this.st || this.st.dead) {
+      this._setLastAction({ kind: 'draft_pick_fail', cardId, reason: 'invalid_state' });
+      return { ok: false, reason: 'invalid_state' };
     }
     const year = Number(this.st.year ?? 2000);
-    if (!isTechTrackUnlocked(trackId, year)) {
-      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'era_locked' });
-      return { ok: false, reason: 'era_locked' };
-    }
-    const lvl = Number(this.st.techLevels?.[trackId] ?? 0);
-    if (lvl >= track.maxLevel) {
-      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'max_level' });
-      return { ok: false, reason: 'max_level' };
-    }
-    const reqTech = track.minTechByLevel[lvl];
-    const cost = getTechUpgradeCost(this.st, trackId);
-    if (Number(this.st.tech ?? 0) < reqTech) {
-      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'tech_low' });
-      return { ok: false, reason: 'tech_low' };
-    }
-    if (Number(this.st.treasury ?? 0) < cost) {
-      this._setLastAction({ kind: 'tech_fail', trackId, reason: 'treasury_low' });
-      return { ok: false, reason: 'treasury_low' };
+    const cardMods = deriveCardMods(this.st.ownedCards || []);
+    const geoCtx = this._buildDraftGeoCtx();
+    const gs = this.world?.geoState || null;
+    const onNews = this.world ? createWorldNewsHandler(this.world, year) : null;
+    const rng = this._makeActionRng(313);
+
+    const res = activateCard(this.st, cardId, {
+      ...opts,
+      year,
+      cardMods,
+      geoCtx,
+      blocId: geoCtx.blocId,
+      bloc: geoCtx.bloc,
+      inTop2Bloc: geoCtx.inTop2Bloc,
+      isBlocLeader: geoCtx.isBlocLeader,
+      isVassal: geoCtx.isVassal,
+      playerIdx: geoCtx.pIdx,
+      world: this.world,
+      onFoundBloc: () => {
+        if (gs && geoCtx.pIdx >= 0) {
+          const bid = foundNewBloc(gs, geoCtx.pIdx, rng, { onNews, year });
+          if (bid) {
+            this.st.customBlocFounded = true;
+            this.st.blocId = bid;
+          }
+        }
+      },
+    });
+
+    if (!res.ok) {
+      this._setLastAction({ kind: 'draft_pick_fail', cardId, reason: res.reason });
+      return res;
     }
 
-    applyEffects(this.st, { treasury: -cost, techTrack: { [trackId]: 1 } });
-    this._setLastAction({ kind: 'tech', trackId, cost });
-    this.st.historyLog.push({ year, kind: 'tech_upgrade', trackId, level: lvl + 1 });
+    if (res.starArkClaimed && this.world) {
+      this.world.singularityStarArk = this.st.iso3;
+      if (!this.world.singularityHolders) {
+        this.world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+      }
+      this.world.singularityHolders.starArk = this.st.iso3;
+      if (gs && gs.singularityStarArk == null) {
+        gs.singularityStarArk = this.st.iso3;
+      }
+      onNews?.({
+        year,
+        kind: 'singularity_claim',
+        key: 'world.news.singularity_star_ark',
+        vars: { actor: this.st.iso3, blocId: this.st.blocId, track: 'star_ark' },
+        severity: 'headline',
+        actor: this.st.iso3,
+        blocId: this.st.blocId,
+      });
+    }
+
+    this.st.historyLog.push({
+      year,
+      kind: 'card_draft',
+      cardId: res.card.id,
+      pillar: res.card.pillar,
+      wonderCompleted: res.wonderCompleted,
+      projectStarted: res.projectStarted?.cardId ?? null,
+    });
+    if (res.wonderCompleted) {
+      recordHighlight(this.st, { year, kind: 'wonder', wonderId: res.wonderCompleted, cardId: res.card.id });
+    }
+
     if (this.world?.nations?.[this.st.iso3]) {
       syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+      syncGeoToWorld(this.world);
+      refreshRankings(this.world);
+      this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
+      this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
     }
+    this._refreshPlayerVictorySnapshot();
+
+    if (res.blocFounderNeedsChoice) {
+      this.pendingBlocFounder = {
+        cardId: res.card.id,
+        year,
+        blocId: geoCtx.blocId,
+        blocRank: Number(geoCtx.bloc?.rank ?? 0),
+      };
+      this.acquireAutoPause('bloc-founder', { silent: true });
+    }
+
+    this.draftModal = null;
+    this.releaseAutoPause('draft-modal', { silent: true });
+    this._setLastAction({
+      kind: 'draft_pick',
+      cardId: res.card.id,
+      pillar: res.card.pillar,
+      spent: res.spent,
+      wonderCompleted: res.wonderCompleted,
+      projectStarted: res.projectStarted?.cardId ?? null,
+      blocFounderNeedsChoice: res.blocFounderNeedsChoice,
+    });
     this._emitRender();
-    return { ok: true, level: lvl + 1, cost };
+    return res;
   }
 
-  enactUbi() {
-    if (!this.st || this.st.dead) {
-      this._setLastAction({ kind: 'ubi_fail', reason: 'dead_state' });
-      return {
-        ok: false,
-        reason: 'dead_state',
-        pcCost: UBI_POLICY_COST.pc,
-        treasuryCost: UBI_POLICY_COST.treasury,
-      };
+  /**
+   * Pay escalating reroll cost (2 PC + $8 * (1 + 0.5 * rerollsUsed)) to replace locked draft options.
+   * @param {'tech'|'secret'|'domestic'|'diplomacy'} [pillar]
+   */
+  rerollDraft(pillar) {
+    if (this.screen !== 'game' || !this.st || this.st.dead) {
+      return { ok: false, reason: 'invalid_state', pending: null, spent: { treasury: 0, pc: 0 } };
     }
-    const res = enactUbiPolicy(this.st);
-    const feedback = buildUbiFeedbackMeta(res, this.st);
-    const message = resolveUbiActionMessage(res, this.st);
-    if (!res.ok) {
-      this._setLastAction({
-        kind: 'ubi_fail',
-        reason: res.reason,
-        ...feedback,
+    const targetPillar = pillar || this.draftModal?.pillar;
+    if (!VALID_PILLARS.has(targetPillar)) {
+      return { ok: false, reason: 'invalid_pillar', pending: null, spent: { treasury: 0, pc: 0 } };
+    }
+    const geoCtx = this._buildDraftGeoCtx();
+    const res = rerollPendingDraft(this.st, targetPillar, geoCtx, this._makeActionRng(509));
+    if (res.ok) {
+      const cardMods = deriveCardMods(this.st.ownedCards || []);
+      const check = canDraftPillar(this.st, targetPillar, cardMods, {
+        blocId: geoCtx.blocId,
+        lockSecretDuringProject: false,
       });
-      return { ...res, ...feedback, ...(message ? { message } : {}) };
+      if (this.draftModal && this.draftModal.pillar === targetPillar) {
+        this.draftModal = {
+          open: true,
+          pillar: targetPillar,
+          pending: res.pending,
+          cost: check.cost,
+          canDraft: check.ok,
+          reason: check.reason,
+        };
+      }
+      this._setLastAction({
+        kind: 'draft_reroll',
+        pillar: targetPillar,
+        spent: res.spent,
+        rerollsUsed: res.pending.rerollsUsed,
+      });
+      this._emitRender();
+    } else {
+      this._setLastAction({ kind: 'draft_reroll_fail', pillar: targetPillar, reason: res.reason });
     }
-    this._setLastAction({
-      kind: 'ubi',
-      pcCost: res.pcCost ?? UBI_POLICY_COST.pc,
-      treasuryCost: res.treasuryCost ?? UBI_POLICY_COST.treasury,
-      ...feedback,
-    });
-    if (this.world?.nations?.[this.st.iso3]) {
-      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
-    }
-    this._emitRender();
-    return { ...res, ...feedback, ...(message ? { message } : {}) };
+    return res;
   }
 
-  accelerateSecretProject() {
-    if (!this.st || this.st.dead) {
-      this._setLastAction({ kind: 'rush_fail', reason: 'dead_state' });
-      return {
-        ok: false,
-        reason: 'dead_state',
-        pcCost: RUSH_PROJECT_COST.pc,
-        treasuryCost: RUSH_PROJECT_COST.treasury,
-        cooldownRemaining: 0,
-      };
+  /**
+   * Close the draft modal without clearing `st.pendingDraft` (same-year candidates stay locked).
+   * Releases `'draft-modal'` auto-pause lock and resumes clock if it was running before.
+   */
+  closeDraftModal() {
+    this.draftModal = null;
+    const resumed = this.releaseAutoPause('draft-modal', { silent: true });
+    this._setLastAction({ kind: 'draft_close', resumed });
+    this._emitRender();
+    return { ok: true, resumed };
+  }
+
+  /**
+   * Resolve the pending top-2 bloc choice triggered by drafting `p_bloc_founder`.
+   * @param {'found'|'stay'} choice
+   */
+  resolveBlocFounderChoice(choice) {
+    if (this.screen !== 'game' || !this.st || this.st.dead) {
+      return { ok: false, reason: 'invalid_state' };
     }
-    const res = simAccelerateSecretProject(this.st);
-    const feedback = buildRushFeedbackMeta(res, this.st);
-    const message = resolveRushActionMessage(res, this.st);
-    if (!res.ok) {
-      this._setLastAction({
-        kind: 'rush_fail',
-        ...(res.projectId ? { projectId: res.projectId } : {}),
-        reason: res.reason,
-        ...(res.reason === 'rush_cooldown'
-          ? {
-              cooldownRemaining: res.cooldownRemaining ?? 0,
-              cooldownUntil: res.cooldownUntil ?? 0,
-            }
-          : {}),
-        ...feedback,
-      });
-      return { ...res, ...feedback, ...(message ? { message } : {}) };
+    if (!this.pendingBlocFounder) {
+      return { ok: false, reason: 'no_pending_bloc_founder' };
     }
-    this._setLastAction({
-      kind: 'rush_project',
-      projectId: res.projectId,
-      completed: Boolean(res.completed),
-      progress: res.progress,
-      pcCost: res.pcCost ?? RUSH_PROJECT_COST.pc,
-      treasuryCost: res.treasuryCost ?? RUSH_PROJECT_COST.treasury,
-      cooldownUntil: res.cooldownUntil ?? 0,
-      ...feedback,
-    });
+    if (choice !== 'found' && choice !== 'stay') {
+      return { ok: false, reason: 'invalid_choice' };
+    }
+    const year = Number(this.st.year ?? 2000);
+    const gs = this.world?.geoState || null;
+    const geoCtx = this._buildDraftGeoCtx();
+    const onNews = this.world ? createWorldNewsHandler(this.world, year) : null;
+
+    if (choice === 'stay') {
+      if (geoCtx.bloc && typeof geoCtx.bloc === 'object') {
+        geoCtx.bloc.cohesion = clampNum(Number(geoCtx.bloc.cohesion ?? 0) + 6, 0, 100);
+      }
+      this.st.prestige = clampNum(Number(this.st.prestige ?? 0) + 4, 0, 100);
+    } else if (gs && geoCtx.pIdx >= 0) {
+      const bid = foundNewBloc(gs, geoCtx.pIdx, this._makeActionRng(701), { onNews, year });
+      if (bid) {
+        this.st.customBlocFounded = true;
+        this.st.blocId = bid;
+      }
+    }
+
     if (this.world?.nations?.[this.st.iso3]) {
       syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+      syncGeoToWorld(this.world);
+      refreshRankings(this.world);
+    }
+    this._refreshPlayerVictorySnapshot();
+
+    this.pendingBlocFounder = null;
+    const resumed = this.releaseAutoPause('bloc-founder', { silent: true });
+    this._setLastAction({
+      kind: 'bloc_founder_resolved',
+      choice,
+      blocId: this.st.blocId,
+      resumed,
+    });
+    this._emitRender();
+    return {
+      ok: true,
+      choice,
+      blocId: this.st.blocId,
+      resumed,
+    };
+  }
+
+  /**
+   * Open the strategic actions drawer under the shared auto-pause lock.
+   * @param {'bloc'|'military'|'fiscal'} [tab='bloc']
+   */
+  openStrategicDrawer(tab = 'bloc') {
+    if (this.screen !== 'game' || !this.st || this.st.dead) {
+      return { ok: false, reason: 'invalid_state' };
+    }
+    const safeTab = VALID_STRATEGIC_TABS.has(tab) ? tab : 'bloc';
+    this.acquireAutoPause('strategic-drawer', { silent: true });
+    this.strategicDrawer = { open: true, tab: safeTab };
+    this._setLastAction({ kind: 'strategic_drawer_open', tab: safeTab });
+    this._emitRender();
+    return { ok: true, tab: safeTab };
+  }
+
+  /**
+   * Close the strategic actions drawer and release its shared auto-pause lock.
+   */
+  closeStrategicDrawer() {
+    this.strategicDrawer = null;
+    const resumed = this.releaseAutoPause('strategic-drawer', { silent: true });
+    this._setLastAction({ kind: 'strategic_drawer_close', resumed });
+    this._emitRender();
+    return { ok: true, resumed };
+  }
+
+  /**
+   * Pure precondition/cost/warning/probability preview for one of the 10 strategic actions.
+   * @param {string} actionId
+   * @param {object} [payload]
+   */
+  canExecuteStrategicAction(actionId, payload = {}) {
+    if (!this.st || this.st.dead || !this.world?.geoState) {
+      return {
+        ok: false,
+        reasonKey: 'action.reason.invalid_state',
+        cost: { treasury: 0, pc: 0, swiss: 0, debt: 0 },
+        warnings: [],
+        previewProb: null,
+        modeOptions: [],
+        summitMode: null,
+      };
+    }
+    const cardMods = deriveCardMods(this.st.ownedCards || []);
+    return geoCanExecuteStrategicAction(actionId, this.st, this.world.geoState, payload, cardMods);
+  }
+
+  /**
+   * Execute one of the 10 sim-v3.9 strategic geopolitical / fiscal engineering actions.
+   * Routes news into `world.worldLog`, refreshes bloc & nation rankings, and handles 1.8% nuclear death.
+   * @param {string} actionId
+   * @param {object} [payload]
+   */
+  executeStrategicAction(actionId, payload = {}) {
+    if (this.screen !== 'game' || !this.st || this.st.dead || !this.world?.geoState) {
+      this._setLastAction({ kind: 'strategic_action_fail', actionId, reasonKey: 'action.reason.invalid_state' });
+      return {
+        ok: false,
+        reasonKey: 'action.reason.invalid_state',
+        outcome: 'rejected',
+        logKey: null,
+        logVars: {},
+        deltas: {},
+        playerNuked: false,
+      };
+    }
+    const year = Number(this.st.year ?? 2000);
+    const cardMods = deriveCardMods(this.st.ownedCards || []);
+    if (this.world.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+    }
+    const onNews = createWorldNewsHandler(this.world, year);
+    const res = geoExecuteStrategicAction(
+      actionId,
+      this.st,
+      this.world.geoState,
+      payload,
+      this._makeActionRng(887),
+      onNews,
+      cardMods,
+    );
+    if (!res.ok) {
+      this._setLastAction({ kind: 'strategic_action_fail', actionId, reasonKey: res.reasonKey });
+      return res;
+    }
+
+    this.st.historyLog.push({
+      year,
+      kind: 'strategic_action',
+      actionId,
+      outcome: res.outcome,
+      logKey: res.logKey,
+      logVars: res.logVars,
+    });
+
+    if (res.playerNuked) {
+      this.st.dead = true;
+      this.st.deathReason = 'nuked';
+    }
+
+    if (this.world.nations?.[this.st.iso3]) {
+      syncCountryStateIntoNation(this.world, this.st, this.world.nations[this.st.iso3], true);
+    }
+    syncGeoToWorld(this.world);
+    refreshRankings(this.world);
+    this.st.powerRank = this.world.powerRankMap[this.st.iso3] ?? this.st.powerRank;
+    this.st.prosperityRank = this.world.prosperityRankMap[this.st.iso3] ?? this.st.prosperityRank;
+    this._refreshPlayerVictorySnapshot();
+
+    this._setLastAction({
+      kind: 'strategic_action',
+      actionId,
+      outcome: res.outcome,
+      logKey: res.logKey,
+      logVars: res.logVars,
+      deltas: res.deltas,
+    });
+
+    if (this.st.dead) {
+      this._enterEnd();
+      return res;
     }
     this._emitRender();
-    return { ...res, ...feedback, ...(message ? { message } : {}) };
+    return res;
   }
 
   spendBlackMoney(amount = 8, reasonKey = 'secret.appease', factionId = null) {
@@ -1278,9 +1564,12 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.draftModal = null;
+    this.pendingBlocFounder = null;
+    this.strategicDrawer = null;
 
     if (this.st && this.world) {
-      this.ending = evaluateEnding(this.st, this.world.getWorldCtx(this.st.iso3));
+      this.ending = evaluateEnding(this.st, this.world);
     } else if (this.st) {
       this.ending = evaluateEnding(this.st, {});
     }
@@ -1367,9 +1656,9 @@ export class GameController {
     }
     if (pn && pn.status !== 'active' && !this.st.dead) {
       this.st.dead = true;
-      this.st.deathReason = pn.status === 'fallen' ? 'annexed' : pn.status;
+      this.st.deathReason = pn.status === 'nuked' || pn.status === 'submerged' ? pn.status : 'dissolved';
     }
-    if (targetYear > 2026 && pn) {
+    if (pn) {
       applyPendingPeerSync(this.st, pn, this.world.frontierPerCapita);
     }
 
@@ -1687,6 +1976,9 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.draftModal = null;
+    this.pendingBlocFounder = null;
+    this.strategicDrawer = null;
     this.clearAutoPauseReasons();
 
     applyEraTheme(this.st.year, this.world?.nuclearWinter ?? 0);
@@ -1738,6 +2030,9 @@ export class GameController {
     this.pendingEvent = null;
     this.pendingReflectYear = null;
     this._deferredEvent = null;
+    this.draftModal = null;
+    this.pendingBlocFounder = null;
+    this.strategicDrawer = null;
     this.paused = this.screen === 'end';
 
     applyEraTheme(this.st?.year ?? 2000, this.world?.nuclearWinter ?? 0);
@@ -1871,50 +2166,7 @@ export async function bootstrapWorld2100() {
     return res;
   };
 
-  const emitUbiResultFeedback = (res) => {
-    const msg = res?.message || resolveUbiActionMessage(res, ctrl.st);
-    if (res?.ok) {
-      playSfx('policy_stamp');
-      if (msg) {
-        emitAnchorWarnFloat(appEl, modalRoot, '[data-action="enact-ubi"], [data-policy-menu="tech"]', msg, getLang());
-      }
-    } else if (msg) {
-      const sel = res?.reason === 'insufficient_pc'
-        ? '[data-num-key="pc"]'
-        : (res?.reason === 'insufficient_treasury'
-            ? '[data-num-key="treasury"]'
-            : '[data-action="enact-ubi"], [data-policy-menu="tech"]');
-      emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
-    }
-    return res;
-  };
-
-  const emitRushResultFeedback = (res, targetRect = null) => {
-    const msg = res?.message || resolveRushActionMessage(res, ctrl.st);
-    if (res?.ok) {
-      if (res.completed) {
-        playFx('explosions/firework-burst', targetRect);
-        playSfx('milestone_fanfare');
-      } else {
-        playFx('explosions/plasma-explosion', targetRect);
-        playSfx('tech_upgrade');
-      }
-      if (msg) {
-        const sel = res.completed
-          ? '[data-policy-menu="secretProject"]'
-          : '[data-action="rush-project"], [data-policy-menu="secretProject"]';
-        emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
-      }
-    } else if (msg) {
-      const sel = res?.reason === 'insufficient_pc'
-        ? '[data-num-key="pc"]'
-        : (res?.reason === 'insufficient_treasury'
-            ? '[data-num-key="treasury"]'
-            : '[data-action="rush-project"], [data-policy-menu="secretProject"]');
-      emitAnchorWarnFloat(appEl, modalRoot, sel, msg, getLang());
-    }
-    return res;
-  };
+  const removedActionRes = () => ({ ok: false, reason: 'removed_in_v39' });
 
   const renderNow = () => {
     renderApp(appEl, modalRoot, fxRoot, ctrl.getViewModel(), {
@@ -1970,16 +2222,51 @@ export async function bootstrapWorld2100() {
         if (res?.ok) playSfx('policy_stamp');
         return res;
       },
-      onUpgradeTech: (trackId, targetRect) => {
-        const res = ctrl.upgradeTechTrack(trackId);
+      onUpgradeTech: removedActionRes,
+      onEnactUbi: removedActionRes,
+      onRushProject: removedActionRes,
+      onOpenDraftModal: (pillar) => {
+        playSfx('ui_click');
+        return ctrl.openDraftModal(pillar);
+      },
+      onPickDraftCard: (cardId, opts) => {
+        const res = ctrl.pickDraftCard(cardId, opts);
         if (res?.ok) {
-          playFx('explosions/plasma-explosion', targetRect);
-          playSfx('tech_upgrade');
+          playSfx(
+            res.card?.pillar === 'tech' || res.projectStarted
+              ? 'tech_upgrade'
+              : (res.wonderCompleted ? 'milestone_fanfare' : 'policy_stamp'),
+          );
         }
         return res;
       },
-      onEnactUbi: () => emitUbiResultFeedback(ctrl.enactUbi()),
-      onRushProject: (targetRect) => emitRushResultFeedback(ctrl.accelerateSecretProject(), targetRect),
+      onRerollDraft: (pillar) => {
+        const res = ctrl.rerollDraft(pillar);
+        if (res?.ok) playSfx('ui_click');
+        return res;
+      },
+      onCloseDraftModal: () => {
+        playSfx('ui_click');
+        return ctrl.closeDraftModal();
+      },
+      onResolveBlocFounderChoice: (choice) => {
+        const res = ctrl.resolveBlocFounderChoice(choice);
+        if (res?.ok) playSfx('policy_stamp');
+        return res;
+      },
+      onOpenStrategicDrawer: (tab) => {
+        playSfx('ui_click');
+        return ctrl.openStrategicDrawer(tab);
+      },
+      onCloseStrategicDrawer: () => {
+        playSfx('ui_click');
+        return ctrl.closeStrategicDrawer();
+      },
+      onExecuteStrategicAction: (actionId, payload) => {
+        const res = ctrl.executeStrategicAction(actionId, payload);
+        if (res?.ok) playSfx('policy_stamp');
+        return res;
+      },
       onSpendSwiss: () => emitSwissResultFeedback(ctrl.spendBlackMoney(8, 'secret.cabinet_soothe')),
       onAppeaseFaction: (fid) => emitSwissResultFeedback(ctrl.spendBlackMoney(8, `secret.appease_${fid}`, fid)),
       onOpenWorldMap: () => {

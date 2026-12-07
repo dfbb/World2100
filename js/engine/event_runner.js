@@ -6,8 +6,61 @@
 
 import { makeRng } from '../rng.js';
 import { ALL_EVENTS, EVENTS_BY_ID } from '../data/events/index.js';
-import { applyEffects, addInertia, spendSwissFund, recordHighlight } from './sim.js';
+import { SIM_BALANCE } from '../data/sim_design.js';
+import { SINGULARITY_POWER_MULT } from '../data/techs.js';
+import {
+  EVENT_DELTA_SCALE,
+  applyEffects,
+  addInertia,
+  spendSwissFund,
+  recordHighlight,
+} from './sim.js';
+import { deriveCardMods, stepActiveProject } from './card_draft.js';
 import { claimSingularityBonus } from './world_sim.js';
+
+const WONDER_MAX_QUOTA = SIM_BALANCE.upkeep.WONDER_MAX_QUOTA;
+const ERA3_YEAR = SIM_BALANCE.timeline.ERA3_YEAR;
+const SINGULARITY_MIN_SCIENCE_CARDS = 4;
+
+const SCALED_EFFECT_KEYS = new Set([
+  'economy',
+  'happiness',
+  'liberty',
+  'stability',
+  'tech',
+  'military',
+  'prestige',
+  'ecology',
+  'army',
+  'navy',
+  'intel',
+  'le',
+  'treasury',
+  'swissFund',
+  'swiss',
+  'cumulativeDebt',
+]);
+
+/**
+ * Scale event option numeric deltas by EVENT_DELTA_SCALE.
+ * Note: `gdpMul` and `popMul` in sim.js are already `(effectiveMul - 1)` additive fractional offsets
+ * (applied as `1 + mul`), so multiplying directly scales `(mul - 1)` by EVENT_DELTA_SCALE.
+ * Does NOT scale pc, factionDeltas, flags, onceFired, techTrack, death protections, or chains.
+ */
+function scaleEventDeltas(raw, scale = EVENT_DELTA_SCALE) {
+  if (!raw || typeof raw !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (SCALED_EFFECT_KEYS.has(k) && Number.isFinite(v)) {
+      out[k] = Number((v * scale).toFixed(4));
+    } else if ((k === 'gdpMul' || k === 'popMul') && Number.isFinite(v)) {
+      out[k] = Number((v * scale).toFixed(6));
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 const SEA_LEVEL_WARNING_YEARS = new Set([2035, 2050, 2062]);
 const SEA_LEVEL_SURVIVAL_FLAGS = new Set([
@@ -945,9 +998,18 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   if (pcCost > 0 && Number(st.pc ?? 0) >= pcCost) {
     st.pc = Math.max(0, Number(st.pc ?? 0) - pcCost);
   }
-  const treasuryCost = readNonNegCost(resolved.cost?.treasury);
+  const rawTreasuryCost = readNonNegCost(resolved.cost?.treasury);
+  const treasuryCost = rawTreasuryCost > 0
+    ? Number((rawTreasuryCost * EVENT_DELTA_SCALE).toFixed(2))
+    : 0;
   if (treasuryCost > 0) {
     applyEffects(st, { treasury: -treasuryCost });
+    if (st.victoryAcc && typeof st.victoryAcc === 'object') {
+      st.victoryAcc.fiscalSpentSum = Number(st.victoryAcc.fiscalSpentSum || 0) + treasuryCost;
+      if (year >= ERA3_YEAR) {
+        st.victoryAcc.era3SpentSum = Number(st.victoryAcc.era3SpentSum || 0) + treasuryCost;
+      }
+    }
   }
 
   // Dynamic settlement hook (used by Era 1 targets and conditional branches)
@@ -959,10 +1021,11 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     }
   }
 
-  const effects = {
+  const rawEffects = {
     ...(resolved.effects || {}),
     ...(dynamicPatch?.effects || {}),
   };
+  const scaledEffects = scaleEventDeltas(rawEffects, EVENT_DELTA_SCALE);
   const factions = {
     ...(resolved.factions || {}),
     ...(dynamicPatch?.factions || {}),
@@ -983,13 +1046,22 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   applyEffects(
     st,
     {
-      ...effects,
+      ...scaledEffects,
       ...(setFlags.length ? { addFlags: setFlags } : {}),
       ...(removeFlags.length ? { removeFlags } : {}),
       ...(Object.keys(techLevels).length ? { techTrack: techLevels } : {}),
     },
     factions,
   );
+
+  // Track Era 3 event cash inflow / outflow for fiscal conservation
+  if (year >= ERA3_YEAR && st.victoryAcc && typeof st.victoryAcc === 'object' && Number.isFinite(scaledEffects.treasury)) {
+    if (scaledEffects.treasury > 0) {
+      st.victoryAcc.era3InflowSum = Number(st.victoryAcc.era3InflowSum || 0) + scaledEffects.treasury;
+    } else if (scaledEffects.treasury < 0) {
+      st.victoryAcc.era3SpentSum = Number(st.victoryAcc.era3SpentSum || 0) + (-scaledEffects.treasury);
+    }
+  }
 
   // Sync sea-level survival status onto world nation if present
   for (const f of setFlags) {
@@ -998,18 +1070,71 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     }
   }
 
-  // Wonders & nuclear unlocks
+  // Wonders (respecting 2-wonder quota including activeProject; gently translate overflow)
+  const cardMods = deriveCardMods(st.ownedCards || []);
   const wondersBefore = countWonders(st.wonders);
   const prevSingularity = st.singularityTrack || null;
   const wonders = [
     ...(resolved.addWonders || []),
     ...(dynamicPatch?.addWonders || []),
   ];
+  const translatedWonders = [];
   for (const w of wonders) {
-    st.wonders.add(w);
-    st.flags.add(`${w}_complete`);
-    if ((w === 'space_elevator' || w === 'star_ark') && world?.nations?.[st.iso3]) {
-      world.nations[st.iso3]._survivalSecured = true;
+    const alreadyOwnedOrBuilding = st.wonders.has(w) || st.activeProject?.wonderId === w;
+    const usedQuota = st.wonders.size + (st.activeProject ? 1 : 0);
+    if (!alreadyOwnedOrBuilding && usedQuota < WONDER_MAX_QUOTA) {
+      st.wonders.add(w);
+      st.flags.add(`${w}_complete`);
+      if ((w === 'space_elevator' || w === 'star_ark') && world?.nations?.[st.iso3]) {
+        world.nations[st.iso3]._survivalSecured = true;
+      }
+      if (w === 'star_ark' && world && typeof world === 'object') {
+        const starTaken = world.singularityStarArk != null
+          || world.singularityHolders?.starArk != null
+          || world.geoState?.singularityStarArk != null;
+        if (!starTaken) {
+          world.singularityStarArk = st.iso3;
+          if (!world.singularityHolders) {
+            world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+          }
+          world.singularityHolders.starArk = st.iso3;
+          if (world.geoState) {
+            world.geoState.singularityStarArk = st.iso3;
+          }
+        }
+      }
+    } else {
+      // Gently translate overflow/duplicate wonder without exceeding quota
+      applyEffects(st, { prestige: 4, tech: 4 });
+      let projectAdvanced = false;
+      if (st.activeProject && typeof st.activeProject === 'object') {
+        const totalYears = Math.max(1, Number(st.activeProject.totalYears ?? 1));
+        const prevLeft = Math.max(1, Number(st.activeProject.yearsLeft ?? totalYears));
+        const nextLeft = Math.max(0, prevLeft - 1);
+        const curProg = Number.isFinite(st.activeProject.progress)
+          ? st.activeProject.progress
+          : ((totalYears - prevLeft) / totalYears) * 100;
+        const nextProg = Math.min(100, curProg + (100 / totalYears));
+        if (nextLeft <= 0 || nextProg >= 100 - 1e-6) {
+          st.activeProject.progress = 100;
+          st.activeProject.yearsLeft = 0;
+          stepActiveProject(st, cardMods, world);
+        } else {
+          st.activeProject.yearsLeft = nextLeft;
+          st.activeProject.progress = nextProg;
+        }
+        projectAdvanced = true;
+      }
+      translatedWonders.push(w);
+      st.historyLog.push({
+        year,
+        kind: 'wonder_translated',
+        wonderId: w,
+        eventId: ev.id,
+        reason: alreadyOwnedOrBuilding ? 'already_owned' : 'quota_reached',
+        compensation: { prestige: 4, tech: 4 },
+        projectAdvanced,
+      });
     }
   }
   const addedWonder = countWonders(st.wonders) > wondersBefore;
@@ -1020,18 +1145,34 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     st.flags.add('nuke_complete');
   }
 
-  // Exclusive SingularityBonus claim
+  // Exclusive SingularityBonus claim: NEVER push into st.wonders; require science>=4 cards & standard 4x mult
   let singularityClaimed = false;
+  let singularityTranslated = false;
   const singularity = resolved.claimSingularity || dynamicPatch?.claimSingularity;
-  if (singularity && world?.nations?.[st.iso3]) {
-    const mult = singularity.mult ?? 4;
-    singularityClaimed = claimSingularityBonus(world, st.iso3, singularity.track, mult);
-    if (singularityClaimed) {
-      const wn = world.nations[st.iso3];
-      st.singularityTrack = singularity.track;
-      st.singularityMult = wn.singularityMult;
-      const wonderId = singularity.track === 'agi' ? 'agi_dominance' : 'superhuman_legion';
-      st.wonders.add(wonderId);
+  if (singularity) {
+    const track = singularity.track;
+    const sciPicks = Number(cardMods.axisPickCounts?.science ?? 0);
+    const geoProp = track === 'agi' ? 'singularityAgi' : 'singularitySuperhuman';
+    const slotHolder = world?.singularityHolders?.[track] ?? world?.geoState?.[geoProp] ?? null;
+    const slotFree = slotHolder == null;
+    if (sciPicks >= SINGULARITY_MIN_SCIENCE_CARDS && slotFree && world?.nations?.[st.iso3]) {
+      singularityClaimed = claimSingularityBonus(world, st.iso3, track, SINGULARITY_POWER_MULT);
+      if (singularityClaimed) {
+        st.singularityTrack = track;
+        st.singularityMult = SINGULARITY_POWER_MULT;
+      }
+    }
+    if (!singularityClaimed) {
+      applyEffects(st, { tech: 6, prestige: 4 });
+      singularityTranslated = true;
+      st.historyLog.push({
+        year,
+        kind: 'singularity_translated',
+        track,
+        eventId: ev.id,
+        reason: sciPicks < SINGULARITY_MIN_SCIENCE_CARDS ? 'insufficient_science_cards' : 'slot_unavailable',
+        compensation: { tech: 6, prestige: 4 },
+      });
     }
   }
 
@@ -1040,9 +1181,11 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   if (worldEffects && world && typeof world === 'object') {
     if (Number.isFinite(worldEffects.nuclearWinterDelta)) {
       world.nuclearWinter = Math.max(0, Math.min(100, Number(world.nuclearWinter ?? 0) + worldEffects.nuclearWinterDelta));
+      if (world.geoState) world.geoState.nuclearWinter = world.nuclearWinter;
     }
     if (Number.isFinite(worldEffects.doomsdayDelta)) {
       world.doomsdayClock = Math.max(5, Math.min(100, Number(world.doomsdayClock ?? 15) + worldEffects.doomsdayDelta));
+      if (world.geoState) world.geoState.doomsdayClock = world.doomsdayClock;
     }
   }
 
@@ -1055,7 +1198,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     }
   }
 
-  // Enqueue causal inertia with origin attribution key
+  // Enqueue causal inertia with origin attribution key (numeric deltas scaled by EVENT_DELTA_SCALE; factionDeltas unscaled)
   const originTitleKey = `${ev.id}.options.${resolved.key}.originTitle`;
   const inertiaList = [
     ...(resolved.inertia || []),
@@ -1069,7 +1212,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
       originYear: year,
       originKey: item.originKey || `${ev.id}.${resolved.key}`,
       originTitle: item.originTitle || originTitleKey,
-      deltas: item.deltas || {},
+      deltas: scaleEventDeltas(item.deltas || {}, EVENT_DELTA_SCALE),
       factionDeltas: item.factionDeltas || {},
     });
     inertiaAdded += 1;
@@ -1121,5 +1264,8 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
     chainsScheduled,
     scandalTriggered,
     singularityClaimed,
+    singularityTranslated,
+    translatedWonders,
+    scaledTreasuryCost: treasuryCost,
   };
 }

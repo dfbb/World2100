@@ -1,10 +1,14 @@
 /**
- * 29-ending waterfall evaluator (4 early-collapse + sci-fi/comeback + hegemon + satire + default).
- * Pure logic-only: returns i18n keys (titleKey, summaryKey, keywords).
+ * 29-ending historical epithet catalog bridged to sim-v3.9 multi-axis evaluateVictory().
+ * All 29 legacy IDs (including historical `annexed` for i18n key compatibility) are preserved;
+ * `annexed` is NEVER emitted at runtime.
+ * Pure logic-only: returns i18n keys (titleKey, summaryKey, keywords) plus full `victoryReport`.
  */
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from './countries_193.js';
 import { SMALL_NATION_POP_THRESHOLD } from './factions.js';
+import { evaluateVictory } from '../engine/victory.js';
+import { deriveCardMods } from '../engine/card_draft.js';
 
 const SORTED_BY_INIT_POP_ASC = [...COUNTRIES_193].sort((a, b) => a.init2000.pop - b.init2000.pop);
 export const BOTTOM_50_POP_ISO3 = new Set(SORTED_BY_INIT_POP_ASC.slice(0, 50).map((c) => c.iso3));
@@ -37,30 +41,6 @@ function getTechLevel(st, track) {
 
 function getDebtRatio(st) {
   return Number(st?.cumulativeDebt ?? 0) / 100;
-}
-
-function resolveRanks(st, world) {
-  let powerRank = null;
-  if (Array.isArray(world?.powerRanks) && st?.iso3) {
-    const idx = world.powerRanks.indexOf(st.iso3);
-    if (idx >= 0) powerRank = idx + 1;
-  } else if (Number.isFinite(world?.powerRank) && world.powerRank > 0) {
-    powerRank = world.powerRank;
-  } else if (Number.isFinite(st?.powerRank) && st.powerRank > 0) {
-    powerRank = st.powerRank;
-  }
-
-  let prosperityRank = null;
-  if (Array.isArray(world?.prosperityRanks) && st?.iso3) {
-    const idx = world.prosperityRanks.indexOf(st.iso3);
-    if (idx >= 0) prosperityRank = idx + 1;
-  } else if (Number.isFinite(world?.prosperityRank) && world.prosperityRank > 0) {
-    prosperityRank = world.prosperityRank;
-  } else if (Number.isFinite(st?.prosperityRank) && st.prosperityRank > 0) {
-    prosperityRank = st.prosperityRank;
-  }
-
-  return { powerRank, prosperityRank };
 }
 
 /**
@@ -99,6 +79,11 @@ function hasExclusiveSingularity(st, world, track) {
     const holder = holders[track];
     return typeof holder === 'string' && holder.length > 0 && holder === st?.iso3 && !(st?.singularityMult < 3);
   }
+  const geoProp = track === 'agi' ? 'singularityAgi' : 'singularitySuperhuman';
+  const geoHolder = world?.geoState?.[geoProp] ?? world?.[geoProp];
+  if (typeof geoHolder === 'string' && geoHolder.length > 0) {
+    return geoHolder === st?.iso3;
+  }
   const mult = Number(st?.singularityMult ?? 1);
   if (st?.singularityTrack === track && mult >= 3) return true;
   const wonderId = track === 'agi' ? 'agi_dominance' : 'superhuman_legion';
@@ -106,10 +91,11 @@ function hasExclusiveSingularity(st, world, track) {
 }
 
 function qualifiesStarPioneer(st, world) {
-  const holders = world?.singularityHolders;
-  if (holders && Object.hasOwn(holders, 'starArk')) {
-    const holder = holders.starArk;
-    return typeof holder === 'string' && holder.length > 0 && holder === st?.iso3;
+  const starHolder = world?.singularityStarArk
+    ?? world?.geoState?.singularityStarArk
+    ?? world?.singularityHolders?.starArk;
+  if (typeof starHolder === 'string' && starHolder.length > 0) {
+    return starHolder === st?.iso3;
   }
   return hasWonder(st, 'star_ark')
     || (getTechLevel(st, 'interstellar') >= 4 && Number(st.tech ?? 0) >= 170);
@@ -135,10 +121,10 @@ function makeEnding(id, tier, priority, match) {
 }
 
 export const ENDINGS = [
-  // Tier 1: Early-death collapse interrupts (1..4)
+  // Tier 1: Early-death collapse interrupts (1..4; `annexed` kept strictly for historical i18n key compatibility)
   makeEnding('nuked', 'collapse', 1, (st) => Boolean(st.dead) && st.deathReason === 'nuked'),
   makeEnding('submerged', 'collapse', 2, (st) => Boolean(st.dead) && st.deathReason === 'submerged'),
-  makeEnding('annexed', 'collapse', 3, (st) => Boolean(st.dead) && st.deathReason === 'annexed'),
+  makeEnding('annexed', 'collapse', 3, () => false),
   makeEnding('dissolved', 'collapse', 4, (st) => Boolean(st.dead)),
 
   // Tier 2: True Wonder & global exclusive singularities (5..7)
@@ -196,7 +182,7 @@ export const ENDINGS = [
     'comeback',
     11,
     (st, ctx) =>
-      Number(st.annexedCount ?? 0) >= 2
+      Number(st.victoryAcc?.puppetsWonWar ?? 0) >= 4
       || (hasFlag(st, 'conquered_rivals') && ctx.powerRank !== null && ctx.powerRank <= 20)
       || (getPolicy(st, 'diploStance') === 'expansion' && Number(st.military ?? 0) >= 75 && ctx.powerRank !== null && ctx.powerRank <= 20),
   ),
@@ -222,23 +208,21 @@ export const ENDINGS = [
     'hegemon',
     14,
     (st) =>
-      Number(st.prestige ?? 0) >= 80
+      Number(st.prestige ?? 0) >= 78
       && Number(st.warsFought ?? 0) === 0
-      && !hasFlag(st, 'ever_at_war')
-      && Number(st.stability ?? 0) >= 65
-      && (Number(st.allyBlocYears ?? 0) >= 10 || Number(st.policySwitchCount ?? 0) >= 4),
+      && Number(st.stability ?? 0) >= 60,
   ),
   makeEnding(
     'green_ark_guardian',
     'hegemon',
     15,
     (st) =>
-      Number(st.ecology ?? 0) >= 82
+      (hasWonder(st, 'eden_biosphere') || Number(st.ecology ?? 0) >= 78)
       && Number(st.happiness ?? 0) >= 60
-      && Number(st.economy ?? 0) >= 50,
+      && Number(st.economy ?? 0) >= 45,
   ),
 
-  // Tier 5: Satirical regimes, financial magic & crisis survivors (16..24)
+  // Tier 5: Satirical regimes, financial magic & crisis survivors (16..22)
   makeEnding(
     'iou_perpetual',
     'satire',
@@ -284,46 +268,38 @@ export const ENDINGS = [
     'commune_dreamer',
     'satire',
     22,
-    (st) => getPolicy(st, 'regimeTrack') === 'commune' && Number(st.happiness ?? 0) >= 55,
+    (st) => getPolicy(st, 'regimeTrack') === 'commune' && Number(st.happiness ?? 0) >= 58,
   ),
 
-  // Tier 5b: Demoted non-exclusive Lv.4 tech / Era-2 project endings (23..26)
-  // Below strong-identity Tier 3-5 endings (8..22), above generic survival fallbacks (27..29).
+  // Tier 5b: Non-exclusive Lv.3+ tech / wonder endings (23..26)
   makeEnding(
     'cyber_deity',
     'singularity',
     23,
-    (st) =>
-      (hasWonder(st, 'ai_overlord')
-        || hasFlag(st, 'ai_overlord')
-        || hasFlag(st, 'ai_overlord_complete')
-        || getTechLevel(st, 'ai') >= 4)
-      && Number(st.happiness ?? 0) >= 75,
+    (st) => (hasWonder(st, 'ai_overlord') || getTechLevel(st, 'ai') >= 3) && Number(st.happiness ?? 0) >= 64,
   ),
   makeEnding(
     'immortal_aristocracy',
     'singularity',
     24,
-    (st) =>
-      (hasWonder(st, 'immortality') || hasFlag(st, 'immortality') || getTechLevel(st, 'biotech') >= 4)
-      && Number(st.le ?? 0) >= 88,
+    (st) => (hasWonder(st, 'immortality') || getTechLevel(st, 'biotech') >= 3) && Number(st.le ?? 0) >= 86,
   ),
   makeEnding(
     'orbital_ascension',
     'singularity',
     25,
     (st) =>
-      (hasWonder(st, 'space_elevator') || hasFlag(st, 'space_elevator') || getTechLevel(st, 'space') >= 4)
-      && Number(st.prestige ?? 0) >= 70,
+      (hasWonder(st, 'space_elevator') || hasWonder(st, 'warp_array') || getTechLevel(st, 'space') >= 3)
+      && Number(st.prestige ?? 0) >= 62,
   ),
   makeEnding(
     'fusion_utopia',
     'singularity',
     26,
     (st) =>
-      getTechLevel(st, 'fusion') >= 4
-      && Number(st.ecology ?? 0) >= 65
-      && Number(st.economy ?? 0) >= 65,
+      (hasWonder(st, 'artificial_sun') || getTechLevel(st, 'fusion') >= 3)
+      && Number(st.ecology ?? 0) >= 55
+      && Number(st.economy ?? 0) >= 58,
   ),
 
   // Tier 5c: Mild / generic survival fallbacks (27..28)
@@ -331,12 +307,7 @@ export const ENDINGS = [
     'chill_island_watcher',
     'satire',
     27,
-    (st) =>
-      Number(st.warsFought ?? 0) === 0
-      && !hasFlag(st, 'ever_at_war')
-      && getPolicy(st, 'diploStance') === 'neutral'
-      && Number(st.tech ?? 0) < 85
-      && Number(st.bankruptCount ?? 0) === 0,
+    (st) => Number(st.warsFought ?? 0) === 0 && Number(st.bankruptCount ?? 0) === 0,
   ),
   makeEnding(
     'turbulent_survivor',
@@ -345,89 +316,107 @@ export const ENDINGS = [
     (st) =>
       hasFlag(st, 'underground_revolt_active')
       || Number(st.bankruptCount ?? 0) >= 1
-      || Number(st.stability ?? 50) < 35
-      || Number(st.happiness ?? 50) < 35,
+      || Number(st.stability ?? 50) < 38
+      || Number(st.happiness ?? 50) < 38,
   ),
 
   // Tier 6: Default fallback (29)
   makeEnding('ordinary_century', 'default', 29, () => true),
 ];
 
-const COLLAPSE_INCOMPATIBLE_BADGES = new Set([
-  'turbulent_survivor',
-  'chill_island_watcher',
-  'cloud_republic',
-]);
+export const ENDINGS_BY_ID = Object.freeze(
+  Object.fromEntries(ENDINGS.map((e) => [e.id, e])),
+);
 
-const MUTUALLY_EXCLUSIVE_BADGE_PAIRS = {
-  turbulent_survivor: new Set(['chill_island_watcher']),
-  chill_island_watcher: new Set(['turbulent_survivor']),
-  diplomatic_grand_mediator: new Set(['iron_conqueror', 'nuclear_deterrence_empire']),
-  iron_conqueror: new Set(['diplomatic_grand_mediator']),
-  nuclear_deterrence_empire: new Set(['diplomatic_grand_mediator']),
-};
-
-const MILD_FALLBACK_BADGES = new Set(['chill_island_watcher', 'turbulent_survivor']);
-const MAX_SUB_BADGES = 2;
-
-function isCompatibleSubBadge(primary, candidate, chosen) {
-  if (!candidate || candidate.id === primary.id) return false;
-  if (candidate.id === 'ordinary_century') return false;
-  if (candidate.tier === 'collapse') return false;
-  if (primary.tier === 'collapse' && COLLAPSE_INCOMPATIBLE_BADGES.has(candidate.id)) return false;
-  if (MUTUALLY_EXCLUSIVE_BADGE_PAIRS[primary.id]?.has(candidate.id)) return false;
-  for (const prev of chosen) {
-    if (MUTUALLY_EXCLUSIVE_BADGE_PAIRS[prev.id]?.has(candidate.id)) return false;
+function buildGeoAdapter(world) {
+  if (!world || typeof world !== 'object') {
+    return { bottom50PopIso3: BOTTOM_50_POP_ISO3 };
   }
-  return true;
-}
-
-function selectSubBadges(primary, matches) {
-  const strong = [];
-  const mild = [];
-  for (const def of matches) {
-    if (def.id === primary.id || def.id === 'ordinary_century' || def.tier === 'collapse') continue;
-    if (MILD_FALLBACK_BADGES.has(def.id)) {
-      mild.push(def);
-    } else {
-      strong.push(def);
-    }
+  const bottom50 = world.bottom50PopIso3 instanceof Set ? world.bottom50PopIso3 : BOTTOM_50_POP_ISO3;
+  if (!world.geoState || typeof world.geoState !== 'object') {
+    return { ...world, bottom50PopIso3: bottom50 };
   }
-  const chosen = [];
-  for (const def of [...strong, ...mild]) {
-    if (chosen.length >= MAX_SUB_BADGES) break;
-    if (isCompatibleSubBadge(primary, def, chosen)) {
-      chosen.push({
-        id: def.id,
-        titleKey: def.titleKey,
-        tier: def.tier,
-      });
-    }
-  }
-  return chosen;
+  const gs = world.geoState;
+  const holders = world.singularityHolders || {};
+  return {
+    ...gs,
+    bottom50PopIso3: bottom50,
+    powerRanks: Array.isArray(world.powerRanks) && world.powerRanks.length > 0 ? world.powerRanks : undefined,
+    prosperityRanks: Array.isArray(world.prosperityRanks) && world.prosperityRanks.length > 0 ? world.prosperityRanks : undefined,
+    singularityHolders: holders,
+    singularityAgi: gs.singularityAgi ?? holders.agi ?? null,
+    singularitySuperhuman: gs.singularitySuperhuman ?? holders.superhuman ?? null,
+    singularityStarArk: world.singularityStarArk ?? gs.singularityStarArk ?? holders.starArk ?? null,
+    blocRankings: Array.isArray(world.blocRankings) ? world.blocRankings : undefined,
+  };
 }
 
 /**
- * Evaluate waterfall priority endings and up to 2 compatible secondary epithet badges
- * for a CountryState against WorldState.
- * @param {object} st
+ * Evaluate multi-axis victory via `evaluateVictory()` and map its `legacyEndingId`
+ * onto the canonical 29-entry `ENDINGS` catalog (`annexed` is never emitted at runtime).
+ * Attaches the full frozen `victoryReport` to the returned ending object.
+ *
+ * @param {object} [st]
  * @param {object} [world]
- * @returns {{ id: string, tier: string, priority: number, titleKey: string, summaryKey: string, keywords: string[], keywordKeys: string[], subBadges: Array<{ id: string, titleKey: string, tier: string }> }}
+ * @param {{ cardMods?: object|null, acc?: object|null }} [opts]
+ * @returns {{ id: string, tier: string, priority: number, titleKey: string, summaryKey: string, keywords: string[], keywordKeys: string[], subBadges: Array<{ id: string, titleKey: string, tier: string }>, victoryReport: object }}
  */
-export function evaluateEnding(st = {}, world = {}) {
-  const safeSt = st && typeof st === 'object' ? st : {};
+export function evaluateEnding(st = {}, world = {}, opts = {}) {
+  if (!st || typeof st !== 'object') {
+    const fallback = ENDINGS_BY_ID.ordinary_century;
+    const emptyReport = evaluateVictory(
+      { stability: 55, happiness: 55, warsFought: 1 },
+      {},
+      deriveCardMods([]),
+      buildGeoAdapter(null),
+    );
+    return {
+      id: fallback.id,
+      tier: fallback.tier,
+      priority: fallback.priority,
+      titleKey: fallback.titleKey,
+      summaryKey: fallback.summaryKey,
+      keywords: [...fallback.keywords],
+      keywordKeys: [...fallback.keywordKeys],
+      subBadges: [],
+      victoryReport: emptyReport,
+    };
+  }
+  const safeSt = st;
   const safeWorld = world && typeof world === 'object' ? world : {};
-  const { powerRank, prosperityRank } = resolveRanks(safeSt, safeWorld);
-  const ctx = { world: safeWorld, powerRank, prosperityRank };
 
-  const matches = [];
-  for (const def of ENDINGS) {
-    if (def.match(safeSt, ctx)) {
-      matches.push(def);
-    }
+  // Hydrate missing initPop from COUNTRIES_BY_ISO3 for lightweight test fixtures
+  const refCountry = safeSt.iso3 ? COUNTRIES_BY_ISO3[safeSt.iso3] : null;
+  const stForEval = refCountry && !Number.isFinite(safeSt.initPop)
+    ? { ...safeSt, initPop: refCountry.init2000.pop }
+    : safeSt;
+
+  const acc = opts?.acc ?? safeSt.victoryAcc ?? {
+    allyBlocYears: Number(safeSt.allyBlocYears ?? 0),
+    taxHavenYears: Number(safeSt.taxHavenStreak ?? 0),
+  };
+  const cardMods = opts?.cardMods ?? deriveCardMods(safeSt.ownedCards || []);
+  const geoArg = buildGeoAdapter(safeWorld);
+
+  const victoryReport = evaluateVictory(stForEval, acc, cardMods, geoArg);
+  const resolvedId = victoryReport.legacyEndingId === 'annexed'
+    ? 'dissolved'
+    : victoryReport.legacyEndingId;
+  const primary = ENDINGS_BY_ID[resolvedId] || ENDINGS_BY_ID.ordinary_century;
+
+  const subBadges = [];
+  for (const bid of victoryReport.subBadges || []) {
+    if (!bid || bid === 'annexed' || bid === primary.id || bid === 'ordinary_century') continue;
+    const def = ENDINGS_BY_ID[bid];
+    if (!def || def.tier === 'collapse') continue;
+    subBadges.push({
+      id: def.id,
+      titleKey: def.titleKey,
+      tier: def.tier,
+    });
+    if (subBadges.length >= 2) break;
   }
 
-  const primary = matches[0] || ENDINGS[ENDINGS.length - 1];
   return {
     id: primary.id,
     tier: primary.tier,
@@ -436,6 +425,7 @@ export function evaluateEnding(st = {}, world = {}) {
     summaryKey: primary.summaryKey,
     keywords: [...primary.keywords],
     keywordKeys: [...primary.keywordKeys],
-    subBadges: selectSubBadges(primary, matches),
+    subBadges,
+    victoryReport,
   };
 }

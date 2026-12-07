@@ -1,15 +1,30 @@
 /**
- * Declarative causal DAG edges and 16 cross-slot synergy/anti-synergy evaluators.
+ * Declarative causal DAG edges and 6 attenuated cross-slot synergy rules
+ * aligned with sim/engine.py:997-1048 (sim-v3.9).
+ *
+ * NOTE: TECH_TRACKS.passiveDeltasPerLevel annual yield is intentionally DISABLED
+ * here so tech levels never double-stack with the 112 drafted cards.
  * Compiled statically at initialization without dynamic code evaluation.
  */
 
 import { TECH_TRACKS, TECH_TRACK_IDS } from './techs.js';
 import { REGIME_DEFS } from './factions.js';
+import { SIM_BALANCE, SIM_POLICIES } from './sim_design.js';
+
+const FISCAL = SIM_BALANCE.fiscal;
 
 export const WORLD_VAULT_MIN_STREAK = 2;
 export const WORLD_VAULT_MIN_PRESTIGE = 35;
 export const WORLD_VAULT_MAX_DEBT = 60;
-export const ALLIED_RD_TECH_DISCOUNT = 0.20;
+export const TAX_HAVEN_OECD_START_STREAK = FISCAL.TAX_HAVEN_OECD_START_STREAK;
+export const TAX_HAVEN_OECD_DECAY_PER_YEAR = FISCAL.TAX_HAVEN_OECD_DECAY_PER_YEAR;
+export const TAX_HAVEN_OECD_MAX_DECAY = FISCAL.TAX_HAVEN_OECD_MAX_DECAY;
+export const SCANDAL_COOLDOWN_YEARS = FISCAL.SWISS_COOLDOWN_YEARS;
+export const SCANDAL_SCALE_STEP = FISCAL.SCANDAL_SCALE_STEP;
+export const SCANDAL_MAX_SCALE = FISCAL.SCANDAL_MAX_SCALE;
+
+/** @deprecated Kept for Wave 4 UI import compatibility until policy_brief.js upgrades. */
+export const ALLIED_RD_TECH_DISCOUNT = 0;
 
 const DELTA_KEYS = [
   'economy',
@@ -21,7 +36,17 @@ const DELTA_KEYS = [
   'prestige',
   'ecology',
   'treasury',
+  'swissFund',
+  'army',
+  'navy',
+  'intel',
 ];
+
+function clamp(val, min, max) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return min;
+  return Math.max(min, Math.min(max, num));
+}
 
 function createEmptyDeltas() {
   return {
@@ -34,12 +59,31 @@ function createEmptyDeltas() {
     prestige: 0,
     ecology: 0,
     treasury: 0,
+    swissFund: 0,
+    army: 0,
+    navy: 0,
+    intel: 0,
   };
+}
+
+function normalizePolicyMap(sourceMap) {
+  const out = {};
+  for (const [choiceId, raw] of Object.entries(sourceMap || {})) {
+    const entry = {};
+    for (const [k, v] of Object.entries(raw || {})) {
+      if (!Number.isFinite(v)) continue;
+      const mapped = k === 'swiss' ? 'swissFund' : k;
+      entry[mapped] = (entry[mapped] ?? 0) + v;
+    }
+    out[choiceId] = entry;
+  }
+  return out;
 }
 
 function addDeltas(target, source) {
   if (!source) return;
-  for (const [k, v] of Object.entries(source)) {
+  for (const [rawKey, v] of Object.entries(source)) {
+    const k = rawKey === 'swiss' ? 'swissFund' : rawKey;
     if (k in target && Number.isFinite(v)) {
       target[k] += v;
     }
@@ -92,122 +136,62 @@ function hasFlag(st, flag) {
   return hasSetEntry(st?.flags, flag);
 }
 
-function hasWonder(st, wonder) {
-  return hasSetEntry(st?.wonders, wonder);
-}
-
-function hasProjectOrWonder(st, projectId) {
-  return (
-    getPolicy(st, 'secretProject') === projectId
-    || hasWonder(st, projectId)
-    || hasFlag(st, projectId)
-  );
-}
-
-function hasNukeSecretEntry(st) {
-  if (!Array.isArray(st?.secretLedger)) return false;
-  return st.secretLedger.some(
-    (entry) => entry && (entry.type === 'nuke' || entry.project === 'nuke' || entry.kind === 'nuke'),
-  );
-}
-
 /**
- * Declarative metric-to-metric causal edges.
- * Each edge descriptor specifies source metric, response curve, slope, and target metric.
+ * Declarative metric-to-metric causal edges aligned with sim/engine.py:997-1011.
  */
 export const METRIC_CAUSAL_EDGES = [
   { id: 'econ_to_happy', from: 'economy', kind: 'linear', pivot: 50, slope: 0.04, to: 'happiness' },
-  { id: 'econ_to_treasury', from: 'economy', kind: 'linear', pivot: 50, slope: 0.15, to: 'treasury' },
+  { id: 'econ_to_treasury', from: 'economy', kind: 'linear', pivot: 50, slope: 0.14, to: 'treasury' },
   { id: 'stab_to_econ', from: 'stability', kind: 'linear', pivot: 50, slope: 0.04, to: 'economy' },
-  { id: 'tech_to_econ', from: 'tech', kind: 'linear_capped', pivot: 40, cap: 120, slope: 0.03, to: 'economy' },
+  { id: 'tech_to_econ', from: 'tech', kind: 'linear_capped', pivot: 40, cap: 120, slope: 0.025, to: 'economy' },
   { id: 'prestige_to_econ', from: 'prestige', kind: 'linear', pivot: 50, slope: 0.02, to: 'economy' },
   { id: 'ecol_low_to_happy', from: 'ecology', kind: 'below', threshold: 35, slope: -0.08, to: 'happiness' },
   { id: 'ecol_high_to_happy', from: 'ecology', kind: 'above', threshold: 60, slope: 0.03, to: 'happiness' },
-  { id: 'lib_low_to_stab', from: 'liberty', kind: 'below', threshold: 25, slope: -0.12, to: 'stability' },
-  { id: 'happy_low_to_stab', from: 'happiness', kind: 'below', threshold: 30, slope: -0.10, to: 'stability' },
-  { id: 'mil_upkeep', from: 'military', kind: 'above', threshold: 40, slope: -0.05, to: 'treasury' },
+  { id: 'lib_low_to_stab', from: 'liberty', kind: 'below', threshold: 25, slope: -0.045, to: 'stability' },
+  { id: 'happy_low_to_stab', from: 'happiness', kind: 'below', threshold: 30, slope: -0.065, to: 'stability' },
+  { id: 'mil_upkeep', from: 'military', kind: 'above', threshold: 45, slope: -0.032, to: 'treasury' },
 ];
 
 /**
- * Declarative annual policy slot effects.
+ * Declarative annual policy slot effects driven directly from SIM_POLICIES.
+ * (No `secretProject` slot in sim-v3.9.)
  */
 export const POLICY_CAUSAL_EFFECTS = {
-  budgetFocus: {
-    balanced: { stability: 0.4, treasury: 1 },
-    industry: { economy: 1.4, ecology: -1.1, treasury: 2 },
-    tech_gamble: { tech: 1.8, economy: 0.4, treasury: -3 },
-    welfare: { happiness: 1.5, stability: 0.5, treasury: -4 },
-    military: { military: 1.8, prestige: 0.5, economy: 0.15, tech: 0.35, happiness: -0.25, treasury: -2.0 },
-    tax_haven: { economy: 0.8, prestige: -0.5, stability: -0.2, treasury: 3 },
-  },
-  diploStance: {
-    neutral: { stability: 0.5, prestige: 0.4, treasury: 1 },
-    ally_bloc: { prestige: 0.7, military: 0.4, liberty: 0.2, treasury: -0.5 },
-    wolf_diplomacy: { prestige: -0.6, military: 0.7, stability: 0.2 },
-    expansion: { military: 1.0, prestige: -0.7, stability: -0.2, treasury: -1.0 },
-    isolation: { stability: 0.4, prestige: -1.0, economy: -0.9, tech: -0.5 },
-  },
+  budgetFocus: normalizePolicyMap(SIM_POLICIES.BUDGET_EFFECTS),
+  diploStance: normalizePolicyMap(SIM_POLICIES.DIPLO_EFFECTS),
   regimeTrack: Object.fromEntries(
     Object.entries(REGIME_DEFS).map(([id, def]) => [id, { ...def.deltas }]),
   ),
-  secretProject: {
-    none: {},
-    nuke: { military: 0.6, prestige: -0.4, treasury: -3 },
-    space_elevator: { tech: 0.6, prestige: 0.8, treasury: -4 },
-    immortality: { tech: 0.5, happiness: -0.2, treasury: -4 },
-    ai_overlord: { tech: 1.0, liberty: -0.7, treasury: -3 },
-    star_ark: { tech: 1.2, prestige: 1.2, treasury: -6 },
-  },
 };
 
 /**
- * 16 cross-slot synergy / anti-synergy rules (Spec 5.2 + multi-route tech financing wave).
- * Every rule is satisfiable simultaneously (no same-slot exclusions).
+ * Compute attenuated `world_vault` (tax_haven + neutral) deltas with OECD diminishing returns
+ * starting at streak 8 (0.18/yr up to 3.4, mitigated up to 70% by `mods.oecd_shield`).
+ * Matches sim/engine.py:1023-1031.
+ * @param {object} st
+ * @param {object|null} [cardMods]
+ * @returns {{ treasury: number, economy: number, prestige?: number }}
+ */
+export function computeWorldVaultDeltas(st, cardMods = null) {
+  const streak = Math.max(0, getNumber(st, 'taxHavenStreak', 0));
+  const oecdExcess = Math.max(0, streak - TAX_HAVEN_OECD_START_STREAK);
+  const rawDecay = Math.min(TAX_HAVEN_OECD_MAX_DECAY, oecdExcess * TAX_HAVEN_OECD_DECAY_PER_YEAR);
+  const shieldRaw = cardMods?.mods?.oecd_shield ?? cardMods?.oecd_shield ?? st?.oecdShield ?? 0;
+  const shield = clamp(shieldRaw, 0, 0.70);
+  const oecdDecay = rawDecay * (1 - shield);
+  const treasury = Number(Math.max(0.4, 3.6 - oecdDecay).toFixed(4));
+  const out = { treasury, economy: 0.7 };
+  if (oecdExcess >= 6) {
+    out.prestige = -0.45;
+  }
+  return out;
+}
+
+/**
+ * 6 attenuated cross-slot synergy / anti-synergy rules matching sim/engine.py:1022-1048.
+ * Every rule keeps `{ id, positive, when, deltas, factionDeltas }` shape for UI compatibility.
  */
 export const SYNERGY_RULES = [
-  {
-    id: 'fiscal_black_hole',
-    positive: false,
-    when: (st) =>
-      getPolicy(st, 'budgetFocus') === 'tax_haven'
-      && (getPolicy(st, 'regimeTrack') === 'commune' || hasFlag(st, 'universal_welfare')),
-    deltas: { treasury: -10, economy: -1.5, stability: -1.2 },
-    factionDeltas: { capitalists: -4, workers: -3 },
-  },
-  {
-    id: 'silicon_job_steal',
-    positive: false,
-    when: (st) => getTechLevel(st, 'robotics') >= 3 && !hasFlag(st, 'ubi'),
-    deltas: { happiness: -2.2, stability: -1.8 },
-    factionDeltas: { workers: -8, accel: 2, tradition: -3 },
-  },
-  {
-    id: 'offshore_empty_city',
-    positive: false,
-    when: (st) =>
-      getPolicy(st, 'diploStance') === 'isolation'
-      && getPolicy(st, 'budgetFocus') === 'tax_haven',
-    deltas: { treasury: -5, prestige: -2.0, economy: -2.0 },
-    factionDeltas: { capitalists: -6, globalists: -5 },
-  },
-  {
-    id: 'regime_schizophrenia',
-    positive: false,
-    when: (st) =>
-      getPolicy(st, 'regimeTrack') === 'strongman'
-      && getMetric(st, 'liberty', 50) > 75,
-    deltas: { stability: -2.8, prestige: -0.8 },
-    factionDeltas: { hawks: -4, scholars: -4, tradition: -3, accel: -2 },
-  },
-  {
-    id: 'infinite_compute_dividend',
-    positive: true,
-    when: (st) =>
-      getPolicy(st, 'budgetFocus') === 'tech_gamble'
-      && getTechLevel(st, 'fusion') >= 2,
-    deltas: { economy: 2.5, tech: 2.8, ecology: 0.6, treasury: 2.5 },
-    factionDeltas: { accel: 6, capitalists: 4 },
-  },
   {
     id: 'world_vault',
     positive: true,
@@ -218,63 +202,25 @@ export const SYNERGY_RULES = [
       && getMetric(st, 'prestige', 50) >= WORLD_VAULT_MIN_PRESTIGE
       && getNumber(st, 'cumulativeDebt', 0) < WORLD_VAULT_MAX_DEBT
       && getNumber(st, 'debtHighStreak', 0) === 0,
-    deltas: { treasury: 4, economy: 1.0, stability: 0.8 },
-    factionDeltas: { capitalists: 6, globalists: 3 },
+    deltas: { treasury: 3.6, economy: 0.7 },
+    computeDeltas: computeWorldVaultDeltas,
+    factionDeltas: { capitalists: 4, globalists: 2 },
   },
   {
-    id: 'guns_over_butter_crash',
+    id: 'fiscal_black_hole',
     positive: false,
     when: (st) =>
-      getPolicy(st, 'budgetFocus') === 'military'
-      && getMetric(st, 'economy', 50) < 35,
-    deltas: { treasury: -6, happiness: -2.0, stability: -2.2 },
-    factionDeltas: { workers: -6, scholars: -5, hawks: -2 },
+      getPolicy(st, 'budgetFocus') === 'tax_haven'
+      && getPolicy(st, 'regimeTrack') === 'commune',
+    deltas: { treasury: -7.0, stability: -1.0 },
+    factionDeltas: { capitalists: -4, workers: -3 },
   },
   {
-    id: 'cyber_need_distribution',
-    positive: true,
-    when: (st) =>
-      getPolicy(st, 'regimeTrack') === 'commune'
-      && hasProjectOrWonder(st, 'ai_overlord'),
-    deltas: { happiness: 3.2, stability: 1.2, liberty: -1.8 },
-    factionDeltas: { workers: 7, accel: 4, tradition: -4 },
-  },
-  {
-    id: 'immortal_class_riot',
+    id: 'silicon_job_steal',
     positive: false,
-    when: (st) =>
-      getPolicy(st, 'regimeTrack') === 'oligarchy'
-      && hasProjectOrWonder(st, 'immortality'),
-    deltas: { happiness: -2.6, stability: -2.8, prestige: -1.0 },
-    factionDeltas: { workers: -9, tradition: -4 },
-  },
-  {
-    id: 'cyber_smog_bill',
-    positive: false,
-    when: (st) =>
-      getPolicy(st, 'budgetFocus') === 'industry'
-      && getMetric(st, 'ecology', 50) < 30,
-    deltas: { happiness: -2.0, prestige: -1.8, treasury: -4 },
-    factionDeltas: { scholars: -5, globalists: -4, workers: -3 },
-  },
-  {
-    id: 'orbital_infra_boom',
-    positive: true,
-    when: (st) =>
-      getPolicy(st, 'regimeTrack') === 'technocracy'
-      && hasProjectOrWonder(st, 'space_elevator'),
-    deltas: { prestige: 2.5, tech: 2.0, economy: 1.5 },
-    factionDeltas: { accel: 6, scholars: 4 },
-    projectSpeedBonus: 0.25,
-  },
-  {
-    id: 'nuke_ledger_leak_sanctions',
-    positive: false,
-    when: (st) =>
-      getPolicy(st, 'diploStance') === 'ally_bloc'
-      && (getPolicy(st, 'secretProject') === 'nuke' || hasNukeSecretEntry(st)),
-    deltas: { prestige: -3.5, economy: -1.8, treasury: -5, stability: -1.5 },
-    factionDeltas: { globalists: -8, scholars: -5, nationalists: -3 },
+    when: (st) => getTechLevel(st, 'robotics') >= 3 && !hasFlag(st, 'ubi'),
+    deltas: { happiness: -1.8, stability: -1.4 },
+    factionDeltas: { workers: -6, accel: 2, tradition: -2 },
   },
   {
     id: 'green_industrial_export',
@@ -283,8 +229,8 @@ export const SYNERGY_RULES = [
       getPolicy(st, 'budgetFocus') === 'industry'
       && (getTechLevel(st, 'fusion') >= 1 || getTechLevel(st, 'robotics') >= 1)
       && getMetric(st, 'ecology', 50) >= 40,
-    deltas: { treasury: 3.5, ecology: 0.85, economy: 0.8, prestige: 0.4 },
-    factionDeltas: { workers: 3, capitalists: 4, accel: 2 },
+    deltas: { treasury: 2.6, ecology: 0.65, economy: 0.6 },
+    factionDeltas: { workers: 3, capitalists: 3, accel: 2 },
   },
   {
     id: 'allied_rd_pact',
@@ -292,8 +238,7 @@ export const SYNERGY_RULES = [
     when: (st) =>
       getPolicy(st, 'diploStance') === 'ally_bloc'
       && getPolicy(st, 'budgetFocus') === 'tech_gamble',
-    deltas: { treasury: 2.8, tech: 0.5, prestige: 0.5 },
-    techCostDiscount: ALLIED_RD_TECH_DISCOUNT,
+    deltas: { treasury: 2.2, tech: 0.5 },
     factionDeltas: { scholars: 4, globalists: 4 },
   },
   {
@@ -303,42 +248,51 @@ export const SYNERGY_RULES = [
       getPolicy(st, 'regimeTrack') === 'commune'
       && (getPolicy(st, 'budgetFocus') === 'industry' || getPolicy(st, 'budgetFocus') === 'welfare')
       && getMetric(st, 'stability', 50) >= 50,
-    deltas: { treasury: 4.5, economy: 1.1, tech: 0.5, ecology: 0.4 },
+    deltas: { treasury: 3.6, economy: 0.9, ecology: 0.35 },
     factionDeltas: { workers: 5, scholars: 2 },
-  },
-  {
-    id: 'research_bubble',
-    positive: false,
-    when: (st) => {
-      if (getPolicy(st, 'budgetFocus') !== 'tech_gamble') return false;
-      const year = getNumber(st, 'year', 2000);
-      const tech = getMetric(st, 'tech', 50);
-      const sum = getTechTrackSum(st);
-      return (year >= 2032 && tech >= 75 && sum < 2) || (year >= 2042 && tech >= 105 && sum < 4);
-    },
-    deltas: { stability: -1.1, happiness: -1.2, economy: -1.2, treasury: -2.5 },
-    factionDeltas: { workers: -3, capitalists: -3, scholars: -2 },
   },
 ];
 
 /**
- * Return active fractional tech upgrade treasury cost discount (e.g. 0.20 under allied_rd_pact, else 0).
+ * Evaluate active attenuated policy synergies for `st` (with optional `cardMods` for OECD shield).
+ * Returns the canonical shape consumed by `sim.js`, `policy_brief.js`, and `cabinet_advisor.js`.
+ * @param {object} st
+ * @param {object|null} [cardMods]
+ * @returns {Array<{ id: string, positive: boolean, deltas: Record<string, number>, factionDeltas: Record<string, number> }>}
+ */
+export function evaluatePolicySynergies(st, cardMods = null) {
+  if (!st || typeof st !== 'object') return [];
+  const active = [];
+  for (const rule of SYNERGY_RULES) {
+    if (rule.when(st)) {
+      const resolvedDeltas = typeof rule.computeDeltas === 'function'
+        ? rule.computeDeltas(st, cardMods)
+        : { ...rule.deltas };
+      active.push({
+        id: rule.id,
+        positive: rule.positive,
+        deltas: resolvedDeltas,
+        factionDeltas: { ...rule.factionDeltas },
+      });
+    }
+  }
+  return active;
+}
+
+/**
+ * @deprecated Manual tech track upgrades were replaced by 4-pillar card drafting in sim-v3.9.
+ * Retained as a compatibility export returning 0 until Wave 4 UI updates `policy_brief.js`.
  * @param {object} st
  * @returns {number}
  */
 export function getTechCostDiscount(st) {
-  if (!st || typeof st !== 'object') return 0;
-  let total = 0;
-  for (const rule of SYNERGY_RULES) {
-    if (Number.isFinite(rule.techCostDiscount) && rule.techCostDiscount > 0 && rule.when(st)) {
-      total += rule.techCostDiscount;
-    }
-  }
-  return Number(Math.max(0, Math.min(0.9, total)).toFixed(4));
+  void st;
+  return 0;
 }
 
 /**
- * Compute canonical treasury cost for the next level of a tech track after active synergy discounts.
+ * @deprecated Manual tech track upgrades were replaced by 4-pillar card drafting in sim-v3.9.
+ * Retained for Wave 4 UI import compatibility.
  * @param {object} st
  * @param {string} trackId
  * @returns {number}
@@ -349,9 +303,7 @@ export function getTechUpgradeCost(st, trackId) {
   const lvl = getTechLevel(st, trackId);
   if (lvl < 0 || lvl >= track.maxLevel) return 0;
   const baseCost = Number(track.treasuryCostByLevel?.[lvl] ?? 0);
-  if (!Number.isFinite(baseCost) || baseCost <= 0) return 0;
-  const discount = getTechCostDiscount(st);
-  return Math.max(1, Math.round(baseCost * (1 - discount)));
+  return Number.isFinite(baseCost) && baseCost > 0 ? Math.max(1, Math.round(baseCost)) : 0;
 }
 
 function compileEdgeFn(edge) {
@@ -382,13 +334,13 @@ function compileEdgeFn(edge) {
 }
 
 /**
- * Compile declarative causal edges, policy slots, tech passives, and 16 cross-slot synergies.
- * @returns {{ evalStep(st: object): Record<string, number>, evalSynergies(st: object): Array<{ id: string, positive: boolean, deltas: Record<string, number>, factionDeltas: Record<string, number>, projectSpeedBonus?: number, techCostDiscount?: number }> }}
+ * Compile declarative causal edges, 3 policy slots, and 6 attenuated cross-slot synergies.
+ * Note: `TECH_TRACKS.passiveDeltasPerLevel` annual yield is disabled to avoid double-stacking with cards.
+ * @returns {{ evalStep(st: object): Record<string, number>, evalSynergies(st: object, cardMods?: object|null): Array<{ id: string, positive: boolean, deltas: Record<string, number>, factionDeltas: Record<string, number> }> }}
  */
 export function compileCausalGraph() {
   const compiledMetricEdges = METRIC_CAUSAL_EDGES.map((edge) => compileEdgeFn(edge));
   const policySlots = Object.entries(POLICY_CAUSAL_EFFECTS);
-  const techEntries = Object.entries(TECH_TRACKS);
 
   const evalStep = (st) => {
     const out = createEmptyDeltas();
@@ -405,16 +357,7 @@ export function compileCausalGraph() {
       }
     }
 
-    for (const [trackId, trackDef] of techEntries) {
-      const lvl = getTechLevel(st, trackId);
-      if (lvl > 0 && trackDef.passiveDeltasPerLevel) {
-        for (const [k, perLvl] of Object.entries(trackDef.passiveDeltasPerLevel)) {
-          if (k in out && Number.isFinite(perLvl)) {
-            out[k] += lvl * perLvl;
-          }
-        }
-      }
-    }
+    // TECH_TRACKS.passiveDeltasPerLevel intentionally disabled in sim-v3.9 (returns 0 annual yield).
 
     for (const k of DELTA_KEYS) {
       out[k] = Number(out[k].toFixed(4));
@@ -422,28 +365,18 @@ export function compileCausalGraph() {
     return out;
   };
 
-  const evalSynergies = (st) => {
-    if (!st || typeof st !== 'object') return [];
-    const active = [];
-    for (const rule of SYNERGY_RULES) {
-      if (rule.when(st)) {
-        const item = {
-          id: rule.id,
-          positive: rule.positive,
-          deltas: { ...rule.deltas },
-          factionDeltas: { ...rule.factionDeltas },
-        };
-        if (Number.isFinite(rule.projectSpeedBonus)) {
-          item.projectSpeedBonus = rule.projectSpeedBonus;
-        }
-        if (Number.isFinite(rule.techCostDiscount)) {
-          item.techCostDiscount = rule.techCostDiscount;
-        }
-        active.push(item);
-      }
-    }
-    return active;
-  };
+  const evalSynergies = (st, cardMods = null) => evaluatePolicySynergies(st, cardMods);
 
   return { evalStep, evalSynergies };
+}
+
+const DEFAULT_GRAPH = compileCausalGraph();
+
+/**
+ * Compute annual base causal deltas (metric edges + 3 policy slots; zero tech passive yield).
+ * @param {object} st
+ * @returns {Record<string, number>}
+ */
+export function computeAnnualCausalDeltas(st) {
+  return DEFAULT_GRAPH.evalStep(st);
 }

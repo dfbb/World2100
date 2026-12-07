@@ -27,17 +27,17 @@ import {
   recordHighlight,
   WORLD_VAULT_MIN_STREAK,
   TAX_HAVEN_FLIGHT_MIN_STREAK,
+  EVENT_DELTA_SCALE,
+  FACTION_COUP_SCALE,
   UBI_POLICY_COST,
   canEnactUbi,
-  enactUbiPolicy,
-  RUSH_PROJECT_COST,
-  getRushCooldownRemaining,
   canAccelerateSecretProject,
-  accelerateSecretProject,
+  hasSeaLevelSurvival,
   getTechUpgradeCost,
   getTechCostDiscount,
   getTechTrackSum,
 } from '../js/engine/sim.js';
+import { openOrGetPendingDraft } from '../js/engine/card_draft.js';
 
 function makeWorldCtx(overrides = {}) {
   return {
@@ -64,9 +64,16 @@ describe('sim.js country state initialization and 193-nation safety', () => {
       assert.equal(st.dead, false);
       assert.ok(Number.isFinite(st.pop) && st.pop > 0, `${c.iso3} invalid pop`);
       assert.ok(Number.isFinite(st.gdp) && st.gdp > 0, `${c.iso3} invalid gdp`);
-      assert.ok(Number.isFinite(st.treasury) && st.treasury >= 60 && st.treasury <= 140, `${c.iso3} treasury=${st.treasury}`);
-      assert.ok(Number.isInteger(st.pc) && st.pc >= 0 && st.pc <= 10);
-      assert.ok(Number.isFinite(st.swissFund) && st.swissFund >= 0 && st.swissFund <= 999);
+      assert.ok(Number.isFinite(st.treasury) && st.treasury >= 16 && st.treasury <= 52, `${c.iso3} treasury=${st.treasury}`);
+      assert.equal(st.cumulativeDebt, 0, `${c.iso3} cumulativeDebt=${st.cumulativeDebt}`);
+      assert.equal(st.pc, 4, `${c.iso3} pc=${st.pc}`);
+      assert.ok(Number.isFinite(st.swissFund) && st.swissFund >= 5 && st.swissFund <= 22, `${c.iso3} swiss=${st.swissFund}`);
+      assert.ok(Number.isFinite(st.army) && st.army >= 0 && st.army <= 100);
+      assert.ok(Number.isFinite(st.navy) && st.navy >= 0 && st.navy <= 100);
+      assert.ok(Number.isFinite(st.intel) && st.intel >= 5 && st.intel <= 100);
+      assert.equal('secretProject' in st.policies, false);
+      assert.ok(Array.isArray(st.ownedCards) && st.ownedCards.length === 0);
+      assert.ok(st.victoryAcc && typeof st.victoryAcc === 'object');
       assert.ok(st.initPowerRank >= 1 && st.initPowerRank <= 193);
       assert.ok(st.initProsperityRank >= 1 && st.initProsperityRank <= 193);
       assert.ok(st.flags instanceof Set);
@@ -156,50 +163,19 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(switchPolicy(sgp, 'regimeTrack', 'parliament').ok, true);
     assert.equal(sgp.pc, 0);
 
-    // secretProject: era lock, tech gate, already_completed guard, and zeroing secretProgress on switch
+    // secretProject policy slot removed in sim-v3.9 -> invalid_slot
     usa.pc = 10;
-    usa.year = 2025;
-    usa.secretProgress = 42;
-    const usaLedgerBefore = usa.secretLedger.length;
-    const nukeAlreadyOwned = switchPolicy(usa, 'secretProject', 'nuke');
-    assert.equal(nukeAlreadyOwned.ok, false);
-    assert.equal(nukeAlreadyOwned.reason, 'already_completed');
+    usa.year = 2035;
+    const removedSlot = switchPolicy(usa, 'secretProject', 'space_elevator');
+    assert.equal(removedSlot.ok, false);
+    assert.equal(removedSlot.reason, 'invalid_slot');
     assert.equal(usa.pc, 10);
-    assert.equal(usa.secretLedger.length, usaLedgerBefore);
-    assert.equal(usa.secretProgress, 42);
-
-    const techState = createCountryState('JPN', makeRng(14));
-    techState.pc = 10;
-    techState.year = 2025;
-    techState.techLevels.space = 3;
-    const lockedEra = switchPolicy(techState, 'secretProject', 'space_elevator');
-    assert.equal(lockedEra.ok, false);
-    assert.equal(lockedEra.reason, 'era_locked');
-
-    // Era 2 Wave 2 gating (#5): space_elevator stays locked through 2033, unlocks in 2034
-    techState.year = 2033;
-    const lockedWave2 = switchPolicy(techState, 'secretProject', 'space_elevator');
-    assert.equal(lockedWave2.ok, false);
-    assert.equal(lockedWave2.reason, 'era_locked');
-
-    techState.year = 2034;
-    techState.techLevels.biotech = 3;
-    assert.equal(switchPolicy(techState, 'secretProject', 'space_elevator').ok, true);
-    techState.secretProgress = 65;
-    assert.equal(switchPolicy(techState, 'secretProject', 'immortality').ok, true);
-    assert.equal(techState.secretProgress, 0);
-    assert.equal(techState.policies.secretProject, 'immortality');
-
-    // Completed wonder cannot be re-selected
-    techState.wonders.add('space_elevator');
-    techState.pc = 8;
-    techState.secretProgress = 30;
-    const wonderAlreadyOwned = switchPolicy(techState, 'secretProject', 'space_elevator');
-    assert.equal(wonderAlreadyOwned.ok, false);
-    assert.equal(wonderAlreadyOwned.reason, 'already_completed');
-    assert.equal(techState.pc, 8);
-    assert.equal(techState.secretProgress, 30);
-    assert.equal(techState.policies.secretProject, 'immortality');
+    assert.equal(canEnactUbi(usa).ok, false);
+    assert.equal(canEnactUbi(usa).reason, 'removed_in_v39');
+    assert.equal(canAccelerateSecretProject(usa).ok, false);
+    assert.equal(canAccelerateSecretProject(usa).reason, 'removed_in_v39');
+    assert.equal(EVENT_DELTA_SCALE, 0.55);
+    assert.equal(FACTION_COUP_SCALE, 1.0);
   });
 
   it('applies regime transition pain for exactly 3 consecutive years (and after coup_reset) with 0 pain in year 4', () => {
@@ -233,7 +209,7 @@ describe('sim.js policy hard constraints', () => {
         year: y,
         remainingAfter: switched.regimePainYearsRemaining,
         stabilityDiff: Number((switched.stability - baseline.stability).toFixed(4)),
-        happinessDiff: Number((switched.happiness - baseline.happiness).toFixed(4)),
+        economyDiff: Number((switched.economy - baseline.economy).toFixed(4)),
         treasuryDiff: Number((switched.treasury - baseline.treasury).toFixed(4)),
       });
     }
@@ -243,17 +219,17 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(deltasVsBaseline[2].remainingAfter, 0);
     assert.equal(deltasVsBaseline[3].remainingAfter, 0);
 
-    // Years 1..3 each apply 1/3 of technocracy.transitionPainDeltas ({ stability: -4, happiness: -3, treasury: -4 })
+    // Years 1..3 each apply 1/3 of sim/engine.py transitionPainDeltas ({ stability: -4.8, economy: -3.0, treasury: -3.6 })
     const totalStab = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.stabilityDiff, 0);
-    const totalHappy = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.happinessDiff, 0);
+    const totalEcon = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.economyDiff, 0);
     const totalTreas = deltasVsBaseline.slice(0, 3).reduce((acc, d) => acc + d.treasuryDiff, 0);
-    assert.ok(Math.abs(totalStab - (-4)) < 0.01, `expected cumulative stability pain -4, got ${totalStab}`);
-    assert.ok(Math.abs(totalHappy - (-3)) < 0.01, `expected cumulative happiness pain -3, got ${totalHappy}`);
-    assert.ok(Math.abs(totalTreas - (-4)) < 0.05, `expected cumulative treasury pain -4, got ${totalTreas}`);
+    assert.ok(Math.abs(totalStab - (-4.8)) < 0.05, `expected cumulative stability pain -4.8, got ${totalStab}`);
+    assert.ok(Math.abs(totalEcon - (-3.0)) < 0.05, `expected cumulative economy pain -3.0, got ${totalEcon}`);
+    assert.ok(Math.abs(totalTreas - (-3.6)) < 0.1, `expected cumulative treasury pain -3.6, got ${totalTreas}`);
 
     // Year 4 applies zero transition pain
     assert.equal(deltasVsBaseline[3].stabilityDiff, 0);
-    assert.equal(deltasVsBaseline[3].happinessDiff, 0);
+    assert.equal(deltasVsBaseline[3].economyDiff, 0);
     assert.equal(deltasVsBaseline[3].treasuryDiff, 0);
 
     // Coup reset also grants exact 3 full years of transition pain on subsequent steps
@@ -440,25 +416,25 @@ describe('sim.js black-money isolation and secretLedger leak scaling', () => {
     assert.ok(leaks5 > leaks1 && leaks1 > 0, `expected leaks5 (${leaks5}) > leaks1 (${leaks1}) > 0`);
   });
 
-  it('scales scandal leak penalty monotonically with secretLedger length and caps at 2.0x', () => {
+  it('scales scandal leak penalty monotonically with secretLedger length and caps at 1.8x (SIM_BALANCE.fiscal)', () => {
     assert.equal(computeScandalLeakScale(0), 1.0);
     assert.equal(computeScandalLeakScale(1), 1.0);
-    assert.equal(computeScandalLeakScale(2), 1.25);
-    assert.equal(computeScandalLeakScale(3), 1.5);
-    assert.equal(computeScandalLeakScale(4), 1.75);
-    assert.equal(computeScandalLeakScale(5), 2.0);
-    assert.equal(computeScandalLeakScale(12), 2.0);
+    assert.equal(computeScandalLeakScale(2), 1.22);
+    assert.equal(computeScandalLeakScale(3), 1.44);
+    assert.equal(computeScandalLeakScale(4), 1.66);
+    assert.equal(computeScandalLeakScale(5), 1.8);
+    assert.equal(computeScandalLeakScale(12), 1.8);
 
-    assert.deepEqual(computeScandalLeakPenalty(1), { prestige: -6, stability: -5, happiness: -4 });
-    assert.deepEqual(computeScandalLeakPenalty(2), { prestige: -8, stability: -6, happiness: -5 });
-    assert.deepEqual(computeScandalLeakPenalty(3), { prestige: -9, stability: -8, happiness: -6 });
-    assert.deepEqual(computeScandalLeakPenalty(4), { prestige: -11, stability: -9, happiness: -7 });
-    assert.deepEqual(computeScandalLeakPenalty(5), { prestige: -12, stability: -10, happiness: -8 });
-    assert.deepEqual(computeScandalLeakPenalty(9), { prestige: -12, stability: -10, happiness: -8 });
+    const p1 = computeScandalLeakPenalty(1);
+    const p5 = computeScandalLeakPenalty(5);
+    const p9 = computeScandalLeakPenalty(9);
+    assert.equal(p1.prestige, -5.5);
+    assert.equal(p5.prestige, -9.9);
+    assert.deepEqual(p9, p5);
 
-    // Live stepCountryYear comparison on identical seed where both ledger=1, ledger=5, ledger=9 leak
+    // Live stepCountryYear comparison on identical seed where ledger=1, ledger=5, ledger=9 leak
     let testedSeed = null;
-    for (let seed = 1; seed <= 200; seed++) {
+    for (let seed = 1; seed <= 400; seed++) {
       const mkState = (entries) => {
         const s = createCountryState('FRA', makeRng(seed));
         s.year = 2030;
@@ -482,18 +458,18 @@ describe('sim.js black-money isolation and secretLedger leak scaling', () => {
       const r9 = stepCountryYear(s9, ctx);
       if (!r0.scandalLeaked && r1.scandalLeaked && r5.scandalLeaked && r9.scandalLeaked) {
         testedSeed = seed;
-        assert.equal(Number((s1.prestige - s0.prestige).toFixed(4)), -6);
-        assert.equal(Number((s1.stability - s0.stability).toFixed(4)), -5);
-        assert.equal(Number((s1.happiness - s0.happiness).toFixed(4)), -4);
-        assert.equal(Number((s5.prestige - s0.prestige).toFixed(4)), -12);
-        assert.equal(Number((s5.stability - s0.stability).toFixed(4)), -10);
-        assert.equal(Number((s5.happiness - s0.happiness).toFixed(4)), -8);
+        assert.equal(Number((s1.prestige - s0.prestige).toFixed(2)), p1.prestige);
+        assert.equal(Number((s1.stability - s0.stability).toFixed(2)), p1.stability);
+        assert.equal(Number((s1.happiness - s0.happiness).toFixed(2)), p1.happiness);
+        assert.equal(Number((s5.prestige - s0.prestige).toFixed(2)), p5.prestige);
+        assert.equal(Number((s5.stability - s0.stability).toFixed(2)), p5.stability);
+        assert.equal(Number((s5.happiness - s0.happiness).toFixed(2)), p5.happiness);
         assert.equal(s9.prestige, s5.prestige);
         assert.equal(s9.stability, s5.stability);
         assert.equal(s9.happiness, s5.happiness);
         const log5 = s5.historyLog.find((e) => e.kind === 'scandal_leak');
-        assert.equal(log5.scale, 2.0);
-        assert.deepEqual(log5.penalty, { prestige: -12, stability: -10, happiness: -8 });
+        assert.equal(log5.scale, 1.8);
+        assert.deepEqual(log5.penalty, p5);
         break;
       }
     }
@@ -502,19 +478,28 @@ describe('sim.js black-money isolation and secretLedger leak scaling', () => {
 });
 
 describe('sim.js orthogonal liberty < 25 redline and Top 10 endogenous brake', () => {
-  it('triggers underground_revolt_active when liberty < 25 even if happiness === 100', () => {
+  it('honors y<=2028 early liberty reform grace and triggers underground_revolt_active after 3 years < 25 post-2028 even if happiness === 100', () => {
+    const graceSt = createCountryState('PRK', makeRng(50));
+    graceSt.year = 2025;
+    graceSt.liberty = 10;
+    graceSt.happiness = 100;
+    for (let y = 2026; y <= 2028; y++) {
+      graceSt.liberty = 10;
+      stepCountryYear(graceSt, makeWorldCtx({ year: y }));
+    }
+    assert.equal(graceSt.lowLibertyStreak, 0);
+    assert.equal(graceSt.flags.has('underground_revolt_active'), false);
+
     const st = createCountryState('SGP', makeRng(51));
     st.year = 2030;
-    st.happiness = 100;
-    st.liberty = 18;
-    st.stability = 80;
+    for (let y = 2031; y <= 2033; y++) {
+      st.happiness = 100;
+      st.liberty = 18;
+      st.stability = 80;
+      stepCountryYear(st, makeWorldCtx({ year: y }));
+    }
 
-    stepCountryYear(st, makeWorldCtx({ year: 2031 }));
-    // Keep liberty < 25 and happiness === 100 on consecutive steps
-    st.happiness = 100;
-    st.liberty = 18;
-    stepCountryYear(st, makeWorldCtx({ year: 2032 }));
-
+    assert.equal(st.lowLibertyStreak, 3);
     assert.equal(st.flags.has('underground_revolt_active'), true);
   });
 
@@ -594,9 +579,10 @@ describe('sim.js 2000-2026 zero annexation, seaLevelRisk survival, ultimatums, t
     const r2026 = stepCountryYear(st, makeWorldCtx({ year: 2026, annexed: true }));
     assert.equal(r2026.dead, false);
 
+    // Zero annexation invariant: even post-2026 annexed flag NEVER causes deathReason='annexed'
     const r2030 = stepCountryYear(st, makeWorldCtx({ year: 2030, annexed: true }));
-    assert.equal(r2030.dead, true);
-    assert.equal(r2030.deathReason, 'annexed');
+    assert.equal(r2030.dead, false);
+    assert.notEqual(r2030.deathReason, 'annexed');
   });
 
   it('submerges unprotected seaLevelRisk islands by 2070 and spares ones with cloud_nation / seawall / floating_city', () => {
@@ -606,18 +592,22 @@ describe('sim.js 2000-2026 zero annexation, seaLevelRisk survival, ultimatums, t
     assert.equal(res.dead, true);
     assert.equal(res.deathReason, 'submerged');
 
-    for (const survivalFlag of ['cloud_nation', 'super_seawall', 'floating_city']) {
+    for (const survivalFlag of ['cloud_nation', 'digital_ark', 'super_seawall', 'floating_city']) {
       const saved = createCountryState('MDV', makeRng(73));
       saved.year = 2069;
       saved.flags.add(survivalFlag);
+      assert.equal(hasSeaLevelSurvival(saved), true);
       const savedRes = stepCountryYear(saved, makeWorldCtx({ year: 2070 }));
       assert.equal(savedRes.dead, false, `${survivalFlag} should save seaLevelRisk island`);
     }
 
-    const wonderSaved = createCountryState('KIR', makeRng(74));
-    wonderSaved.year = 2069;
-    wonderSaved.wonders.add('space_elevator');
-    assert.equal(stepCountryYear(wonderSaved, makeWorldCtx({ year: 2070 })).dead, false);
+    for (const cardId of ['s_space_elevator', 's_star_ark', 's_deep_sea_dome', 's_zero_carbon_dome', 'd_eden_charter']) {
+      const cardSaved = createCountryState('KIR', makeRng(74));
+      cardSaved.year = 2069;
+      cardSaved.ownedCards.push(cardId);
+      assert.equal(hasSeaLevelSurvival(cardSaved), true, `${cardId} card must grant sea-level survival`);
+      assert.equal(stepCountryYear(cardSaved, makeWorldCtx({ year: 2070 })).dead, false);
+    }
   });
 
   it('triggers faction ultimatums after 2 years < 20, unlocks tech up to 200 from 2026, and round-trips serialization', () => {
@@ -683,16 +673,35 @@ describe('sim.js 2000-2026 zero annexation, seaLevelRisk survival, ultimatums, t
     collapseSt.year = 2035;
     collapseSt.pop = 0; // adversarial zero pop
     collapseSt.flags = []; // array instead of Set
-    for (let i = 1; i <= 4; i++) {
-      collapseSt.stability = 0;
+    // 6-year stability <= 2 collapse -> dissolved (not dead at year 5, dead at year 6)
+    for (let i = 1; i <= 5; i++) {
+      collapseSt.stability = 1.5;
       collapseSt.liberty = 10;
-      collapseSt.happiness = 0;
+      collapseSt.happiness = 10;
       collapseSt.factions.workers = 5;
       collapseSt.factions.scholars = 5;
       stepCountryYear(collapseSt, { year: 2035 + i, frontierPerCapita: 0 });
     }
+    assert.equal(collapseSt.dead, false);
+    collapseSt.stability = 1.5;
+    collapseSt.happiness = 10;
+    stepCountryYear(collapseSt, { year: 2041, frontierPerCapita: 0 });
     assert.equal(collapseSt.dead, true);
     assert.equal(collapseSt.deathReason, 'dissolved');
+
+    // Aggressive low-prestige nuclear power triggers 40% nuclear retaliation on collapse
+    const aggressiveSt = createCountryState('USA', makeRng(90));
+    aggressiveSt.year = 2040;
+    aggressiveSt.hasNukes = true;
+    aggressiveSt.prestige = 15;
+    aggressiveSt.victoryAcc.puppetsWonWar = 7;
+    aggressiveSt.zeroStabilityStreak = 5;
+    aggressiveSt.stability = 0;
+    aggressiveSt.happiness = 10;
+    const forceRetaliateRng = { chance: () => true, float: () => 0, int: (a) => a };
+    const retRes = stepCountryYear(aggressiveSt, { year: 2041, rng: forceRetaliateRng });
+    assert.equal(retRes.dead, true);
+    assert.equal(retRes.deathReason, 'nuked');
   });
 });
 
@@ -854,33 +863,11 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
     assert.equal(stShort.inertiaQueue.filter((x) => x.originKey === 'inertia.capital_flight').length, 0);
   });
 
-  it('supports player-enacted UBI legislation and 3-year welfare passive UBI grant', () => {
+  it('supports 3-year welfare passive UBI grant and deprecated canEnactUbi compat stub', () => {
     const st = createCountryState('KOR', makeRng(303));
-    st.year = 2040;
-    st.pc = 6;
-    st.treasury = 50;
     assert.equal(canEnactUbi(st).ok, false);
-    assert.equal(canEnactUbi(st).reason, 'tech_locked');
-
-    st.techLevels.robotics = 2;
-    st.pc = 3;
-    assert.equal(canEnactUbi(st).reason, 'insufficient_pc');
-    st.pc = 6;
-    st.treasury = 20;
-    assert.equal(canEnactUbi(st).reason, 'insufficient_treasury');
-
-    st.treasury = 60;
-    const workersBefore = st.factions.workers;
-    const capBefore = st.factions.capitalists;
-    const res = enactUbiPolicy(st);
-    assert.equal(res.ok, true);
-    assert.equal(st.pc, 6 - UBI_POLICY_COST.pc);
-    assert.equal(st.treasury, 60 - UBI_POLICY_COST.treasury);
-    assert.equal(st.flags.has('ubi'), true);
-    assert.ok(st.factions.workers > workersBefore);
-    assert.ok(st.factions.capitalists < capBefore);
-    assert.ok(st.historyLog.some((h) => h.kind === 'policy_ubi' && h.year === 2040));
-    assert.equal(canEnactUbi(st).reason, 'already_enacted');
+    assert.equal(canEnactUbi(st).reason, 'removed_in_v39');
+    assert.equal(UBI_POLICY_COST.minRoboticsLevel, 2);
 
     // Passive welfare route: 3 consecutive years with robotics>=2 & economy>=55
     const wSt = createCountryState('SWE', makeRng(304));
@@ -901,101 +888,194 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
     assert.ok(wSt.historyLog.some((h) => h.kind === 'policy_ubi' && h.via === 'welfare'));
   });
 
-  it('accelerates active secret projects with cooldown and attaches project field on completion highlights', () => {
+  it('advances timed activeProject via stepCountryYear, charges upkeep, and claims unique star_ark on completion', () => {
+    const world = createWorldState('USA', makeRng(305));
+    world.year = 2065;
     const st = createCountryState('USA', makeRng(305));
-    st.year = 2060;
-    st.pc = 10;
+    st.year = 2065;
     st.treasury = 150;
-    st.techLevels.interstellar = 3;
-    assert.equal(canAccelerateSecretProject(st).reason, 'no_active_project');
+    st.activeProject = {
+      cardId: 's_star_ark',
+      wonderId: 'star_ark',
+      yearsLeft: 1,
+      totalYears: 4,
+      progress: 80,
+    };
 
-    assert.equal(switchPolicy(st, 'secretProject', 'star_ark').ok, true);
-    st.pc = 10;
-    const rush1 = accelerateSecretProject(st);
-    assert.equal(rush1.ok, true);
-    assert.equal(rush1.completed, false);
-    assert.equal(st.pc, 10 - RUSH_PROJECT_COST.pc);
-    assert.equal(st.treasury, 150 - RUSH_PROJECT_COST.treasury);
-    assert.equal(st.secretProgress, 25); // 2/8 years = 25%
-    assert.equal(getRushCooldownRemaining(st), 2);
-    assert.equal(canAccelerateSecretProject(st).reason, 'rush_cooldown');
-
-    // Finish project via rush once off cooldown
-    st.year = 2062;
-    st.pc = 10;
-    st.secretProgress = 80;
-    const rush2 = accelerateSecretProject(st);
-    assert.equal(rush2.ok, true);
-    assert.equal(rush2.completed, true);
+    const tick = stepCountryYear(st, { ...world.getWorldCtx('USA'), year: 2066 });
+    assert.equal(tick.projectCompleted?.completed, true);
+    assert.equal(st.activeProject, null);
     assert.equal(st.wonders.has('star_ark'), true);
-    assert.ok(st.historyLog.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark' && h.project === 'star_ark'));
-    assert.ok(st.highlights.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark' && h.project === 'star_ark'));
+    assert.equal(world.singularityStarArk, 'USA');
+    assert.equal(world.singularityHolders.starArk, 'USA');
+    assert.ok(st.historyLog.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark'));
+    assert.ok(st.highlights.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark'));
 
-    // Re-exported tech discount helpers & passive tech_gamble ceiling check
+    // Deprecated tech discount helper returns 0 & passive tech_gamble attenuates above soft ceiling
     const tg = createCountryState('FRA', makeRng(306));
     tg.year = 2035;
     tg.tech = 92;
     tg.policies.budgetFocus = 'tech_gamble';
     tg.policies.diploStance = 'ally_bloc';
-    assert.equal(getTechCostDiscount(tg), 0.2);
-    assert.equal(getTechUpgradeCost(tg, 'ai'), Math.round(8 * 0.8));
+    assert.equal(getTechCostDiscount(tg), 0);
+    assert.equal(getTechUpgradeCost(tg, 'ai'), 8);
     assert.equal(getTechTrackSum(tg), 0);
     const beforeTech = tg.tech;
     stepCountryYear(tg, makeWorldCtx({ year: 2036 }));
-    assert.ok(tg.tech - beforeTech <= 0.6, `expected attenuated tech_gamble gain above soft ceiling, got ${tg.tech - beforeTech}`);
+    assert.ok(tg.tech - beforeTech <= 1.0, `expected attenuated tech_gamble gain above soft ceiling, got ${tg.tech - beforeTech}`);
     assert.equal(tg.allyBlocYears, 1);
   });
 
-  it('defaults new balance streak fields when restoring legacy snapshots', () => {
+  it('applies >82 positive delta 0.55x high-end friction (sim/engine.py:1138)', () => {
+    const low = createCountryState('SWE', makeRng(320));
+    low.year = 2030;
+    low.happiness = 60;
+    low.economy = 50;
+    low.ecology = 50;
+    low.stability = 60;
+    low.policies.budgetFocus = 'welfare';
+    low.policies.regimeTrack = 'parliament';
+    low.policies.diploStance = 'neutral';
+
+    const high = createCountryState('SWE', makeRng(320));
+    high.year = 2030;
+    high.happiness = 86;
+    high.economy = 50;
+    high.ecology = 50;
+    high.stability = 60;
+    high.policies.budgetFocus = 'welfare';
+    high.policies.regimeTrack = 'parliament';
+    high.policies.diploStance = 'neutral';
+
+    stepCountryYear(low, makeWorldCtx({ year: 2031 }));
+    stepCountryYear(high, makeWorldCtx({ year: 2031 }));
+    const lowGain = low.happiness - 60;
+    const highGain = high.happiness - 86;
+    assert.ok(lowGain > 0 && highGain > 0);
+    assert.ok(Math.abs(highGain / lowGain - 0.55) < 0.02, `expected 0.55x friction above 82, got ${highGain}/${lowGain}`);
+  });
+
+  it('Review Focus #5: lossless deep round-trip of all sim-v3.9 fields via serializeCountryState / restoreCountryState', () => {
+    const st = createCountryState('SGP', makeRng(330));
+    st.year = 2044;
+    st.ownedCards = ['t_stem_reform', 't_open_weights'];
+    st.picksByPillar = { tech: 2, secret: 1, domestic: 0, diplomacy: 1 };
+    st.lastDraftYear = 2042;
+    st.lastDraftYearByPillar = { tech: 2042, secret: 2038, domestic: 1995, diplomacy: 2040 };
+    st.discardCooldown = { t_smr_reactors: 2, d_ubi_charter: 1 };
+    st.pityStreak = 2;
+    openOrGetPendingDraft(st, 'tech', { isCoastal: true, isIsland: true }, makeRng(331));
+    openOrGetPendingDraft(st, 'domestic', { isCoastal: true, isIsland: true }, makeRng(332));
+    assert.ok(st.pendingDraft?.byPillar?.tech && st.pendingDraft?.byPillar?.domestic);
+    st.activeProject = {
+      cardId: 's_space_elevator',
+      wonderId: 'space_elevator',
+      yearsLeft: 2,
+      totalYears: 3,
+      progress: 33.33,
+    };
+    st.army = 61.25;
+    st.navy = 88.5;
+    st.intel = 73.1;
+    st.sinkCooldownUntil = 2049;
+    st.sinkUses = 2;
+    st.sinkBonusByAxis = { science: 2.8, economic: 1.4 };
+    st.bondCooldownUntil = 2048;
+    st.bondsIssued = 3;
+    st.actionCooldownUntil = 2047;
+    st.customBlocFounded = true;
+    st.victoryAcc.years = 44;
+    st.victoryAcc.era3InflowSum = 123.45;
+    st.victoryAcc.coupsSucceeded = 4;
+    st.victoryAcc.peakVassals = 5;
+    st.wonders.add('artificial_sun');
+    st.flags.add('debt_leverage');
+    st.onceFired.add('ev_test_once');
+
+    const world = createWorldState('SGP', makeRng(333));
+    world.year = 2044;
+    stepCountryYear(createCountryState('SGP', makeRng(334)), world.getWorldCtx('SGP'));
+    const snap = serializeCountryState(st);
+    const jsonSafe = JSON.parse(JSON.stringify(snap));
+    const restored = restoreCountryState(jsonSafe);
+
+    assert.deepEqual(restored.ownedCards, ['t_stem_reform', 't_open_weights']);
+    assert.deepEqual(restored.picksByPillar, st.picksByPillar);
+    assert.equal(restored.lastDraftYear, 2042);
+    assert.deepEqual(restored.lastDraftYearByPillar, st.lastDraftYearByPillar);
+    assert.deepEqual(restored.discardCooldown, { t_smr_reactors: 2, d_ubi_charter: 1 });
+    assert.equal(restored.pityStreak, 2);
+    assert.deepEqual(restored.pendingDraft, st.pendingDraft);
+    assert.deepEqual(restored.activeProject, st.activeProject);
+    assert.equal(restored.army, 61.25);
+    assert.equal(restored.navy, 88.5);
+    assert.equal(restored.intel, 73.1);
+    assert.equal(restored.sinkCooldownUntil, 2049);
+    assert.equal(restored.sinkUses, 2);
+    assert.deepEqual(restored.sinkBonusByAxis, { science: 2.8, economic: 1.4 });
+    assert.equal(restored.bondCooldownUntil, 2048);
+    assert.equal(restored.bondsIssued, 3);
+    assert.equal(restored.actionCooldownUntil, 2047);
+    assert.equal(restored.customBlocFounded, true);
+    assert.equal(restored.victoryAcc.era3InflowSum, 123.45);
+    assert.equal(restored.victoryAcc.coupsSucceeded, 4);
+    assert.equal(restored.victoryAcc.peakVassals, 5);
+    assert.ok(restored.wonders instanceof Set && restored.wonders.has('artificial_sun'));
+    assert.ok(restored.flags instanceof Set && restored.flags.has('debt_leverage'));
+    assert.ok(restored.onceFired instanceof Set && restored.onceFired.has('ev_test_once'));
+
+    // Independence check: mutating restored never touches original
+    restored.ownedCards.push('t_smr_reactors');
+    restored.pendingDraft.byPillar.tech.optionIds.push('fake');
+    restored.victoryAcc.era3InflowSum = 999;
+    assert.equal(st.ownedCards.length, 2);
+    assert.equal(st.pendingDraft.byPillar.tech.optionIds.includes('fake'), false);
+    assert.equal(st.victoryAcc.era3InflowSum, 123.45);
+  });
+
+  it('defaults new sim-v3.9 and streak fields when restoring legacy snapshots', () => {
     const raw = serializeCountryState(createCountryState('JPN', makeRng(307)));
     delete raw.taxHavenStreak;
     delete raw.allyBlocYears;
     delete raw.welfareUbiStreak;
     delete raw.lastTechUpgradeYear;
-    delete raw.rushCooldownUntil;
     delete raw.techTrackSum;
+    delete raw.ownedCards;
+    delete raw.picksByPillar;
+    delete raw.victoryAcc;
+    delete raw.army;
+    raw.policies.secretProject = 'none';
     const restored = restoreCountryState(raw);
     assert.equal(restored.taxHavenStreak, 0);
     assert.equal(restored.allyBlocYears, 0);
     assert.equal(restored.welfareUbiStreak, 0);
     assert.equal(restored.lastTechUpgradeYear, 2026);
-    assert.equal(restored.rushCooldownUntil, 0);
     assert.equal(restored.techTrackSum, 0);
+    assert.deepEqual(restored.ownedCards, []);
+    assert.equal('secretProject' in restored.policies, false);
+    assert.ok(Number.isFinite(restored.army));
+    assert.equal(restored.victoryAcc.years, 0);
   });
 
-  it('aligns auto_agent with 8-swiss/+14 ultimatum relief, allied discount, UBI guard, and project rushing', () => {
+  it('aligns auto_agent with 4-pillar card drafting and 8-swiss/+14 ultimatum relief', () => {
+    const world = createWorldState('DEU', makeRng(308));
+    world.year = 2040;
     const st = createCountryState('DEU', makeRng(308));
     st.year = 2040;
     st.tech = 90;
     st.pc = 10;
     st.treasury = 140;
     st.swissFund = 12;
-    st.policies.budgetFocus = 'tech_gamble';
-    st.policies.diploStance = 'ally_bloc';
-    st.policies.secretProject = 'ai_overlord';
-    st.techLevels = { ai: 5, fusion: 5, biotech: 5, space: 5, robotics: 2, interstellar: 0 };
     st.activeUltimatums = { workers: { issuedYear: 2039, deadlineYear: 2041 } };
     st.factions.workers = 18;
 
-    autoMaintainPolicies(st, { year: 2040 }, 'tech', makeRng(309));
-    // Enacted UBI (+8 workers -> 26) before raising robotics to Lv.3
-    assert.equal(st.flags.has('ubi'), true);
-    assert.equal(st.techLevels.robotics, 3);
-    // Spent 8 swiss for +14 workers approval (26 -> 40) and cleared ultimatum at >= 30
+    autoMaintainPolicies(st, world, 'tech', makeRng(309));
+    // Drafted a card in 2040 (or started a timed wonder project)
+    assert.ok(st.ownedCards.length >= 1 || st.activeProject !== null);
+    assert.equal(st.lastDraftYear, 2040);
+    // Spent 8 swiss for +14 workers approval (18 -> 32) and cleared ultimatum at >= 30
     assert.equal(st.swissFund, 4);
-    assert.equal(st.factions.workers, 40);
+    assert.equal(st.factions.workers, 32);
     assert.equal(st.activeUltimatums.workers, undefined);
-    // Rushed secret project only when pc >= 8 after UBI; test explicit rush path when already holding UBI
-    const stRush = createCountryState('DEU', makeRng(310));
-    stRush.year = 2060;
-    stRush.pc = 9;
-    stRush.treasury = 120;
-    stRush.policies.budgetFocus = 'tech_gamble';
-    stRush.policies.diploStance = 'ally_bloc';
-    stRush.policies.regimeTrack = 'technocracy';
-    stRush.policies.secretProject = 'star_ark';
-    stRush.techLevels.interstellar = 2;
-    autoMaintainPolicies(stRush, { year: 2060 }, 'tech', makeRng(311));
-    assert.ok(stRush.secretProgress >= 25);
   });
 });

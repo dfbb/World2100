@@ -1,11 +1,36 @@
 /**
- * Static policy slots, regime definitions, and 4 opposing faction pairs.
+ * Static 3 policy slots (budgetFocus, diploStance, regimeTrack), regime definitions,
+ * and 4 opposing faction pairs. Annual deltas, treasury efficiency, and PC recovery
+ * are driven directly from SIM_POLICIES (sim-v3.9 single source of truth).
  * Strictly logic-only: all display strings live under js/i18n/locales/*.
  */
 
-export const SMALL_NATION_POP_THRESHOLD = 15_000_000;
+import { SIM_BALANCE, SIM_POLICIES } from './sim_design.js';
+
+export const SMALL_NATION_POP_THRESHOLD = SIM_BALANCE.vassal.SMALL_NATION_POP_THRESHOLD;
 export const FACTION_ULTIMATUM_THRESHOLD = 20;
 export const FACTION_ULTIMATUM_STREAK = 2;
+
+function normalizePolicyDeltas(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (!Number.isFinite(v)) continue;
+    const mapped = k === 'swiss' ? 'swissFund' : k;
+    out[mapped] = (out[mapped] ?? 0) + v;
+  }
+  return out;
+}
+
+function buildSlotOption(slot, id, rawDeltas) {
+  return {
+    id,
+    labelKey: `policy.${slot}.${id}`,
+    unlockEra: 1,
+    minYear: 2000,
+    deltas: normalizePolicyDeltas(rawDeltas),
+  };
+}
 
 export const POLICY_SLOTS = {
   budgetFocus: {
@@ -18,12 +43,12 @@ export const POLICY_SLOTS = {
     resetOnSwitch: false,
     unlockEra: 1,
     options: {
-      balanced: { id: 'balanced', labelKey: 'policy.budgetFocus.balanced', unlockEra: 1, minYear: 2000 },
-      industry: { id: 'industry', labelKey: 'policy.budgetFocus.industry', unlockEra: 1, minYear: 2000 },
-      tech_gamble: { id: 'tech_gamble', labelKey: 'policy.budgetFocus.tech_gamble', unlockEra: 1, minYear: 2000 },
-      welfare: { id: 'welfare', labelKey: 'policy.budgetFocus.welfare', unlockEra: 1, minYear: 2000 },
-      military: { id: 'military', labelKey: 'policy.budgetFocus.military', unlockEra: 1, minYear: 2000 },
-      tax_haven: { id: 'tax_haven', labelKey: 'policy.budgetFocus.tax_haven', unlockEra: 1, minYear: 2000 },
+      balanced: buildSlotOption('budgetFocus', 'balanced', SIM_POLICIES.BUDGET_EFFECTS.balanced),
+      industry: buildSlotOption('budgetFocus', 'industry', SIM_POLICIES.BUDGET_EFFECTS.industry),
+      tech_gamble: buildSlotOption('budgetFocus', 'tech_gamble', SIM_POLICIES.BUDGET_EFFECTS.tech_gamble),
+      welfare: buildSlotOption('budgetFocus', 'welfare', SIM_POLICIES.BUDGET_EFFECTS.welfare),
+      military: buildSlotOption('budgetFocus', 'military', SIM_POLICIES.BUDGET_EFFECTS.military),
+      tax_haven: buildSlotOption('budgetFocus', 'tax_haven', SIM_POLICIES.BUDGET_EFFECTS.tax_haven),
     },
   },
   diploStance: {
@@ -36,11 +61,11 @@ export const POLICY_SLOTS = {
     resetOnSwitch: false,
     unlockEra: 1,
     options: {
-      neutral: { id: 'neutral', labelKey: 'policy.diploStance.neutral', unlockEra: 1, minYear: 2000 },
-      ally_bloc: { id: 'ally_bloc', labelKey: 'policy.diploStance.ally_bloc', unlockEra: 1, minYear: 2000 },
-      wolf_diplomacy: { id: 'wolf_diplomacy', labelKey: 'policy.diploStance.wolf_diplomacy', unlockEra: 1, minYear: 2000 },
-      expansion: { id: 'expansion', labelKey: 'policy.diploStance.expansion', unlockEra: 1, minYear: 2000 },
-      isolation: { id: 'isolation', labelKey: 'policy.diploStance.isolation', unlockEra: 1, minYear: 2000 },
+      neutral: buildSlotOption('diploStance', 'neutral', SIM_POLICIES.DIPLO_EFFECTS.neutral),
+      ally_bloc: buildSlotOption('diploStance', 'ally_bloc', SIM_POLICIES.DIPLO_EFFECTS.ally_bloc),
+      wolf_diplomacy: buildSlotOption('diploStance', 'wolf_diplomacy', SIM_POLICIES.DIPLO_EFFECTS.wolf_diplomacy),
+      expansion: buildSlotOption('diploStance', 'expansion', SIM_POLICIES.DIPLO_EFFECTS.expansion),
+      isolation: buildSlotOption('diploStance', 'isolation', SIM_POLICIES.DIPLO_EFFECTS.isolation),
     },
   },
   regimeTrack: {
@@ -53,72 +78,12 @@ export const POLICY_SLOTS = {
     resetOnSwitch: false,
     unlockEra: 1,
     options: {
-      parliament: { id: 'parliament', labelKey: 'policy.regimeTrack.parliament', unlockEra: 1, minYear: 2000 },
-      strongman: { id: 'strongman', labelKey: 'policy.regimeTrack.strongman', unlockEra: 1, minYear: 2000 },
-      technocracy: { id: 'technocracy', labelKey: 'policy.regimeTrack.technocracy', unlockEra: 1, minYear: 2000 },
-      oligarchy: { id: 'oligarchy', labelKey: 'policy.regimeTrack.oligarchy', unlockEra: 1, minYear: 2000 },
-      commune: { id: 'commune', labelKey: 'policy.regimeTrack.commune', unlockEra: 1, minYear: 2000 },
-      monarchy: { id: 'monarchy', labelKey: 'policy.regimeTrack.monarchy', unlockEra: 1, minYear: 2000 },
-    },
-  },
-  secretProject: {
-    id: 'secretProject',
-    labelKey: 'policy.slot.secretProject',
-    pcCost: 2,
-    smallNationPcDiscount: 0,
-    cooldownYears: 0,
-    transitionPainYears: 0,
-    resetOnSwitch: true,
-    unlockEra: 1,
-    options: {
-      none: {
-        id: 'none',
-        labelKey: 'policy.secretProject.none',
-        unlockEra: 1,
-        minYear: 2000,
-        durationYears: 0,
-        requiredTech: {},
-      },
-      nuke: {
-        id: 'nuke',
-        labelKey: 'policy.secretProject.nuke',
-        unlockEra: 1,
-        minYear: 2020,
-        durationYears: 4,
-        requiredTech: {},
-      },
-      space_elevator: {
-        id: 'space_elevator',
-        labelKey: 'policy.secretProject.space_elevator',
-        unlockEra: 2,
-        minYear: 2034,
-        durationYears: 6,
-        requiredTech: { space: 2 },
-      },
-      immortality: {
-        id: 'immortality',
-        labelKey: 'policy.secretProject.immortality',
-        unlockEra: 2,
-        minYear: 2026,
-        durationYears: 6,
-        requiredTech: { biotech: 2 },
-      },
-      ai_overlord: {
-        id: 'ai_overlord',
-        labelKey: 'policy.secretProject.ai_overlord',
-        unlockEra: 2,
-        minYear: 2026,
-        durationYears: 6,
-        requiredTech: { ai: 3 },
-      },
-      star_ark: {
-        id: 'star_ark',
-        labelKey: 'policy.secretProject.star_ark',
-        unlockEra: 3,
-        minYear: 2060,
-        durationYears: 8,
-        requiredTech: { interstellar: 2 },
-      },
+      parliament: buildSlotOption('regimeTrack', 'parliament', SIM_POLICIES.REGIME_DELTAS.parliament),
+      strongman: buildSlotOption('regimeTrack', 'strongman', SIM_POLICIES.REGIME_DELTAS.strongman),
+      technocracy: buildSlotOption('regimeTrack', 'technocracy', SIM_POLICIES.REGIME_DELTAS.technocracy),
+      oligarchy: buildSlotOption('regimeTrack', 'oligarchy', SIM_POLICIES.REGIME_DELTAS.oligarchy),
+      commune: buildSlotOption('regimeTrack', 'commune', SIM_POLICIES.REGIME_DELTAS.commune),
+      monarchy: buildSlotOption('regimeTrack', 'monarchy', SIM_POLICIES.REGIME_DELTAS.monarchy),
     },
   },
 };
@@ -127,55 +92,55 @@ export const REGIME_DEFS = {
   parliament: {
     id: 'parliament',
     labelKey: 'policy.regimeTrack.parliament',
-    pcRecovery: 2,
-    treasuryEfficiency: 1.0,
-    transitionPainDeltas: { stability: -5, economy: -3, treasury: -4 },
-    deltas: { liberty: 0.8, stability: 0.2, economy: 0.2 },
+    pcRecovery: SIM_POLICIES.REGIME_PC_RECOVERY.parliament,
+    treasuryEfficiency: SIM_POLICIES.REGIME_EFFICIENCY.parliament,
+    transitionPainDeltas: { stability: -4.8, economy: -3.0, treasury: -3.6 },
+    deltas: normalizePolicyDeltas(SIM_POLICIES.REGIME_DELTAS.parliament),
     factionAffinity: { globalists: 1.0, scholars: 0.8, workers: 0.4, hawks: -0.2 },
   },
   strongman: {
     id: 'strongman',
     labelKey: 'policy.regimeTrack.strongman',
-    pcRecovery: 3,
-    treasuryEfficiency: 0.96,
-    transitionPainDeltas: { stability: -6, liberty: -5, treasury: -3 },
-    deltas: { stability: 0.7, liberty: -1.0, military: 0.5 },
+    pcRecovery: SIM_POLICIES.REGIME_PC_RECOVERY.strongman,
+    treasuryEfficiency: SIM_POLICIES.REGIME_EFFICIENCY.strongman,
+    transitionPainDeltas: { stability: -4.8, economy: -3.0, treasury: -3.6 },
+    deltas: normalizePolicyDeltas(SIM_POLICIES.REGIME_DELTAS.strongman),
     factionAffinity: { hawks: 1.2, nationalists: 1.0, globalists: -0.8, scholars: -0.7 },
   },
   technocracy: {
     id: 'technocracy',
     labelKey: 'policy.regimeTrack.technocracy',
-    pcRecovery: 2,
-    treasuryEfficiency: 1.03,
-    transitionPainDeltas: { stability: -4, happiness: -3, treasury: -4 },
-    deltas: { tech: 1.0, economy: 0.5, liberty: -0.3 },
+    pcRecovery: SIM_POLICIES.REGIME_PC_RECOVERY.technocracy,
+    treasuryEfficiency: SIM_POLICIES.REGIME_EFFICIENCY.technocracy,
+    transitionPainDeltas: { stability: -4.8, economy: -3.0, treasury: -3.6 },
+    deltas: normalizePolicyDeltas(SIM_POLICIES.REGIME_DELTAS.technocracy),
     factionAffinity: { accel: 1.4, scholars: 0.8, tradition: -1.0 },
   },
   oligarchy: {
     id: 'oligarchy',
     labelKey: 'policy.regimeTrack.oligarchy',
-    pcRecovery: 2,
-    treasuryEfficiency: 1.04,
-    transitionPainDeltas: { stability: -5, happiness: -4, treasury: -2 },
-    deltas: { economy: 0.8, happiness: -0.75, liberty: -0.4, treasury: 1 },
+    pcRecovery: SIM_POLICIES.REGIME_PC_RECOVERY.oligarchy,
+    treasuryEfficiency: SIM_POLICIES.REGIME_EFFICIENCY.oligarchy,
+    transitionPainDeltas: { stability: -4.8, economy: -3.0, treasury: -3.6 },
+    deltas: normalizePolicyDeltas(SIM_POLICIES.REGIME_DELTAS.oligarchy),
     factionAffinity: { capitalists: 1.6, workers: -1.3, globalists: 0.5 },
   },
   commune: {
     id: 'commune',
     labelKey: 'policy.regimeTrack.commune',
-    pcRecovery: 2,
-    treasuryEfficiency: 0.96,
-    transitionPainDeltas: { stability: -6, economy: -5, treasury: -6 },
-    deltas: { happiness: 0.9, ecology: 0.5, economy: -0.5, treasury: -1 },
+    pcRecovery: SIM_POLICIES.REGIME_PC_RECOVERY.commune,
+    treasuryEfficiency: SIM_POLICIES.REGIME_EFFICIENCY.commune,
+    transitionPainDeltas: { stability: -4.8, economy: -3.0, treasury: -3.6 },
+    deltas: normalizePolicyDeltas(SIM_POLICIES.REGIME_DELTAS.commune),
     factionAffinity: { workers: 1.6, capitalists: -1.5, tradition: -0.4 },
   },
   monarchy: {
     id: 'monarchy',
     labelKey: 'policy.regimeTrack.monarchy',
-    pcRecovery: 2,
-    treasuryEfficiency: 1.0,
-    transitionPainDeltas: { stability: -4, prestige: -2, treasury: -3 },
-    deltas: { stability: 0.8, prestige: 0.5, liberty: -0.1 },
+    pcRecovery: SIM_POLICIES.REGIME_PC_RECOVERY.monarchy,
+    treasuryEfficiency: SIM_POLICIES.REGIME_EFFICIENCY.monarchy,
+    transitionPainDeltas: { stability: -4.8, economy: -3.0, treasury: -3.6 },
+    deltas: normalizePolicyDeltas(SIM_POLICIES.REGIME_DELTAS.monarchy),
     factionAffinity: { tradition: 1.4, nationalists: 0.6, accel: -0.5 },
   },
 };
@@ -253,7 +218,6 @@ export const FACTION_PAIRS = [
       policyAffinities: {
         diploStance: { isolation: 0.9 },
         regimeTrack: { monarchy: 1.4, technocracy: -1.0, commune: -0.6 },
-        secretProject: { ai_overlord: -1.4, immortality: -0.9 },
       },
     },
     rightDef: {
@@ -266,7 +230,6 @@ export const FACTION_PAIRS = [
         budgetFocus: { tech_gamble: 1.6 },
         diploStance: { isolation: -0.9 },
         regimeTrack: { technocracy: 1.5, monarchy: -0.6 },
-        secretProject: { ai_overlord: 1.0, space_elevator: 1.2, star_ark: 1.4 },
       },
     },
   },

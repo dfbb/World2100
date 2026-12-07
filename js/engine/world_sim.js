@@ -1,16 +1,37 @@
 /**
- * 193-nation lightweight world simulation engine:
- * - 2000-2026 historical anchor lock (zero GDP/Pop deviation, zero annexation, Era 1 TechMultiplier <= 1.3x)
- * - 2026+ free evolution (catch-up GDP + 1.6x FrontierPerCapita ceiling, no-border-topology (x, y) local wars,
- *   BaseMass annexation absorption, seaLevelRisk submersion check, nuclear winter & doomsday clock)
- * - Dual leaderboards (PowerScore & ProsperityScore) and globally exclusive SingularityBonus tracking
+ * 193-nation world simulation engine integrated with sim-v3.9 geopolitics.js:
+ * - ZERO annexation: 2026+ never sets status='fallen'/'annexed' (wars & coups create vassals only)
+ * - 2000-2026 historical anchor lock on gdp/pop/le for non-player & peer nations (zero deviation)
+ * - Era 1 geopolitics enabled from 2001 (swing-state joins, coups, 2008+ AI strikes, 2022+ custom blocs,
+ *   usurpation) while protecting playerIso3 from AI strikes/coups when year <= 2026
+ * - 5 historical baseline blocs + dynamic custom blocs, bloc rankings, and lead-change tracking
+ * - 3 global exclusive singularity slots: agi (4x), superhuman (4x), star_ark (milestone)
+ * - Structured onNews world events routed into world.worldLog (key + vars for 13-locale rendering)
+ * Strictly logic-only: zero DOM dependencies and zero hardcoded prose.
  */
 
 import { makeRng } from '../rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { histVal } from '../data/world_history.js';
+import { SIM_BLOCS_BY_ID, SIM_BALANCE } from '../data/sim_design.js';
+import { SINGULARITY_POWER_MULT } from '../data/techs.js';
 import { BOTTOM_50_POP_ISO3 } from '../data/endings.js';
 import { serializeCountryState, recordHighlight } from './sim.js';
+import { deriveCardMods } from './card_draft.js';
+import {
+  PORT_BORROW_NAVY_CAP,
+  getWorldGeo,
+  initGeoWorld,
+  refreshBlocRankings,
+  stepAiGeopoliticsYear,
+  computeNationPowerV39,
+  computeFreeVassalSlots,
+  hasCoastalAccess,
+  releaseVassal,
+  rebuildVassalLists,
+} from './geopolitics.js';
+
+const TL = SIM_BALANCE.timeline;
 
 function clamp(val, min, max) {
   const num = Number(val);
@@ -18,14 +39,18 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, num));
 }
 
+function round2(val) {
+  return Math.round(Number(val) * 100) / 100;
+}
+
 function getEra(year) {
-  if (year < 2026) return 1;
-  if (year < 2060) return 2;
+  if (year < TL.ERA2_YEAR) return 1;
+  if (year < TL.ERA3_YEAR) return 2;
   return 3;
 }
 
 function getTechCap(year) {
-  return year >= 2026 ? 200 : 100;
+  return year >= TL.ERA2_YEAR ? 200 : 100;
 }
 
 function hasEntry(collection, item) {
@@ -36,22 +61,11 @@ function hasEntry(collection, item) {
   return false;
 }
 
-function toWonderArray(wonders) {
-  if (wonders instanceof Set) return Array.from(wonders);
-  if (Array.isArray(wonders)) return [...wonders];
-  return [];
-}
-
-function deriveBloc(continent, regime, diplo) {
-  if (diplo === 'isolation') return 'isolated';
-  if (diplo === 'neutral') return 'non_aligned';
-  if (regime === 'commune') return 'collectivist';
-  if (diplo === 'ally_bloc') {
-    if (continent === 'europe' || continent === 'americas' || continent === 'oceania') return 'atlantic';
-    return 'continental';
-  }
-  if (regime === 'strongman' || regime === 'monarchy') return 'sovereign';
-  return continent === 'europe' ? 'atlantic' : 'multipolar';
+function toRegularWonderArray(wonders) {
+  const raw = wonders instanceof Set
+    ? Array.from(wonders)
+    : (Array.isArray(wonders) ? wonders : []);
+  return raw.filter((w) => w && w !== 'agi_dominance' && w !== 'superhuman_legion');
 }
 
 function computeNationGrowthBias(country) {
@@ -64,67 +78,76 @@ function isActiveNation(n) {
 }
 
 function mapDeathReasonToStatus(reason) {
-  if (reason === 'annexed' || reason === 'fallen') return 'fallen';
   if (reason === 'nuked' || reason === 'submerged' || reason === 'dissolved') return reason;
+  // Zero annexation invariant: legacy 'annexed'/'fallen' maps safely to 'dissolved'
   return 'dissolved';
 }
 
+function countActiveVassals(geoState, idx) {
+  const vlist = geoState?.vassalsOf?.[idx];
+  if (!Array.isArray(vlist) || vlist.length === 0) return 0;
+  let vc = 0;
+  for (let i = 0; i < vlist.length; i += 1) {
+    if (geoState.nations?.[vlist[i]]?.status === 'active') vc += 1;
+  }
+  return vc;
+}
+
+function releaseOwnedVassals(geoState, idx) {
+  if (!geoState || !Array.isArray(geoState.nations)) return;
+  const vlist = [...(geoState.vassalsOf?.[idx] || [])];
+  for (let i = 0; i < vlist.length; i += 1) {
+    releaseVassal(geoState, vlist[i]);
+  }
+  if (geoState.nations[idx]?.overlordIdx >= 0) {
+    releaseVassal(geoState, idx);
+  }
+}
+
 /**
- * Compute comprehensive national power score for the main leaderboard.
- * In Era 1 (year < 2026), TechMultiplier is locked to <= 1.3x and SingularityBonus is inactive.
- * From 2026+, TechMultiplier scales 1.0..6.0 and WonderBonus scales 1.0..2.0 (12x non-singularity max).
- * SingularityBonus (3x-5x) multiplies PowerScore only and never modifies GDP.
+ * Compute comprehensive national power score using sim-v3.9 `computeNationPowerV39`.
+ * Includes `projFactor` (army/navy) and `sphereFactor` (vassals).
+ * In Era 1 (year < 2026), TechMultiplier is capped at <= 1.32x and SingularityBonus is inactive.
+ * From 2026+, SingularityBonus (4x) multiplies PowerScore only and never modifies GDP.
  * @param {object} n
  * @param {number} [year=2000]
  * @param {boolean} [hasSingularityBonus]
+ * @param {number} [vassalCount]
  * @returns {number}
  */
-export function computePowerScore(n, year = 2000, hasSingularityBonus) {
+export function computePowerScore(n, year = 2000, hasSingularityBonus, vassalCount) {
   if (!n || (n.status !== undefined && n.status !== 'active') || n.dead === true) {
     return 0;
   }
   const y = Number.isFinite(Number(year)) ? Number(year) : 2000;
-  const gdp = Math.max(1, Number(n.gdp ?? 1));
-  const pop = Math.max(1, Number(n.pop ?? 1));
-  const tech = clamp(n.tech ?? 50, 0, getTechCap(y));
-  const stability = clamp(n.stability ?? n.stab ?? 50, 0, 100);
-
-  const baseMass = Math.pow(gdp, 0.55) * Math.pow(pop, 0.18);
-  const stabFactor = 0.7 + (stability / 100) * 0.35;
-
-  if (y < 2026) {
-    const techMul = 1 + (tech / 100) * 0.3;
-    const score = baseMass * techMul * stabFactor;
-    return Number.isFinite(score) ? score : 0;
-  }
-
-  const techMul = 1 + 5 * Math.pow(tech / 200, 1.35);
-  const wonders = toWonderArray(n.wonders);
-  let regularCount = 0;
-  let hasFallbackSpillover = false;
-  for (let i = 0; i < wonders.length; i++) {
-    const w = wonders[i];
-    if (w === 'agi_dominance' || w === 'superhuman_legion') {
-      hasFallbackSpillover = true;
-    } else {
-      regularCount += 1;
-    }
-  }
-
-  const useSingularity = hasSingularityBonus === undefined
-    ? Boolean(n.singularityTrack && Number(n.singularityMult ?? 1) >= 3)
-    : Boolean(hasSingularityBonus);
-
-  let wonderBonus = 1.0 + Math.min(1.0, regularCount * 0.25) + (n.hasNukes ? 0.20 : 0);
-  if (!useSingularity && hasFallbackSpillover) {
-    wonderBonus += 0.15;
-  }
-  wonderBonus = clamp(wonderBonus, 1.0, 2.0);
-
+  const regularWonders = toRegularWonderArray(n.wonders);
+  const wondersCount = Number.isFinite(n.wondersCount) && !Array.isArray(n.wonders) && !(n.wonders instanceof Set)
+    ? Math.max(0, Math.trunc(n.wondersCount))
+    : regularWonders.length;
   const rawMult = Number(n.singularityMult ?? 1);
-  const singularityMult = useSingularity ? clamp(rawMult >= 3 ? rawMult : 4, 3, 5) : 1;
+  let singularityMult = 1;
+  if (hasSingularityBonus === true) {
+    singularityMult = clamp(rawMult >= 3 ? rawMult : SINGULARITY_POWER_MULT, 1, 5);
+  } else if (hasSingularityBonus === false) {
+    singularityMult = 1;
+  } else if (n.singularityTrack && rawMult >= 3) {
+    singularityMult = clamp(rawMult, 1, 5);
+  } else if (rawMult > 1) {
+    singularityMult = clamp(rawMult, 1, 5);
+  }
+  const vc = Number.isFinite(Number(vassalCount))
+    ? Math.max(0, Number(vassalCount))
+    : Math.max(0, Number(n.vassalCount ?? 0));
 
-  const score = baseMass * techMul * wonderBonus * stabFactor * singularityMult;
+  const score = computeNationPowerV39(
+    {
+      ...n,
+      wondersCount,
+      singularityMult,
+    },
+    y,
+    vc,
+  );
   return Number.isFinite(score) ? score : 0;
 }
 
@@ -163,7 +186,7 @@ function getNationList(world) {
 
 function computeFrontierPerCapita(nationList, year, prevFrontier) {
   const candidates = [];
-  for (let i = 0; i < nationList.length; i++) {
+  for (let i = 0; i < nationList.length; i += 1) {
     const n = nationList[i];
     if (!isActiveNation(n) || n.pop < 1_000_000) continue;
     const perCapita = Number.isFinite(n.gdpPpp) && n.gdpPpp > 0 ? n.gdpPpp : n.gdp / Math.max(1, n.pop);
@@ -176,11 +199,11 @@ function computeFrontierPerCapita(nationList, year, prevFrontier) {
   let topAvg = 56_000;
   if (sliceCount > 0) {
     let sum = 0;
-    for (let i = 0; i < sliceCount; i++) sum += candidates[i];
+    for (let i = 0; i < sliceCount; i += 1) sum += candidates[i];
     topAvg = sum / sliceCount;
   }
 
-  if (year <= 2026 || !Number.isFinite(prevFrontier) || prevFrontier <= 0) {
+  if (year <= TL.ERA2_YEAR || !Number.isFinite(prevFrontier) || prevFrontier <= 0) {
     return Math.max(56_000, Math.round(topAvg));
   }
 
@@ -192,16 +215,192 @@ function computeFrontierPerCapita(nationList, year, prevFrontier) {
 function nationHoldsSingularity(world, n) {
   if (!n || !isActiveNation(n)) return false;
   const h = world?.singularityHolders;
-  if (!h) return false;
-  return h.agi === n.iso3 || h.superhuman === n.iso3;
+  if (h && (h.agi === n.iso3 || h.superhuman === n.iso3)) return true;
+  const gs = world?.geoState;
+  return Boolean(gs && (gs.singularityAgi === n.iso3 || gs.singularitySuperhuman === n.iso3));
+}
+
+function syncSingularityHolders(world) {
+  if (!world) return;
+  if (!world.singularityHolders) {
+    world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+  }
+  const gs = world.geoState;
+  if (!gs) {
+    world.singularityStarArk = world.singularityHolders.starArk ?? world.singularityStarArk ?? null;
+    world.singularityHolders.starArk = world.singularityStarArk;
+    return;
+  }
+  const agi = world.singularityHolders.agi ?? gs.singularityAgi ?? null;
+  const sh = world.singularityHolders.superhuman ?? gs.singularitySuperhuman ?? null;
+  const star = world.singularityStarArk ?? world.singularityHolders.starArk ?? gs.singularityStarArk ?? null;
+  world.singularityHolders.agi = agi;
+  world.singularityHolders.superhuman = sh;
+  world.singularityHolders.starArk = star;
+  world.singularityStarArk = star;
+  gs.singularityAgi = agi;
+  gs.singularitySuperhuman = sh;
+  gs.singularityStarArk = star;
+}
+
+function pushNationMacroToGeo(world, n, gn) {
+  if (!n || !gn) return;
+  gn.isPlayer = Boolean(n.isPlayer);
+  gn.status = n.status === 'fallen' ? 'dissolved' : (n.status || 'active');
+  gn.pop = Math.max(100, Number(n.pop ?? gn.pop));
+  gn.gdp = Math.max(1, Number(n.gdp ?? gn.gdp));
+  gn.gdpPpp = gn.gdp / Math.max(1, gn.pop);
+  gn.le = clamp(n.le ?? gn.le, 35, 120);
+  gn.economy = clamp(n.economy ?? n.econ ?? gn.economy, 0, 100);
+  gn.happiness = clamp(n.happiness ?? gn.happiness, 0, 100);
+  gn.liberty = clamp(n.liberty ?? gn.liberty, 0, 100);
+  gn.stability = clamp(n.stability ?? n.stab ?? gn.stability, 0, 100);
+  gn.tech = clamp(n.tech ?? gn.tech, 0, getTechCap(Number(world.year ?? 2000)));
+  gn.military = clamp(n.military ?? n.mil ?? gn.military, 0, 100);
+  gn.army = clamp(n.army ?? gn.army, 0, 100);
+  gn.navy = clamp(n.navy ?? gn.navy, 0, 100);
+  gn.intel = clamp(n.intel ?? gn.intel, 5, 100);
+  gn.prestige = clamp(n.prestige ?? gn.prestige, 0, 100);
+  gn.ecology = clamp(n.ecology ?? gn.ecology, 0, 100);
+  gn.hasNukes = Boolean(n.hasNukes);
+  gn.regime = n.regime || gn.regime;
+  gn.diplo = n.diplo || gn.diplo;
+  const regWonders = toRegularWonderArray(n.wonders);
+  gn.wondersCount = regWonders.length;
+  gn.hasStarArk = regWonders.includes('star_ark') || Boolean(n.hasStarArk);
+  const holds = nationHoldsSingularity(world, n);
+  gn.singularityMult = holds ? clamp(Number(n.singularityMult >= 3 ? n.singularityMult : SINGULARITY_POWER_MULT), 1, 5) : 1;
+}
+
+/**
+ * Mirror geopolitical state from `world.geoState` onto `world.nations` and top-level `world` aliases.
+ * @param {object} world
+ */
+export function syncGeoToWorld(world) {
+  const gs = world?.geoState;
+  if (!gs || !world?.nations) return;
+
+  for (let i = 0; i < gs.nations.length; i += 1) {
+    const gn = gs.nations[i];
+    const wn = world.nations[gn.iso3];
+    if (!wn) continue;
+    wn.blocId = gn.blocId ?? null;
+    wn.bloc = gn.blocId || 'non_aligned';
+    wn.overlordIdx = Number.isInteger(gn.overlordIdx) ? gn.overlordIdx : -1;
+    wn.overlordIso3 = wn.overlordIdx >= 0 ? (gs.nations[wn.overlordIdx]?.iso3 ?? null) : null;
+    wn.vassalLoyalty = round2(Number(gn.vassalLoyalty ?? 68));
+    wn.vassalCount = countActiveVassals(gs, gn.idx);
+    wn.army = round2(clamp(gn.army ?? wn.army ?? 30, 0, 100));
+    wn.navy = round2(clamp(gn.navy ?? wn.navy ?? 0, 0, 100));
+    wn.intel = round2(clamp(gn.intel ?? wn.intel ?? 25, 5, 100));
+    wn.warsFought = Math.max(Number(wn.warsFought ?? 0), Number(gn.warsFought ?? 0));
+    wn.hasStarArk = Boolean(gn.hasStarArk || hasEntry(wn.wonders, 'star_ark'));
+    if (gn.hasStarArk && !wn.wonders.includes('star_ark')) {
+      wn.wonders.push('star_ark');
+    }
+    if (gn.status !== 'active' && wn.status === 'active') {
+      wn.status = mapDeathReasonToStatus(gn.status);
+    }
+    // Sync AI-claimed singularities back onto world nation
+    if (gs.singularityAgi === gn.iso3) {
+      if (!wn.singularityTrack) wn.singularityTrack = 'agi';
+      wn.singularityMult = Math.max(Number(wn.singularityMult ?? 1), SINGULARITY_POWER_MULT);
+    }
+    if (gs.singularitySuperhuman === gn.iso3) {
+      if (!wn.singularityTrack) wn.singularityTrack = 'superhuman';
+      wn.singularityMult = Math.max(Number(wn.singularityMult ?? 1), SINGULARITY_POWER_MULT);
+    }
+  }
+
+  world.blocs = gs.blocs;
+  world.blocOrder = gs.blocOrder;
+  world.blocRank1Changes = gs.blocRank1Changes;
+  if (!world.singularityHolders) {
+    world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+  }
+  world.singularityHolders.agi = gs.singularityAgi ?? null;
+  world.singularityHolders.superhuman = gs.singularitySuperhuman ?? null;
+  world.singularityHolders.starArk = gs.singularityStarArk ?? null;
+  world.singularityStarArk = gs.singularityStarArk ?? null;
 }
 
 export function refreshRankings(world) {
   const list = getNationList(world);
   const year = Number(world.year ?? 2000);
-  const active = [];
+  const gs = world.geoState;
 
-  for (let i = 0; i < list.length; i++) {
+  if (gs && Array.isArray(gs.nations) && gs.nations.length === 193) {
+    syncSingularityHolders(world);
+    const geo = getWorldGeo();
+    for (let i = 0; i < list.length; i += 1) {
+      const n = list[i];
+      const idx = geo.idxByIso3[n.iso3];
+      if (Number.isInteger(idx) && gs.nations[idx]) {
+        pushNationMacroToGeo(world, n, gs.nations[idx]);
+      }
+    }
+    const blocRows = refreshBlocRankings(gs, year, null, { emitShiftNews: false });
+    world.blocRankings = blocRows;
+    world.blocs = gs.blocs;
+    world.blocOrder = gs.blocOrder;
+    world.blocRank1Changes = gs.blocRank1Changes;
+
+    const active = [];
+    for (let i = 0; i < gs.nations.length; i += 1) {
+      const gn = gs.nations[i];
+      const wn = world.nations[gn.iso3];
+      if (!wn) continue;
+      wn.blocId = gn.blocId ?? null;
+      wn.bloc = gn.blocId || 'non_aligned';
+      wn.overlordIdx = Number.isInteger(gn.overlordIdx) ? gn.overlordIdx : -1;
+      wn.overlordIso3 = wn.overlordIdx >= 0 ? (gs.nations[wn.overlordIdx]?.iso3 ?? null) : null;
+      wn.vassalCount = countActiveVassals(gs, gn.idx);
+      if (gn.status !== 'active') {
+        wn.powerScore = 0;
+        wn.prosperityScore = 0;
+        wn.powerRank = 0;
+        wn.prosperityRank = 0;
+        continue;
+      }
+      wn.powerScore = gn.powerScore;
+      wn.prosperityScore = gn.prospScore;
+      wn.powerRank = gn.powerRank;
+      wn.prosperityRank = gn.prospRank;
+      active.push(wn);
+    }
+
+    const byPower = [...active].sort((a, b) => (a.powerRank - b.powerRank) || a.iso3.localeCompare(b.iso3));
+    const byProsperity = [...active].sort((a, b) => (a.prosperityRank - b.prosperityRank) || a.iso3.localeCompare(b.iso3));
+    const powerRanks = new Array(byPower.length);
+    const prosperityRanks = new Array(byProsperity.length);
+    const powerRankMap = {};
+    const prosperityRankMap = {};
+
+    for (let i = 0; i < byPower.length; i += 1) {
+      const n = byPower[i];
+      const rank = i + 1;
+      powerRanks[i] = n.iso3;
+      powerRankMap[n.iso3] = rank;
+      n.powerRank = rank;
+    }
+    for (let i = 0; i < byProsperity.length; i += 1) {
+      const n = byProsperity[i];
+      const rank = i + 1;
+      prosperityRanks[i] = n.iso3;
+      prosperityRankMap[n.iso3] = rank;
+      n.prosperityRank = rank;
+    }
+
+    world.powerRanks = powerRanks;
+    world.prosperityRanks = prosperityRanks;
+    world.powerRankMap = powerRankMap;
+    world.prosperityRankMap = prosperityRankMap;
+    return;
+  }
+
+  // Fallback for synthetic worlds without geoState
+  const active = [];
+  for (let i = 0; i < list.length; i += 1) {
     const n = list[i];
     if (!isActiveNation(n)) {
       n.powerScore = 0;
@@ -224,14 +423,14 @@ export function refreshRankings(world) {
   const powerRankMap = {};
   const prosperityRankMap = {};
 
-  for (let i = 0; i < byPower.length; i++) {
+  for (let i = 0; i < byPower.length; i += 1) {
     const n = byPower[i];
     const rank = i + 1;
     powerRanks[i] = n.iso3;
     powerRankMap[n.iso3] = rank;
     n.powerRank = rank;
   }
-  for (let i = 0; i < byProsperity.length; i++) {
+  for (let i = 0; i < byProsperity.length; i += 1) {
     const n = byProsperity[i];
     const rank = i + 1;
     prosperityRanks[i] = n.iso3;
@@ -246,7 +445,7 @@ export function refreshRankings(world) {
 }
 
 /**
- * Release any globally exclusive SingularityBonus slot held by iso3.
+ * Release any globally exclusive SingularityBonus slot ('agi' / 'superhuman') held by iso3.
  * @param {object} world
  * @param {string} iso3
  */
@@ -256,6 +455,16 @@ export function releaseSingularityIfHeld(world, iso3) {
   if (holders) {
     if (holders.agi === iso3) holders.agi = null;
     if (holders.superhuman === iso3) holders.superhuman = null;
+  }
+  const gs = world.geoState;
+  if (gs) {
+    if (gs.singularityAgi === iso3) gs.singularityAgi = null;
+    if (gs.singularitySuperhuman === iso3) gs.singularitySuperhuman = null;
+    const geo = getWorldGeo();
+    const idx = geo.idxByIso3[iso3];
+    if (Number.isInteger(idx) && gs.nations?.[idx]) {
+      gs.nations[idx].singularityMult = 1;
+    }
   }
   const n = world.nations?.[iso3];
   if (n) {
@@ -268,18 +477,19 @@ export function releaseSingularityIfHeld(world, iso3) {
 /**
  * Attempt to claim an exclusive global SingularityBonus slot ('agi' or 'superhuman').
  * Enforces year >= 2026, active holder status, and global <= 1 holder per track.
- * Never alters GDP or GDP per capita.
+ * Standardizes multiplier to `4x` (never alters GDP, never pushes into `wonders` quota).
  * @param {object} world
  * @param {string} iso3
  * @param {'agi'|'superhuman'} track
  * @param {number} [mult=4]
  * @returns {boolean}
  */
-export function claimSingularityBonus(world, iso3, track, mult = 4) {
+export function claimSingularityBonus(world, iso3, track, mult = SINGULARITY_POWER_MULT) {
+  void mult;
   if (!world || !world.nations || (track !== 'agi' && track !== 'superhuman')) {
     return false;
   }
-  if (Number(world.year ?? 2000) < 2026) {
+  if (Number(world.year ?? 2000) < TL.ERA2_YEAR) {
     return false;
   }
   const n = world.nations[iso3];
@@ -290,7 +500,9 @@ export function claimSingularityBonus(world, iso3, track, mult = 4) {
     world.singularityHolders = { agi: null, superhuman: null, starArk: null };
   }
 
-  const currentHolderIso = world.singularityHolders[track];
+  const gs = world.geoState;
+  const geoProp = track === 'agi' ? 'singularityAgi' : 'singularitySuperhuman';
+  const currentHolderIso = world.singularityHolders[track] ?? gs?.[geoProp] ?? null;
   if (currentHolderIso) {
     const currentHolder = world.nations[currentHolderIso];
     if (isActiveNation(currentHolder) && currentHolderIso !== iso3) {
@@ -301,19 +513,21 @@ export function claimSingularityBonus(world, iso3, track, mult = 4) {
     }
   }
 
-  const clampedMult = clamp(Number.isFinite(Number(mult)) ? Number(mult) : 4, 3, 5);
   world.singularityHolders[track] = iso3;
+  if (gs) {
+    gs[geoProp] = iso3;
+    const geo = getWorldGeo();
+    const idx = geo.idxByIso3[iso3];
+    if (Number.isInteger(idx) && gs.nations?.[idx]) {
+      gs.nations[idx].singularityMult = SINGULARITY_POWER_MULT;
+    }
+  }
   if (!n.singularityTrack || n.singularityTrack === track) {
     n.singularityTrack = track;
   }
-  n.singularityMult = clampedMult;
+  n.singularityMult = SINGULARITY_POWER_MULT;
 
-  const wonderId = track === 'agi' ? 'agi_dominance' : 'superhuman_legion';
-  if (!Array.isArray(n.wonders)) n.wonders = toWonderArray(n.wonders);
-  if (!n.wonders.includes(wonderId)) {
-    n.wonders.push(wonderId);
-  }
-
+  // NEVER push 'agi_dominance' / 'superhuman_legion' into n.wonders (keeps 2-wonder quota pure)
   refreshRankings(world);
   return true;
 }
@@ -327,20 +541,31 @@ export function claimSingularityBonus(world, iso3, track, mult = 4) {
 export function getWorldCtx(world, iso3) {
   const n = world?.nations?.[iso3];
   const year = Number(world?.year ?? 2000);
+  const gs = world?.geoState ?? null;
   return {
     year,
     era: world?.era ?? getEra(year),
+    world,
+    geoState: gs,
+    blocs: world?.blocs ?? gs?.blocs ?? {},
+    blocOrder: world?.blocOrder ?? gs?.blocOrder ?? [],
+    blocRankings: world?.blocRankings ?? [],
     frontierPerCapita: world?.frontierPerCapita ?? 56_000,
     globalNuclearWinter: world?.nuclearWinter ?? 0,
     doomsdayClock: world?.doomsdayClock ?? 15,
+    warsThisYear: gs?.warsThisYear ?? 0,
+    coupsThisYear: gs?.coupsThisYear ?? 0,
+    revoltsThisYear: gs?.revoltsThisYear ?? 0,
+    aiTechBreakthroughsThisYear: gs?.aiTechBreakthroughsThisYear ?? 0,
     powerRank: world?.powerRankMap?.[iso3] ?? (n?.powerRank > 0 ? n.powerRank : 193),
     prosperityRank: world?.prosperityRankMap?.[iso3] ?? (n?.prosperityRank > 0 ? n.prosperityRank : 193),
     powerRanks: world?.powerRanks || [],
     prosperityRanks: world?.prosperityRanks || [],
     singularityHolders: world?.singularityHolders || { agi: null, superhuman: null, starArk: null },
-    annexed: Boolean(year > 2026 && n?.status === 'fallen'),
+    singularityStarArk: world?.singularityStarArk ?? world?.singularityHolders?.starArk ?? gs?.singularityStarArk ?? null,
+    annexed: false,
     nuked: Boolean(n?.status === 'nuked'),
-    worldStatus: n?.status ?? 'active',
+    worldStatus: n?.status === 'fallen' ? 'dissolved' : (n?.status ?? 'active'),
     isBottom50Pop: (id) => BOTTOM_50_POP_ISO3.has(id),
   };
 }
@@ -364,7 +589,31 @@ export function pushWorldLogEntry(world, entry) {
 }
 
 /**
- * Initialize a 193-nation WorldState at year 2000.
+ * Create a structured `onNews` callback routing `geopolitics.js` events into `world.worldLog`,
+ * preserving `{ key, vars }` for 13-locale rendering.
+ * @param {object} world
+ * @param {number} [defaultYear]
+ * @returns {(item: object) => void}
+ */
+export function createWorldNewsHandler(world, defaultYear = null) {
+  return (item) => {
+    if (!item || typeof item !== 'object') return;
+    pushWorldLogEntry(world, {
+      year: Number.isFinite(Number(item.year)) ? Number(item.year) : Number(defaultYear ?? world?.year ?? 2000),
+      kind: item.kind || 'geo_news',
+      key: item.key || null,
+      vars: item.vars && typeof item.vars === 'object' ? { ...item.vars } : {},
+      severity: item.severity || 'minor',
+      actor: item.actor ?? null,
+      target: item.target ?? null,
+      blocId: item.blocId ?? null,
+    });
+  };
+}
+
+/**
+ * Initialize a 193-nation WorldState at year 2000 with full sim-v3.9 `geoState`
+ * (5 historical baseline blocs: 77 assigned + 116 non-aligned swing states).
  * @param {string|null} [playerIso3]
  * @param {object} [rng]
  * @param {object} [opts]
@@ -376,11 +625,12 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
   }
   const safeRng = rng && typeof rng.int === 'function' ? rng : makeRng(1);
   const seed = safeRng.int(1, 0x7FFFFFFF);
+  const geoRng = makeRng(safeRng.int(1, 0x7FFFFFFF));
 
   const nations = {};
   const nationList = new Array(COUNTRIES_193.length);
 
-  for (let i = 0; i < COUNTRIES_193.length; i++) {
+  for (let i = 0; i < COUNTRIES_193.length; i += 1) {
     const c = COUNTRIES_193[i];
     const m = c.init2000;
     const regime = c.initRegime || 'parliament';
@@ -413,17 +663,23 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
       ecology: m.ecology,
       prestige: m.prestige,
       regime,
-      diplo: 'neutral',
-      bloc: deriveBloc(c.continent, regime, 'neutral'),
+      blocId: null,
+      bloc: 'non_aligned',
+      overlordIdx: -1,
+      overlordIso3: null,
+      vassalLoyalty: 68,
+      vassalCount: 0,
       hasNukes: Boolean(m.hasNukes),
       nukeStatus: m.nukeStatus || (m.hasNukes ? 'declared' : 'none'),
       status: 'active',
       fallenTo: null,
       wonders: [],
+      hasStarArk: false,
       singularityTrack: null,
       singularityMult: 1,
       atWarWith: null,
       warCooldownUntil: 2000,
+      warsFought: 0,
       pendingPeerSync: [],
       powerScore: 0,
       prosperityScore: 0,
@@ -439,12 +695,36 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
     nationList[i] = nation;
   }
 
+  const geoState = initGeoWorld(nations, geoRng);
+  // Seed initial army/navy/intel/bloc/vassal/diplo from geoState
+  for (let i = 0; i < geoState.nations.length; i += 1) {
+    const gn = geoState.nations[i];
+    const wn = nations[gn.iso3];
+    if (!wn) continue;
+    wn.army = gn.army;
+    wn.navy = gn.navy;
+    wn.intel = gn.intel;
+    wn.diplo = gn.diplo;
+    wn.blocId = gn.blocId;
+    wn.bloc = gn.blocId || 'non_aligned';
+    wn.overlordIdx = gn.overlordIdx;
+    wn.overlordIso3 = gn.overlordIdx >= 0 ? (geoState.nations[gn.overlordIdx]?.iso3 ?? null) : null;
+    wn.vassalLoyalty = round2(gn.vassalLoyalty);
+    wn.vassalCount = countActiveVassals(geoState, gn.idx);
+  }
+
   const world = {
     playerIso3: playerIso3 ?? null,
-    year: 2000,
+    year: TL.START_YEAR,
     era: 1,
     seed,
     nations,
+    geoState,
+    blocs: geoState.blocs,
+    blocOrder: geoState.blocOrder,
+    blocRankings: [],
+    blocRank1Changes: geoState.blocRank1Changes,
+    singularityStarArk: geoState.singularityStarArk,
     powerRanks: [],
     prosperityRanks: [],
     powerRankMap: {},
@@ -453,7 +733,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
     nuclearWinter: 0,
     doomsdayClock: 15,
     globalWars: [],
-    frontierPerCapita: computeFrontierPerCapita(nationList, 2000, 0),
+    frontierPerCapita: computeFrontierPerCapita(nationList, TL.START_YEAR, 0),
     annexationCount2000_2026: 0,
     classroomMode: Boolean(opts.classroomMode),
     worldLog: [],
@@ -480,7 +760,7 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
   world.getWorldCtx = (iso3) => getWorldCtx(world, iso3);
 
   refreshRankings(world);
-  for (let i = 0; i < nationList.length; i++) {
+  for (let i = 0; i < nationList.length; i += 1) {
     nationList[i].initPowerRank = nationList[i].powerRank;
     nationList[i].initProsperityRank = nationList[i].prosperityRank;
     nationList[i].initGdp = nationList[i].gdp;
@@ -499,7 +779,11 @@ export function applyPendingPeerSync(st, n, frontierPerCapitaOrWorld = 0) {
     ? Number(frontierPerCapitaOrWorld.frontierPerCapita ?? 0)
     : Number(frontierPerCapitaOrWorld ?? 0);
 
-  // Sync ongoing world war flag cleanly without touching scripted flags
+  // Sync bloc / overlord membership cleanly onto CountryState
+  if (n.blocId !== undefined) st.blocId = n.blocId ?? null;
+  if (n.overlordIso3 !== undefined) st.overlordIso3 = n.overlordIso3 ?? null;
+
+  // Sync ongoing war flag cleanly without touching scripted flags
   if (n.atWarWith) {
     st.flags.add('at_war');
     st.flags.add('ever_at_war');
@@ -512,7 +796,7 @@ export function applyPendingPeerSync(st, n, frontierPerCapitaOrWorld = 0) {
   const queue = n.pendingPeerSync;
   if (!Array.isArray(queue) || queue.length === 0) return false;
 
-  for (let i = 0; i < queue.length; i++) {
+  for (let i = 0; i < queue.length; i += 1) {
     const entry = queue[i];
     if (!entry) continue;
     if (Number.isFinite(entry.popDelta) && entry.popDelta !== 0) {
@@ -536,28 +820,10 @@ export function applyPendingPeerSync(st, n, frontierPerCapitaOrWorld = 0) {
       st.warsFought = Math.max(0, Number(st.warsFought ?? 0) + entry.warsFoughtDelta);
       st.flags.add('ever_at_war');
     }
-    if (Number.isFinite(entry.annexedCountDelta) && entry.annexedCountDelta !== 0) {
-      st.annexedCount = Math.max(0, Number(st.annexedCount ?? 0) + entry.annexedCountDelta);
-      if (st.annexedCount > 0) st.flags.add('conquered_rivals');
-    }
   }
 
   n.pendingPeerSync = [];
   return true;
-}
-
-function recordPeerWarOutcome(n, evalYear, deltas) {
-  if (!n || (!n.isPeer && !n.isPlayer)) return;
-  if (!Array.isArray(n.pendingPeerSync)) n.pendingPeerSync = [];
-  n.pendingPeerSync.push({
-    year: evalYear,
-    popDelta: deltas.popDelta ?? 0,
-    gdpDelta: deltas.gdpDelta ?? 0,
-    stabilityDelta: deltas.stabilityDelta ?? 0,
-    prestigeDelta: deltas.prestigeDelta ?? 0,
-    warsFoughtDelta: deltas.warsFoughtDelta ?? 1,
-    annexedCountDelta: deltas.annexedCountDelta ?? 0,
-  });
 }
 
 export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim = true) {
@@ -576,6 +842,9 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
   n.tech = clamp(st.tech ?? n.tech, 0, getTechCap(evalYear));
   n.mil = clamp(st.military ?? n.mil, 0, 100);
   n.military = n.mil;
+  if (Number.isFinite(st.army)) n.army = round2(clamp(st.army, 0, 100));
+  if (Number.isFinite(st.navy)) n.navy = round2(clamp(st.navy, 0, 100));
+  if (Number.isFinite(st.intel)) n.intel = round2(clamp(st.intel, 5, 100));
   n.stab = clamp(st.stability ?? n.stab, 0, 100);
   n.stability = n.stab;
   n.happiness = clamp(st.happiness ?? n.happiness, 0, 100);
@@ -586,16 +855,22 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
   if (st.policies) {
     n.regime = st.policies.regimeTrack || n.regime;
     n.diplo = st.policies.diploStance || n.diplo;
-    n.bloc = deriveBloc(n.continent, n.regime, n.diplo);
   }
   n.hasNukes = Boolean(st.hasNukes);
   n.nukeStatus = st.nukeStatus || (n.hasNukes ? 'declared' : 'none');
 
+  const gs = world.geoState;
+  const geo = gs ? getWorldGeo() : null;
+  const idx = geo && geo.idxByIso3[n.iso3] !== undefined ? geo.idxByIso3[n.iso3] : -1;
+  const gn = gs && idx >= 0 ? gs.nations?.[idx] ?? null : null;
+
   if (st.dead) {
-    n.wonders = toWonderArray(st.wonders);
+    n.wonders = toRegularWonderArray(st.wonders);
     n.status = mapDeathReasonToStatus(st.deathReason);
-    if (n.status === 'fallen' && !n.fallenTo && st.fallenTo) {
-      n.fallenTo = st.fallenTo;
+    if (gn) {
+      gn.status = n.status;
+      releaseOwnedVassals(gs, idx);
+      rebuildVassalLists(gs);
     }
     releaseSingularityIfHeld(world, n.iso3);
     return;
@@ -603,17 +878,24 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
 
   const prevSingularity = st.singularityTrack || null;
 
-  // Reconcile externally claimed global SingularityBonus back into CountryState and keep wonders intact
-  if (evalYear >= 2026 && world.singularityHolders) {
-    for (const [track, wonderId] of [['agi', 'agi_dominance'], ['superhuman', 'superhuman_legion']]) {
-      const holder = world.singularityHolders[track];
+  // Keep regular wonders strictly separate from global singularity tracks (never inject agi_dominance/superhuman_legion)
+  const regularWonders = toRegularWonderArray(st.wonders);
+  n.wonders = regularWonders;
+  n.hasStarArk = regularWonders.includes('star_ark');
+
+  // Reconcile externally claimed global SingularityBonus back into CountryState
+  if (!world.singularityHolders) {
+    world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+  }
+  if (evalYear >= TL.ERA2_YEAR) {
+    for (const track of ['agi', 'superhuman']) {
+      const geoProp = track === 'agi' ? 'singularityAgi' : 'singularitySuperhuman';
+      const holder = world.singularityHolders[track] ?? gs?.[geoProp] ?? null;
       if (holder === n.iso3) {
-        const mult = clamp(Number(n.singularityMult ?? 1) >= 3 ? Number(n.singularityMult) : 4, 3, 5);
-        n.singularityMult = mult;
+        n.singularityMult = SINGULARITY_POWER_MULT;
         if (!n.singularityTrack) n.singularityTrack = track;
         if (!st.singularityTrack) st.singularityTrack = track;
-        st.singularityMult = mult;
-        st.wonders.add(wonderId);
+        st.singularityMult = SINGULARITY_POWER_MULT;
       } else if (holder && holder !== n.iso3 && st.singularityTrack === track) {
         st.singularityTrack = null;
         st.singularityMult = 1;
@@ -621,44 +903,57 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
     }
   }
 
-  const mergedWonders = new Set(st.wonders);
-  for (const w of toWonderArray(n.wonders)) {
-    if (
-      (w === 'agi_dominance' && world.singularityHolders?.agi === n.iso3)
-      || (w === 'superhuman_legion' && world.singularityHolders?.superhuman === n.iso3)
-    ) {
-      mergedWonders.add(w);
-      st.wonders.add(w);
-    }
-  }
-  n.wonders = Array.from(mergedWonders);
-
-  if (!world.singularityHolders) {
-    world.singularityHolders = { agi: null, superhuman: null, starArk: null };
-  }
-  if (evalYear >= 2060 && hasEntry(st.wonders, 'star_ark') && world.singularityHolders.starArk == null) {
+  // Unique 3rd singularity milestone: star_ark
+  if (
+    n.hasStarArk
+    && world.singularityStarArk == null
+    && world.singularityHolders.starArk == null
+    && (!gs || gs.singularityStarArk == null)
+  ) {
+    world.singularityStarArk = n.iso3;
     world.singularityHolders.starArk = n.iso3;
+    if (gs) gs.singularityStarArk = n.iso3;
   }
 
-  if (allowSingularityClaim && evalYear >= 2026) {
-    if (hasEntry(st.wonders, 'agi_dominance') || (st.singularityTrack === 'agi' && Number(st.singularityMult ?? 1) >= 3)) {
-      if (world.singularityHolders.agi == null) {
-        const claimed = claimSingularityBonus(world, n.iso3, 'agi', st.singularityMult >= 3 ? st.singularityMult : 4);
-        if (claimed) {
-          st.singularityTrack = 'agi';
-          st.singularityMult = n.singularityMult;
-        }
+  if (allowSingularityClaim && evalYear >= TL.ERA2_YEAR) {
+    if (st.singularityTrack === 'agi' && Number(st.singularityMult ?? 1) >= 3 && world.singularityHolders.agi == null) {
+      if (claimSingularityBonus(world, n.iso3, 'agi', SINGULARITY_POWER_MULT)) {
+        st.singularityTrack = 'agi';
+        st.singularityMult = SINGULARITY_POWER_MULT;
       }
     }
-    if (hasEntry(st.wonders, 'superhuman_legion') || (st.singularityTrack === 'superhuman' && Number(st.singularityMult ?? 1) >= 3)) {
-      if (world.singularityHolders.superhuman == null) {
-        const claimed = claimSingularityBonus(world, n.iso3, 'superhuman', st.singularityMult >= 3 ? st.singularityMult : 4);
-        if (claimed) {
-          st.singularityTrack = 'superhuman';
-          st.singularityMult = n.singularityMult;
-        }
+    if (st.singularityTrack === 'superhuman' && Number(st.singularityMult ?? 1) >= 3 && world.singularityHolders.superhuman == null) {
+      if (claimSingularityBonus(world, n.iso3, 'superhuman', SINGULARITY_POWER_MULT)) {
+        st.singularityTrack = 'superhuman';
+        st.singularityMult = SINGULARITY_POWER_MULT;
       }
     }
+  }
+
+  // Mirror full macro + card modifiers into geoState nation
+  if (gn) {
+    pushNationMacroToGeo(world, n, gn);
+    const cardMods = deriveCardMods(st.ownedCards || []);
+    const m = cardMods.mods || {};
+    gn.antiCoup = Number(m.anti_coup || 0);
+    gn.coupBonus = Number(m.coup_bonus || 0);
+    gn.strikeBonus = Number(m.strike_bonus || 0);
+    gn.landHopsBonus = Math.max(0, Math.trunc(Number(m.land_hops || 0)));
+    gn.vassalLoyaltyBonus = Number(m.vassal_loyalty_bonus || 0);
+    gn.vassalTributeMult = 1 + Number(m.vassal_tribute_mult || 0);
+    gn.blocCohesionBonus = Number(m.bloc_cohesion_bonus || 0);
+    const rank = gn.powerRank > 0 ? gn.powerRank : (n.initPowerRank || 193);
+    gn.freeVassalSlots = computeFreeVassalSlots(rank, m);
+    gn.warsFought = Math.max(Number(gn.warsFought ?? 0), Number(st.warsFought ?? 0));
+
+    // Sync bloc/vassal status back onto world nation and CountryState
+    n.blocId = gn.blocId ?? null;
+    n.bloc = gn.blocId || 'non_aligned';
+    n.overlordIdx = gn.overlordIdx;
+    n.overlordIso3 = gn.overlordIdx >= 0 ? (gs.nations[gn.overlordIdx]?.iso3 ?? null) : null;
+    n.vassalCount = countActiveVassals(gs, idx);
+    st.blocId = n.blocId;
+    st.overlordIso3 = n.overlordIso3;
   }
 
   if (!prevSingularity && st.singularityTrack) {
@@ -673,7 +968,7 @@ function buildPeerLookup(peerSet) {
     ? Array.from(peerSet)
     : (typeof peerSet === 'object' ? Object.values(peerSet) : []);
 
-  for (let i = 0; i < items.length; i++) {
+  for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     if (typeof item === 'string') {
       peerByIso3.set(item, { iso3: item, state: null });
@@ -685,11 +980,11 @@ function buildPeerLookup(peerSet) {
   return peerByIso3;
 }
 
-function markPeerDeadFromWorld(peer, evalYear, status, fallenTo) {
+function markPeerDeadFromWorld(peer, evalYear, status) {
   if (!peer || !peer.state) return;
-  const reason = status === 'fallen' ? 'annexed' : status;
+  const reason = mapDeathReasonToStatus(status);
   peer.snapshots?.delete?.(evalYear);
-  if (peer.snapshots instanceof Map && evalYear - 1 >= 2026 && !peer.snapshots.has(evalYear - 1)) {
+  if (peer.snapshots instanceof Map && evalYear - 1 >= TL.ERA2_YEAR && !peer.snapshots.has(evalYear - 1)) {
     const snap = peer._lastAliveYear === evalYear - 1
       ? peer._lastAliveSnapshot
       : (peer._prevAliveYear === evalYear - 1 ? peer._prevAliveSnapshot : null);
@@ -702,50 +997,68 @@ function markPeerDeadFromWorld(peer, evalYear, status, fallenTo) {
   peer.deathReason = reason;
   peer.state.dead = true;
   peer.state.deathReason = reason;
-  if (fallenTo) peer.state.fallenTo = fallenTo;
 }
 
-function stepAiNationMetricsAndMacro(n, evalYear, era, frontierPerCapita, nuclearWinter, rng) {
+function stepAiNationMetricsAndMacro(world, n, gn, evalYear, era, frontierPerCapita, nuclearWinter, rng) {
   const techCap = getTechCap(evalYear);
   const isTechnocracy = n.regime === 'technocracy';
   const isStrongman = n.regime === 'strongman';
+  const blocMeta = gn?.blocId ? SIM_BLOCS_BY_ID[gn.blocId] : null;
+  const blocGrowthBonus = blocMeta ? Number(blocMeta.ai_growth_bonus || 0) : 0;
+  const blocTechBonus = blocMeta ? Number(blocMeta.ai_tech_bonus || 0) : 0;
 
   // Occasional policy drift in Era 2+
-  if (evalYear > 2026 && rng.chance(0.018)) {
+  if (evalYear > TL.ERA2_YEAR && rng.chance(0.018)) {
     const regimes = ['parliament', 'strongman', 'technocracy', 'oligarchy', 'commune', 'monarchy'];
     n.regime = regimes[rng.int(0, regimes.length)];
     const diplos = ['neutral', 'ally_bloc', 'wolf_diplomacy', 'expansion', 'isolation'];
     const diploWeights = n.mil > 65 ? [0.28, 0.25, 0.22, 0.17, 0.08] : [0.38, 0.32, 0.12, 0.06, 0.12];
     n.diplo = diplos[rng.weighted(diploWeights)];
-    n.bloc = deriveBloc(n.continent, n.regime, n.diplo);
   }
 
-  // Metric drift
-  const warDrag = n.atWarWith ? -1.4 : 0;
-  const econDelta = (isTechnocracy ? 0.35 : 0) + (n.stab - 50) * 0.015 + rng.float(-0.9, 1.0) + warDrag;
+  const econDelta = (isTechnocracy ? 0.35 : 0) + (n.stab - 50) * 0.015 + rng.float(-0.9, 1.0);
   n.econ = clamp(n.econ + econDelta, 5, 98);
   n.economy = n.econ;
 
-  const stabDelta = (isStrongman ? 0.25 : 0) + (n.econ - 50) * 0.012 - (n.atWarWith ? 1.6 : 0) + rng.float(-1.1, 1.1);
+  const stabDelta = (isStrongman ? 0.25 : 0) + (n.econ - 50) * 0.012 + rng.float(-1.0, 1.05);
   n.stab = clamp(n.stab + stabDelta, 0, 99);
   n.stability = n.stab;
 
-  const techGain = Math.max(
+  const prevTech = n.tech;
+  const rawTechGain = Math.max(
     0,
-    (era >= 2 ? 0.68 : 0.42) + (n.econ / 100) * 0.55 + (isTechnocracy ? 0.5 : 0) + rng.float(-0.1, 0.35),
+    (era >= 2 ? 0.68 : 0.42) + (n.econ / 100) * 0.55 + (isTechnocracy ? 0.5 : 0) + blocTechBonus * 10 + rng.float(-0.1, 0.35),
   );
-  n.tech = clamp(n.tech + techGain, 5, techCap);
+  n.tech = clamp(n.tech + rawTechGain, 5, techCap);
+  const breakthrough = Math.floor(n.tech / 25) > Math.floor(prevTech / 25);
 
-  const milDelta = (n.diplo === 'expansion' || n.diplo === 'wolf_diplomacy' ? 0.6 : -0.1) + (n.atWarWith ? 0.5 : 0) + rng.float(-0.6, 0.6);
+  const milDelta = (n.diplo === 'expansion' || n.diplo === 'wolf_diplomacy' ? 0.55 : -0.05) + rng.float(-0.55, 0.6);
   n.mil = clamp(n.mil + milDelta, 5, 99);
   n.military = n.mil;
 
-  n.happiness = clamp(n.happiness + (n.econ - 50) * 0.015 + (n.stab - 50) * 0.01 - (n.atWarWith ? 1.5 : 0) - nuclearWinter * 0.1 + rng.float(-0.7, 0.7), 5, 98);
+  // Drift army / navy / intel for projection readiness
+  const geo = getWorldGeo();
+  const idx = geo.idxByIso3[n.iso3];
+  const meta = Number.isInteger(idx) ? geo.countries[idx] : null;
+  const coastalPort = world.geoState && Number.isInteger(idx)
+    ? hasCoastalAccess(world.geoState, idx)
+    : Boolean(meta?.isCoastal);
+
+  n.army = round2(clamp((n.army ?? 30) + (n.military - (n.army ?? 30)) * 0.05 + rng.float(-0.4, 0.5), 5, 100));
+  if (coastalPort) {
+    const navyCap = meta?.isCoastal ? 100 : PORT_BORROW_NAVY_CAP;
+    n.navy = round2(clamp((n.navy ?? 0) + (n.military * 0.88 - (n.navy ?? 0)) * 0.045 + rng.float(-0.4, 0.5), 0, navyCap));
+  } else {
+    n.navy = 0;
+  }
+  n.intel = round2(clamp((n.intel ?? 25) + (n.tech * 0.4 - (n.intel ?? 25)) * 0.04 + rng.float(-0.35, 0.45), 5, 100));
+
+  n.happiness = clamp(n.happiness + (n.econ - 50) * 0.015 + (n.stab - 50) * 0.01 - nuclearWinter * 0.1 + rng.float(-0.7, 0.7), 5, 98);
   n.liberty = clamp(n.liberty + (n.regime === 'parliament' ? 0.3 : (isStrongman ? -0.35 : 0)) + rng.float(-0.5, 0.5), 3, 98);
   n.ecology = clamp(n.ecology - (n.econ > 75 ? 0.15 : 0) + (n.tech > 110 ? 0.25 : 0) - nuclearWinter * 0.2 + rng.float(-0.4, 0.4), 5, 98);
-  n.prestige = clamp(n.prestige + (n.tech > 90 ? 0.25 : 0) - (n.diplo === 'expansion' ? 0.35 : 0) + rng.float(-0.5, 0.5), 5, 98);
+  n.prestige = clamp(n.prestige + (n.tech > 90 ? 0.25 : 0) - (n.diplo === 'expansion' ? 0.3 : 0) + rng.float(-0.5, 0.5), 5, 98);
 
-  if (evalYear <= 2026) return;
+  if (evalYear <= TL.ERA2_YEAR) return breakthrough;
 
   // Sea-level adaptation for AI micro-islands (2035-2069)
   if (n.seaLevelRisk && !n._survivalSecured && evalYear >= 2035) {
@@ -755,23 +1068,21 @@ function stepAiNationMetricsAndMacro(n, evalYear, era, frontierPerCapita, nuclea
     }
   }
 
-  // Nuclear proliferation (rare in Era 2+)
+  // Rare nuclear proliferation in Era 2+
   if (!n.hasNukes && evalYear >= 2028 && n.mil >= 74 && n.tech >= 72 && (n.diplo === 'expansion' || n.diplo === 'wolf_diplomacy')) {
-    if (rng.chance(0.03)) {
+    if (rng.chance(0.025)) {
       n.hasNukes = true;
       n.nukeStatus = 'declared';
     }
   }
 
-  // Era 2+ regular wonder & rare SingularityBonus claims by AI
-  if (n.tech >= 95 && !n.wonders.includes('space_elevator') && rng.chance(0.025)) {
-    n.wonders.push('space_elevator');
-  }
-  if (n.tech >= 100 && !n.wonders.includes('ai_overlord') && rng.chance(0.02)) {
-    n.wonders.push('ai_overlord');
-  }
-  if (evalYear >= 2066 && n.tech >= 145 && !n.wonders.includes('star_ark') && rng.chance(0.03)) {
-    n.wonders.push('star_ark');
+  // Regular wonder claims by AI (respecting 2-wonder quota)
+  if (n.wonders.length < SIM_BALANCE.upkeep.WONDER_MAX_QUOTA) {
+    if (n.tech >= 95 && !n.wonders.includes('space_elevator') && rng.chance(0.02)) {
+      n.wonders.push('space_elevator');
+    } else if (n.tech >= 100 && !n.wonders.includes('ai_overlord') && rng.chance(0.018)) {
+      n.wonders.push('ai_overlord');
+    }
   }
 
   // Demographics
@@ -779,7 +1090,7 @@ function stepAiNationMetricsAndMacro(n, evalYear, era, frontierPerCapita, nuclea
   n.le = clamp(n.le + (targetLe - n.le) * 0.08, 38, 115);
 
   const birth = clamp(28 - n.econ * 0.12 - Math.min(n.tech, 100) * 0.08, 7, 42);
-  const death = Math.max(4, 1000 / Math.max(40, n.le) + (n.atWarWith ? 2.5 : 0) + nuclearWinter * 0.3);
+  const death = Math.max(4, 1000 / Math.max(40, n.le) + nuclearWinter * 0.3);
   const popRate = clamp((birth - death) / 1000, -0.04, 0.035);
   n.pop = Math.max(100, Math.round(n.pop * (1 + popRate)));
 
@@ -795,375 +1106,52 @@ function stepAiNationMetricsAndMacro(n, evalYear, era, frontierPerCapita, nuclea
   }
   const stabMod = n.stab >= 50 ? ((n.stab - 50) / 50) * 0.008 : -((50 - n.stab) / 50) * 0.035;
   const drag = n.powerRank >= 1 && n.powerRank <= 10 ? (11 - n.powerRank) * 0.0018 : 0;
-  const warPenalty = n.atWarWith ? 0.025 : 0;
   const winterPenalty = nuclearWinter * 0.0012;
 
-  const growth = clamp(econBase + catchup + stabMod + n._baseGrowth - drag - warPenalty - winterPenalty, -0.22, 0.20);
+  const growth = clamp(econBase + catchup + stabMod + n._baseGrowth + blocGrowthBonus - drag - winterPenalty, -0.22, 0.20);
   const maxGdp = Math.floor(n.pop * frontierPerCapita * 1.6);
   n.gdp = Math.max(1, Math.min(maxGdp, Math.round(n.gdp * (1 + growth))));
   n.gdpPpp = Math.round(n.gdp / Math.max(1, n.pop));
+
+  return breakthrough;
 }
 
-function tryAiSingularityRace(world, nationList, evalYear, rng) {
-  if (evalYear < 2038) return;
-  for (const track of ['agi', 'superhuman']) {
-    if (world.singularityHolders[track] != null) continue;
-    let best = null;
-    let bestScore = -1;
-    for (let i = 0; i < nationList.length; i++) {
-      const n = nationList[i];
-      if (!isActiveNation(n) || n.isPlayer || n.isPeer) continue;
-      if (n.tech < 110) continue;
-      const score = n.tech + n.econ * 0.25 + (n.regime === 'technocracy' ? 12 : 0);
-      if (score > bestScore) {
-        bestScore = score;
-        best = n;
-      }
-    }
-    if (best && rng.chance(0.12)) {
-      if (claimSingularityBonus(world, best.iso3, track, rng.int(3, 6))) {
-        pushWorldLogEntry(world, {
-          year: evalYear,
-          kind: 'singularity',
-          iso3: best.iso3,
-          track,
-          isPeer: Boolean(best.isPeer),
-        });
-      }
-    }
-  }
-  // Era 3 first Star Ark global race (exclusive milestone holder for star_pioneer; no PowerScore mult)
-  if (evalYear >= 2066 && world.singularityHolders && world.singularityHolders.starArk == null) {
-    let bestArk = null;
-    let bestArkScore = -1;
-    for (let i = 0; i < nationList.length; i++) {
-      const n = nationList[i];
-      if (!isActiveNation(n) || n.isPlayer || n.isPeer) continue;
-      if (n.tech < 120) continue;
-      const score = n.tech + n.econ * 0.25 + (n.regime === 'technocracy' ? 10 : 0);
-      if (score > bestArkScore) {
-        bestArkScore = score;
-        bestArk = n;
-      }
-    }
-    if (bestArk && rng.chance(0.22)) {
-      world.singularityHolders.starArk = bestArk.iso3;
-      if (!Array.isArray(bestArk.wonders)) bestArk.wonders = toWonderArray(bestArk.wonders);
-      if (!bestArk.wonders.includes('star_ark')) {
-        bestArk.wonders.push('star_ark');
-      }
-    }
-  }
-}
-
-function stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, rng) {
-  let newWars = 0;
-  let endedWars = 0;
-  let annexations = 0;
-  let routineWarLogCount = 0;
-  const isPeerNation = (n) => Boolean(n && (n.isPeer || peerByIso3.has(n.iso3)));
-  const isPlayerNation = (n) => Boolean(n && (n.isPlayer || n.iso3 === world.playerIso3));
-
-  // 1. Resolve ongoing wars
-  for (let i = 0; i < world.globalWars.length; i++) {
-    const war = world.globalWars[i];
-    if (war.status !== 'ongoing') continue;
-    const att = world.nations[war.attacker];
-    const def = world.nations[war.defender];
-    if (!isActiveNation(att) || !isActiveNation(def)) {
-      war.status = 'ended';
-      war.endYear = evalYear;
-      if (att) att.atWarWith = null;
-      if (def) def.atWarWith = null;
-      endedWars += 1;
-      continue;
-    }
-
-    const duration = evalYear - war.startYear;
-    if (duration < 1) continue;
-
-    const attPower = att.mil * 0.6 + Math.log10(Math.max(1, att.gdp)) * 4 + att.stab * 0.2 + rng.float(-10, 10);
-    const defAllyBonus = def.diplo === 'ally_bloc' ? 8 : 0;
-    const defPower = def.mil * 0.6 + Math.log10(Math.max(1, def.gdp)) * 4 + def.stab * 0.2 + defAllyBonus + rng.float(-10, 10);
-
-    // Rare nuclear strike in desperate or escalatory war
-    const hasBothNukes = att.hasNukes && def.hasNukes;
-    const isAggressiveWar = att.diplo === 'expansion' || att.diplo === 'wolf_diplomacy' || def.diplo === 'expansion' || def.diplo === 'wolf_diplomacy';
-    const nukeEscProb = hasBothNukes
-      ? (world.doomsdayClock >= 30 ? 0.09 : 0.05)
-      : (world.doomsdayClock >= 35 ? 0.04 : (isAggressiveWar ? 0.025 : 0.008));
-    if ((att.hasNukes || def.hasNukes) && duration >= 2 && rng.chance(nukeEscProb)) {
-      war.nuclear = true;
-      world.nuclearWinter = clamp(world.nuclearWinter + rng.float(14, 26), 0, 100);
-      const nukedSide = attPower >= defPower ? def : att;
-      const victorSide = nukedSide === def ? att : def;
-      nukedSide.status = 'nuked';
-      nukedSide.atWarWith = null;
-      victorSide.atWarWith = null;
-      victorSide.warCooldownUntil = evalYear + 8;
-      war.status = 'nuclear_end';
-      war.endYear = evalYear;
-      war.victor = victorSide.iso3;
-      pushWorldLogEntry(world, {
-        year: evalYear,
-        kind: 'war_nuke',
-        victor: victorSide.iso3,
-        target: nukedSide.iso3,
-        winter: Number(world.nuclearWinter.toFixed(1)),
-        involvesPeer: isPeerNation(victorSide) || isPeerNation(nukedSide),
-      });
-      releaseSingularityIfHeld(world, nukedSide.iso3);
-      if (peerByIso3.has(nukedSide.iso3)) {
-        markPeerDeadFromWorld(peerByIso3.get(nukedSide.iso3), evalYear, 'nuked', null);
-      }
-      if (victorSide.isPeer || victorSide.isPlayer) {
-        victorSide.stab = clamp(victorSide.stab - 5, 0, 100);
-        victorSide.stability = victorSide.stab;
-        recordPeerWarOutcome(victorSide, evalYear, {
-          stabilityDelta: -5,
-          warsFoughtDelta: 1,
-        });
-      }
-      endedWars += 1;
-      continue;
-    }
-
-    const shouldConclude = duration >= 3
-      || (!att.hasNukes && !def.hasNukes && Math.abs(attPower - defPower) > 14)
-      || (duration >= 2 && (Math.abs(attPower - defPower) > 14 || rng.chance(0.4)))
-      || (!hasBothNukes && rng.chance(0.4));
-    if (!shouldConclude) continue;
-
-    const victor = attPower >= defPower ? att : def;
-    const loser = victor === att ? def : att;
-    const decisiveGap = Math.abs(attPower - defPower);
-
-    const annexChance = loser.isPlayer
-      ? 0.34
-      : (victor.isPlayer ? 0.34 : (victor.diplo === 'expansion' ? 0.55 : 0.25));
-    const canAnnex =
-      !loser.hasNukes
-      && (victor.diplo === 'expansion' || decisiveGap > (loser.isPlayer ? 12 : 18))
-      && rng.chance(annexChance);
-
-    if (canAnnex) {
-      // Absorb a portion of loser's BaseMass (pop and gdp) into victor
-      const popShare = victor.isPlayer ? 0.25 : 0.35;
-      const gdpShare = victor.isPlayer ? 0.32 : 0.45;
-      const popGain = Math.round(loser.pop * popShare);
-      const rawGdpGain = Math.round(loser.gdp * gdpShare);
-      const nextPop = Math.max(100, victor.pop + popGain);
-      const maxVictorGdp = Math.floor(nextPop * (world.frontierPerCapita || 80_000) * 1.6);
-      const cappedGdp = Math.max(1, Math.min(maxVictorGdp, victor.gdp + rawGdpGain));
-      const actualGdpGain = cappedGdp - victor.gdp;
-      victor.pop = nextPop;
-      victor.gdp = cappedGdp;
-      victor.gdpPpp = Math.round(victor.gdp / Math.max(1, victor.pop));
-      victor.prestige = clamp(victor.prestige - 4, 0, 100);
-      victor.stab = clamp(victor.stab - 5, 0, 100);
-      victor.stability = victor.stab;
-      recordPeerWarOutcome(victor, evalYear, {
-        popDelta: popGain,
-        gdpDelta: actualGdpGain,
-        prestigeDelta: -4,
-        stabilityDelta: -5,
-        warsFoughtDelta: 1,
-        annexedCountDelta: 1,
-      });
-
-      loser.status = 'fallen';
-      loser.fallenTo = victor.iso3;
-      releaseSingularityIfHeld(world, loser.iso3);
-      if (peerByIso3.has(loser.iso3)) {
-        markPeerDeadFromWorld(peerByIso3.get(loser.iso3), evalYear, 'fallen', victor.iso3);
-      }
-      war.outcome = 'annexation';
-      annexations += 1;
-      pushWorldLogEntry(world, {
-        year: evalYear,
-        kind: 'war_annex',
-        victor: victor.iso3,
-        loser: loser.iso3,
-        involvesPeer: isPeerNation(victor) || isPeerNation(loser),
-      });
-    } else {
-      // Reparations / stalemate settlement
-      const transfer = Math.round(loser.gdp * 0.03);
-      const rawRepGain = Math.round(transfer * 0.7);
-      const maxVictorGdp = Math.floor(Math.max(100, victor.pop) * (world.frontierPerCapita || 80_000) * 1.6);
-      const cappedVictorGdp = Math.max(1, Math.min(maxVictorGdp, victor.gdp + rawRepGain));
-      const actualRepGain = cappedVictorGdp - victor.gdp;
-      loser.gdp = Math.max(1, loser.gdp - transfer);
-      victor.gdp = cappedVictorGdp;
-      loser.gdpPpp = Math.round(loser.gdp / Math.max(1, loser.pop));
-      victor.gdpPpp = Math.round(victor.gdp / Math.max(1, victor.pop));
-      loser.stab = clamp(loser.stab - 6, 0, 100);
-      loser.stability = loser.stab;
-      victor.prestige = clamp(victor.prestige + 4, 0, 100);
-      recordPeerWarOutcome(victor, evalYear, {
-        gdpDelta: actualRepGain,
-        prestigeDelta: 4,
-        warsFoughtDelta: 1,
-      });
-      recordPeerWarOutcome(loser, evalYear, {
-        gdpDelta: -transfer,
-        stabilityDelta: -6,
-        warsFoughtDelta: 1,
-      });
-      war.outcome = 'treaty';
-      const involvesPeer = isPeerNation(victor) || isPeerNation(loser);
-      const involvesPlayer = isPlayerNation(victor) || isPlayerNation(loser);
-      if (involvesPeer || involvesPlayer || routineWarLogCount < 3) {
-        if (!involvesPeer && !involvesPlayer) routineWarLogCount += 1;
-        pushWorldLogEntry(world, {
-          year: evalYear,
-          kind: 'war_treaty',
-          victor: victor.iso3,
-          loser: loser.iso3,
-          involvesPeer,
-        });
-      }
-    }
-
-    victor.atWarWith = null;
-    loser.atWarWith = null;
-    victor.warCooldownUntil = evalYear + 6;
-    loser.warCooldownUntil = evalYear + 6;
-    war.status = 'ended';
-    war.endYear = evalYear;
-    war.victor = victor.iso3;
-    endedWars += 1;
-  }
-
-  // 2. Start new local wars using Euclidean mapXY distance + continent/projection (no border graph)
-  let ongoingCount = 0;
-  for (let i = 0; i < world.globalWars.length; i++) {
-    if (world.globalWars[i].status === 'ongoing') ongoingCount += 1;
-  }
-
-  if (ongoingCount < 8) {
-    const startIdx = rng.int(0, nationList.length);
-    for (let k = 0; k < nationList.length && ongoingCount < 8; k++) {
-      const att = nationList[(startIdx + k) % nationList.length];
-      if (!isActiveNation(att) || att.isPeer) continue;
-      if (att.atWarWith || evalYear < att.warCooldownUntil || att.mil < 35) continue;
-
-      let aggrProb = att.diplo === 'expansion' ? 0.06 : (att.diplo === 'wolf_diplomacy' ? 0.025 : 0.006);
-      if (att.isPlayer) {
-        if (att.diplo === 'expansion') aggrProb = 0.042;
-        else if (att.diplo === 'wolf_diplomacy') aggrProb = 0.014;
-        else aggrProb = 0;
-      }
-      if (aggrProb <= 0 || !rng.chance(aggrProb)) continue;
-
-      const projectionRange = 0.14 + (att.mil / 100) * 0.25 + (att.hasNukes ? 0.15 : 0);
-      let bestTarget = null;
-      let bestScore = -Infinity;
-
-      for (let j = 0; j < nationList.length; j++) {
-        const def = nationList[j];
-        if (!isActiveNation(def) || def.iso3 === att.iso3 || def.atWarWith) continue;
-        if (def.isPlayer && def.diplo === 'isolation') continue;
-        if (def.bloc === att.bloc && def.bloc !== 'non_aligned') continue;
-        const dist = Math.hypot(att.mapXY[0] - def.mapXY[0], att.mapXY[1] - def.mapXY[1]);
-        if (dist > projectionRange && def.continent !== att.continent) continue;
-
-        let targetScore = (1 - dist) * 28 + (att.mil - def.mil) * 0.35 + rng.float(0, 18);
-        if (def.continent === att.continent) targetScore += 10;
-        if (def.hasNukes && !att.hasNukes) targetScore -= 45;
-        if (
-          att.hasNukes
-          && def.hasNukes
-          && (att.diplo === 'expansion' || att.diplo === 'wolf_diplomacy')
-          && (def.diplo === 'expansion' || def.diplo === 'wolf_diplomacy')
-        ) {
-          targetScore += 22;
-        }
-        if (def.isPlayer && def.diplo === 'ally_bloc') targetScore -= 18;
-        if (def.isPlayer && def.hasNukes && def.diplo !== 'expansion' && def.diplo !== 'wolf_diplomacy') targetScore -= 14;
-        if (targetScore > bestScore) {
-          bestScore = targetScore;
-          bestTarget = def;
-        }
-      }
-
-      if (bestTarget && bestScore > 12) {
-        att.atWarWith = bestTarget.iso3;
-        bestTarget.atWarWith = att.iso3;
-        world.globalWars.push({
-          id: `war_${evalYear}_${att.iso3}_${bestTarget.iso3}`,
-          startYear: evalYear,
-          endYear: null,
-          attacker: att.iso3,
-          defender: bestTarget.iso3,
-          status: 'ongoing',
-          victor: null,
-          nuclear: false,
-        });
-        ongoingCount += 1;
-        newWars += 1;
-        const involvesPeer = isPeerNation(att) || isPeerNation(bestTarget);
-        const involvesPlayer = isPlayerNation(att) || isPlayerNation(bestTarget);
-        if (involvesPeer || involvesPlayer || routineWarLogCount < 3) {
-          if (!involvesPeer && !involvesPlayer) routineWarLogCount += 1;
-          pushWorldLogEntry(world, {
-            year: evalYear,
-            kind: 'war_start',
-            attacker: att.iso3,
-            defender: bestTarget.iso3,
-            involvesPeer,
-          });
-        }
-      }
-    }
-  }
-
-  // 3. Sea-level submersion & collapse hazards for unprotected AI nations
-  for (let i = 0; i < nationList.length; i++) {
+function lockEra1HistoricalAnchors(world, nationList, playerIso3, evalYear) {
+  const gs = world.geoState;
+  const geo = gs ? getWorldGeo() : null;
+  for (let i = 0; i < nationList.length; i += 1) {
     const n = nationList[i];
-    if (!isActiveNation(n) || n.isPlayer || n.isPeer) continue;
-
-    if (n.seaLevelRisk && evalYear >= 2070 && !n._survivalSecured && rng.chance(0.22)) {
-      n.status = 'submerged';
-      n.atWarWith = null;
-      releaseSingularityIfHeld(world, n.iso3);
-      pushWorldLogEntry(world, {
-        year: evalYear,
-        kind: 'nation_submerged',
-        iso3: n.iso3,
-        isPeer: isPeerNation(n),
-      });
-      continue;
-    }
-
-    if (n.stab <= 5) {
-      n._lowStabStreak = (n._lowStabStreak ?? 0) + 1;
-      if (n._lowStabStreak >= 4 && rng.chance(0.35)) {
-        n.status = 'dissolved';
-        n.atWarWith = null;
-        releaseSingularityIfHeld(world, n.iso3);
-        pushWorldLogEntry(world, {
-          year: evalYear,
-          kind: 'nation_dissolved',
-          iso3: n.iso3,
-          isPeer: isPeerNation(n),
-        });
+    if (n.iso3 === playerIso3) continue;
+    n.pop = histVal(n.iso3, 'pop', evalYear);
+    n.gdp = histVal(n.iso3, 'gdp', evalYear);
+    n.gdpPpp = Math.round(n.gdp / Math.max(1, n.pop));
+    n.le = histVal(n.iso3, 'le', evalYear);
+    n.status = 'active';
+    n.fallenTo = null;
+    n.atWarWith = null;
+    n.tech = Math.min(n.tech, 100);
+    if (gs && geo) {
+      const idx = geo.idxByIso3[n.iso3];
+      const gn = Number.isInteger(idx) ? gs.nations[idx] : null;
+      if (gn) {
+        gn.pop = n.pop;
+        gn.gdp = n.gdp;
+        gn.gdpPpp = n.gdp / Math.max(1, n.pop);
+        gn.le = n.le;
+        gn.status = 'active';
+        gn.tech = Math.min(gn.tech, 100);
       }
-    } else {
-      n._lowStabStreak = 0;
     }
   }
-
-  return { newWars, endedWars, annexations, ongoingCount };
 }
 
 /**
- * Advance the 193-nation world simulation by 1 year.
+ * Advance the 193-nation world simulation by 1 year (zero annexation).
  * @param {object} world
  * @param {object|null} [playerSt]
  * @param {Array|Set|null} [peerSet]
  * @param {object} [rng]
- * @returns {{ year: number, era: number, activeCount: number, newWars: number, endedWars: number, annexations: number, nuclearWinter: number, doomsdayClock: number, frontierPerCapita: number }}
+ * @returns {object}
  */
 export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null) {
   if (!world || !world.nations) {
@@ -1188,14 +1176,28 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     ? rng
     : (world._rng || makeRng((Number(world.seed ?? 1) ^ Math.imul(evalYear, 2654435761)) >>> 0));
 
+  // Ensure geoState exists for legacy snapshots
+  if (!world.geoState) {
+    world.geoState = initGeoWorld(world.nations, makeRng(stepRng.int(1, 0x7FFFFFFF)));
+    world.blocs = world.geoState.blocs;
+    world.blocOrder = world.geoState.blocOrder;
+    world.blocRank1Changes = world.geoState.blocRank1Changes;
+  }
+  const gs = world.geoState;
+  const geo = getWorldGeo();
+  const onNews = createWorldNewsHandler(world, evalYear);
+
   const peerByIso3 = buildPeerLookup(peerSet);
   const playerIso3 = playerSt?.iso3 || world.playerIso3 || null;
   if (playerIso3 && world.nations[playerIso3]) {
     world.playerIso3 = playerIso3;
-    world.nations[playerIso3].isPlayer = true;
+    for (let i = 0; i < nationList.length; i += 1) {
+      nationList[i].isPlayer = nationList[i].iso3 === playerIso3;
+    }
   }
 
   // Ensure any externally inactivated singularity holder releases its slot
+  syncSingularityHolders(world);
   for (const track of ['agi', 'superhuman']) {
     const holderIso = world.singularityHolders?.[track];
     if (holderIso && !isActiveNation(world.nations[holderIso])) {
@@ -1203,7 +1205,7 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     }
   }
 
-  // Sync player state (respecting death & wonder/singularity claims)
+  // Sync player state into world nation & geoState
   if (playerSt && playerSt.iso3 && world.nations[playerSt.iso3]) {
     syncCountryStateIntoNation(world, playerSt, world.nations[playerSt.iso3], true);
   }
@@ -1218,53 +1220,154 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     }
   }
 
-  let newWars = 0;
-  let endedWars = 0;
-  let annexations = 0;
-  let ongoingCount = 0;
+  let geoTick = {
+    warsThisYear: 0,
+    coupsThisYear: 0,
+    usurpations: 0,
+    customBlocsFounded: 0,
+    revolts: 0,
+  };
+  let aiBreakthroughs = 0;
 
-  if (evalYear <= 2026) {
-    // 2000-2026 Historical Anchor Lock: zero deviation for all non-player nations & peers, zero annexation
-    for (let i = 0; i < nationList.length; i++) {
+  if (evalYear <= TL.ERA2_YEAR) {
+    // 2000-2026: Lock gdp/pop/le to world_history.js (zero deviation) while enabling Era 1 geopolitics!
+    lockEra1HistoricalAnchors(world, nationList, playerIso3, evalYear);
+    world.frontierPerCapita = computeFrontierPerCapita(nationList, evalYear, world.frontierPerCapita);
+    gs.frontierPerCapita = world.frontierPerCapita;
+    gs.aiTechBreakthroughsThisYear = 0;
+    gs.nuclearWinter = Number(world.nuclearWinter ?? 0);
+    gs.doomsdayClock = Number(world.doomsdayClock ?? 15);
+
+    // Sync baseline macro metrics to geoState before geopolitics step
+    for (let i = 0; i < nationList.length; i += 1) {
       const n = nationList[i];
-      if (n.iso3 === playerIso3) continue;
-      n.pop = histVal(n.iso3, 'pop', evalYear);
-      n.gdp = histVal(n.iso3, 'gdp', evalYear);
-      n.gdpPpp = Math.round(n.gdp / Math.max(1, n.pop));
-      n.le = histVal(n.iso3, 'le', evalYear);
-      n.status = 'active';
-      n.fallenTo = null;
-      n.atWarWith = null;
-      n.tech = Math.min(n.tech, 100);
+      const idx = geo.idxByIso3[n.iso3];
+      if (Number.isInteger(idx) && gs.nations[idx]) {
+        pushNationMacroToGeo(world, n, gs.nations[idx]);
+      }
     }
-    world.annexationCount2000_2026 = 0;
-    world.frontierPerCapita = computeFrontierPerCapita(nationList, evalYear, world.frontierPerCapita);
-  } else {
-    // 2026+ Free Evolution
-    world.frontierPerCapita = computeFrontierPerCapita(nationList, evalYear, world.frontierPerCapita);
-    world.nuclearWinter = Number(Math.max(0, Number(world.nuclearWinter ?? 0) - 1.5).toFixed(2));
 
-    for (let i = 0; i < nationList.length; i++) {
+    // Era 1 geopolitics active (playerIso3 protected from AI strikes & coups when year <= 2026)
+    geoTick = stepAiGeopoliticsYear(gs, evalYear, stepRng, playerIso3, onNews, {
+      includeSingularities: false,
+    });
+
+    // Re-enforce exact zero-deviation historical lock on gdp/pop/le & active status for non-players
+    lockEra1HistoricalAnchors(world, nationList, playerIso3, evalYear);
+    syncGeoToWorld(world);
+    world.annexationCount2000_2026 = 0;
+  } else {
+    // 2027+ Free Evolution (ZERO annexation; wars & coups create vassals only)
+    world.frontierPerCapita = computeFrontierPerCapita(nationList, evalYear, world.frontierPerCapita);
+    world.nuclearWinter = Number(Math.max(0, Number(world.nuclearWinter ?? 0) - 0.35).toFixed(2));
+    gs.frontierPerCapita = world.frontierPerCapita;
+    gs.nuclearWinter = world.nuclearWinter;
+    gs.doomsdayClock = Number(world.doomsdayClock ?? 15);
+
+    for (let i = 0; i < nationList.length; i += 1) {
       const n = nationList[i];
       if (!isActiveNation(n) || n.iso3 === playerIso3 || peerByIso3.has(n.iso3)) {
         continue;
       }
-      stepAiNationMetricsAndMacro(n, evalYear, world.era, world.frontierPerCapita, world.nuclearWinter, stepRng);
-      if (evalYear >= 2060 && world.singularityHolders && world.singularityHolders.starArk == null && n.wonders.includes('star_ark')) {
-        world.singularityHolders.starArk = n.iso3;
+      const idx = geo.idxByIso3[n.iso3];
+      const gn = Number.isInteger(idx) ? gs.nations[idx] : null;
+      if (stepAiNationMetricsAndMacro(world, n, gn, evalYear, world.era, world.frontierPerCapita, world.nuclearWinter, stepRng)) {
+        aiBreakthroughs += 1;
+      }
+
+      // Non-annexation AI hazards: 2070+ sea-level submersion & 6-year low-stability dissolution
+      if (n.seaLevelRisk && evalYear >= 2070 && !n._survivalSecured && stepRng.chance(0.22)) {
+        n.status = 'submerged';
+        n.atWarWith = null;
+        if (gn) {
+          gn.status = 'submerged';
+          releaseOwnedVassals(gs, idx);
+        }
+        releaseSingularityIfHeld(world, n.iso3);
+        pushWorldLogEntry(world, {
+          year: evalYear,
+          kind: 'nation_submerged',
+          key: 'world.news.submerged',
+          vars: { actor: n.iso3 },
+          iso3: n.iso3,
+          actor: n.iso3,
+          isPeer: false,
+        });
+        continue;
+      }
+      if (n.stab <= 2) {
+        n._lowStabStreak = (n._lowStabStreak ?? 0) + 1;
+        if (n._lowStabStreak >= 6 && stepRng.chance(0.35)) {
+          n.status = 'dissolved';
+          n.atWarWith = null;
+          if (gn) {
+            gn.status = 'dissolved';
+            releaseOwnedVassals(gs, idx);
+          }
+          releaseSingularityIfHeld(world, n.iso3);
+          pushWorldLogEntry(world, {
+            year: evalYear,
+            kind: 'nation_dissolved',
+            key: 'world.news.dissolved',
+            vars: { actor: n.iso3 },
+            iso3: n.iso3,
+            actor: n.iso3,
+            isPeer: false,
+          });
+          continue;
+        }
+      } else {
+        n._lowStabStreak = 0;
+      }
+
+      if (gn) {
+        pushNationMacroToGeo(world, n, gn);
+      }
+    }
+    rebuildVassalLists(gs);
+    gs.aiTechBreakthroughsThisYear = aiBreakthroughs;
+
+    geoTick = stepAiGeopoliticsYear(gs, evalYear, stepRng, playerIso3, onNews, {
+      includeSingularities: true,
+    });
+
+    world.nuclearWinter = Number(Math.max(0, Number(gs.nuclearWinter ?? world.nuclearWinter ?? 0)).toFixed(2));
+    syncGeoToWorld(world);
+
+    // Queue pending war hits from AI geopolitics onto player/peers
+    if (playerIso3 && world.nations[playerIso3]) {
+      const pIdx = geo.idxByIso3[playerIso3];
+      const pgn = Number.isInteger(pIdx) ? gs.nations[pIdx] : null;
+      if (pgn && pgn.pendingWarHits > 0) {
+        world.nations[playerIso3].pendingPeerSync.push({
+          year: evalYear,
+          stabilityDelta: -3 * pgn.pendingWarHits,
+          warsFoughtDelta: pgn.pendingWarHits,
+        });
+        pgn.pendingWarHits = 0;
+      }
+      if (pgn) {
+        pgn.pendingRevoltLost = 0;
+        pgn.pendingCoupLost = 0;
       }
     }
 
-    tryAiSingularityRace(world, nationList, evalYear, stepRng);
-    const geo = stepGeopoliticsAndHazards(world, nationList, peerByIso3, evalYear, stepRng);
-    newWars = geo.newWars;
-    endedWars = geo.endedWars;
-    annexations = geo.annexations;
-    ongoingCount = geo.ongoingCount;
-
-    // Immediately reconcile any world war results onto peer CountryStates present in peerByIso3
     for (const [iso3, peer] of peerByIso3.entries()) {
       const wn = world.nations[iso3];
+      const idx = geo.idxByIso3[iso3];
+      const gn = Number.isInteger(idx) ? gs.nations[idx] : null;
+      if (gn && wn && gn.pendingWarHits > 0) {
+        wn.pendingPeerSync.push({
+          year: evalYear,
+          stabilityDelta: -3 * gn.pendingWarHits,
+          warsFoughtDelta: gn.pendingWarHits,
+        });
+        gn.pendingWarHits = 0;
+      }
+      if (wn && wn.status !== 'active' && peer?.state && !peer.dead && !peer.state.dead) {
+        markPeerDeadFromWorld(peer, evalYear, wn.status);
+        continue;
+      }
       if (!wn || !peer?.state || peer.dead || peer.state.dead) continue;
       const synced = applyPendingPeerSync(peer.state, wn, world.frontierPerCapita);
       if (synced && Number(peer.state.year) === evalYear) {
@@ -1278,12 +1381,19 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     }
   }
 
+  // Reflect latest blocId / overlordIso3 onto player CountryState
+  if (playerSt && playerSt.iso3 && world.nations[playerSt.iso3]) {
+    const pwn = world.nations[playerSt.iso3];
+    playerSt.blocId = pwn.blocId ?? null;
+    playerSt.overlordIso3 = pwn.overlordIso3 ?? null;
+  }
+
   refreshRankings(world);
 
   // Update doomsday clock [5..100]
   let avgEco = 0;
   let activeCount = 0;
-  for (let i = 0; i < nationList.length; i++) {
+  for (let i = 0; i < nationList.length; i += 1) {
     if (isActiveNation(nationList[i])) {
       avgEco += nationList[i].ecology;
       activeCount += 1;
@@ -1291,7 +1401,9 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
   }
   avgEco = activeCount > 0 ? avgEco / activeCount : 50;
   const ecoRisk = avgEco < 45 ? (45 - avgEco) * 0.6 : 0;
-  world.doomsdayClock = Number(clamp(12 + ongoingCount * 5 + world.nuclearWinter * 0.75 + ecoRisk, 5, 100).toFixed(1));
+  const turmoilRisk = (geoTick.warsThisYear * 3) + (geoTick.coupsThisYear * 1.5);
+  world.doomsdayClock = Number(clamp(12 + turmoilRisk + world.nuclearWinter * 0.75 + ecoRisk, 5, 100).toFixed(1));
+  gs.doomsdayClock = world.doomsdayClock;
 
   const alertFlags = world._alertFlags;
   if (world.doomsdayClock >= 50 && !alertFlags.doomsday50) {
@@ -1326,11 +1438,16 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
     year: evalYear,
     era: world.era,
     activeCount,
-    newWars,
-    endedWars,
-    annexations,
+    newWars: geoTick.warsThisYear,
+    endedWars: geoTick.warsThisYear,
+    annexations: 0,
+    coupsThisYear: geoTick.coupsThisYear,
+    usurpations: geoTick.usurpations,
+    customBlocsFounded: geoTick.customBlocsFounded,
+    revolts: geoTick.revolts,
     nuclearWinter: world.nuclearWinter,
     doomsdayClock: world.doomsdayClock,
     frontierPerCapita: world.frontierPerCapita,
+    blocRank1Changes: world.blocRank1Changes,
   };
 }
