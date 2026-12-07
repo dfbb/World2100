@@ -4,9 +4,9 @@
 #   Single:
 #     scripts/codex_imagegen.sh "<prompt>" "<output.png>"
 #     scripts/codex_imagegen.sh --prompt "<text>" --out "<output.png>" [options]
-#   Batch (v6 prompts):
-#     scripts/codex_imagegen.sh --batch-v6 [--only events|officials] [--category c1,c2] \
-#       [--keys k1,k2] [--jobs 3] [--limit N] [--raw-dir assets/raw/v6] [options]
+#   Batch (v6 prompts / cards):
+#     scripts/codex_imagegen.sh --batch-v6 [--only events|officials|cards] [--category c1,c2] \
+#       [--keys k1,k2] [--jobs 3] [--limit N] [--raw-dir assets/raw/v6] [--out-dir <dir>] [options]
 #
 # Common options:
 #   --model <model>       Pass `-m <model>` to `codex exec`
@@ -16,7 +16,8 @@
 #   --retries <n>         Retries on transient non-quota failure (default: 1)
 #   --min-bytes <bytes>   Minimum valid image size in bytes (default: 15360)
 #   --prompts <path>      Prompts JSON path (default: scripts/art_prompts_v6.json)
-#   --log-dir <dir>       Per-image log dir (default: <raw-dir>/.codex_logs)
+#   --out-dir <dir>       Explicit batch output dir (overrides <raw-dir>/<only>)
+#   --log-dir <dir>       Per-image log dir (default: <out-dir|raw-dir>/.codex_logs)
 #   --aspect <ratio>      Optional explicit aspect ratio note (e.g. 16:9 or 3:4)
 #   --force               Regenerate even if output/raw image already exists
 #   --dry-run             Print planned jobs without calling codex
@@ -36,6 +37,7 @@ KEYS=""
 JOBS=3
 LIMIT=0
 RAW_DIR="$ROOT_DIR/assets/raw/v6"
+OUT_DIR=""
 PROMPTS_JSON="$ROOT_DIR/scripts/art_prompts_v6.json"
 LOG_DIR=""
 MODEL=""
@@ -49,7 +51,7 @@ FORCE=0
 DRY_RUN=0
 
 usage() {
-  sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 POSITIONAL=()
@@ -64,6 +66,7 @@ while [[ $# -gt 0 ]]; do
     --jobs|-j) JOBS="${2:?missing value for $1}"; shift 2 ;;
     --limit) LIMIT="${2:?missing value for --limit}"; shift 2 ;;
     --raw-dir) RAW_DIR="${2:?missing value for --raw-dir}"; shift 2 ;;
+    --out-dir) OUT_DIR="${2:?missing value for --out-dir}"; shift 2 ;;
     --prompts) PROMPTS_JSON="${2:?missing value for --prompts}"; shift 2 ;;
     --log-dir) LOG_DIR="${2:?missing value for --log-dir}"; shift 2 ;;
     --model|-m) MODEL="${2:?missing value for $1}"; shift 2 ;;
@@ -92,7 +95,13 @@ if ! command -v codex >/dev/null 2>&1; then
   exit 127
 fi
 
-[[ -z "$LOG_DIR" ]] && LOG_DIR="$RAW_DIR/.codex_logs"
+if [[ -z "$LOG_DIR" ]]; then
+  if [[ -n "$OUT_DIR" ]]; then
+    LOG_DIR="$OUT_DIR/.codex_logs"
+  else
+    LOG_DIR="$RAW_DIR/.codex_logs"
+  fi
+fi
 
 # Validate image magic bytes (PNG/JPEG/WebP) and minimum file size; print "<fmt> <WxH> <KB>".
 verify_image() {
@@ -234,8 +243,8 @@ if [[ "$MODE" == "single" ]]; then
 fi
 
 # Batch v6 mode
-if [[ "$ONLY" != "events" && "$ONLY" != "officials" ]]; then
-  echo "[codex_imagegen] ERROR: --only must be 'events' or 'officials', got '$ONLY'." >&2
+if [[ "$ONLY" != "events" && "$ONLY" != "officials" && "$ONLY" != "cards" ]]; then
+  echo "[codex_imagegen] ERROR: --only must be 'events', 'officials', or 'cards', got '$ONLY'." >&2
   exit 2
 fi
 
@@ -244,12 +253,16 @@ if [[ ! -f "$PROMPTS_JSON" ]]; then
   exit 2
 fi
 
-TARGET_DIR="$RAW_DIR/$ONLY"
+if [[ -n "$OUT_DIR" ]]; then
+  TARGET_DIR="$OUT_DIR"
+else
+  TARGET_DIR="$RAW_DIR/$ONLY"
+fi
 mkdir -p "$TARGET_DIR" "$LOG_DIR"
 
 DEFAULT_ASPECT="$ASPECT"
 if [[ -z "$DEFAULT_ASPECT" ]]; then
-  if [[ "$ONLY" == "events" ]]; then
+  if [[ "$ONLY" == "events" || "$ONLY" == "cards" ]]; then
     DEFAULT_ASPECT="16:9 widescreen"
   else
     DEFAULT_ASPECT="3:4 vertical"

@@ -5,3 +5,4 @@ assets/raw/
 .DS_Store
 *.log
 .superpowers/
+sim/

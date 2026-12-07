@@ -1,0 +1,457 @@
+{
+  "version": 6,
+  "format": "webp",
+  "width": 1024,
+  "height": 576,
+  "count": 112,
+  "files": {
+    "d_breathing_tax": {
+      "path": "assets/cards/d_breathing_tax.webp",
+      "bytes": 214404
+    },
+    "d_carbon_market": {
+      "path": "assets/cards/d_carbon_market.webp",
+      "bytes": 188636
+    },
+    "d_century_senate": {
+      "path": "assets/cards/d_century_senate.webp",
+      "bytes": 200628
+    },
+    "d_civic_audit": {
+      "path": "assets/cards/d_civic_audit.webp",
+      "bytes": 186046
+    },
+    "d_civil_service_ai": {
+      "path": "assets/cards/d_civil_service_ai.webp",
+      "bytes": 179082
+    },
+    "d_conscription": {
+      "path": "assets/cards/d_conscription.webp",
+      "bytes": 205024
+    },
+    "d_digital_banking": {
+      "path": "assets/cards/d_digital_banking.webp",
+      "bytes": 217732
+    },
+    "d_eden_charter": {
+      "path": "assets/cards/d_eden_charter.webp",
+      "bytes": 214038
+    },
+    "d_factory_heart": {
+      "path": "assets/cards/d_factory_heart.webp",
+      "bytes": 194542
+    },
+    "d_five_year_plan": {
+      "path": "assets/cards/d_five_year_plan.webp",
+      "bytes": 220238
+    },
+    "d_four_day_week": {
+      "path": "assets/cards/d_four_day_week.webp",
+      "bytes": 203432
+    },
+    "d_freeport_act": {
+      "path": "assets/cards/d_freeport_act.webp",
+      "bytes": 193958
+    },
+    "d_golden_passport": {
+      "path": "assets/cards/d_golden_passport.webp",
+      "bytes": 212010
+    },
+    "d_green_industry": {
+      "path": "assets/cards/d_green_industry.webp",
+      "bytes": 190552
+    },
+    "d_infinite_qe": {
+      "path": "assets/cards/d_infinite_qe.webp",
+      "bytes": 187266
+    },
+    "d_infra_bonds": {
+      "path": "assets/cards/d_infra_bonds.webp",
+      "bytes": 200268
+    },
+    "d_iron_stability": {
+      "path": "assets/cards/d_iron_stability.webp",
+      "bytes": 195946
+    },
+    "d_mil_industrial": {
+      "path": "assets/cards/d_mil_industrial.webp",
+      "bytes": 208140
+    },
+    "d_offshore_clearing": {
+      "path": "assets/cards/d_offshore_clearing.webp",
+      "bytes": 215846
+    },
+    "d_port_logistics": {
+      "path": "assets/cards/d_port_logistics.webp",
+      "bytes": 145530
+    },
+    "d_propaganda_grid": {
+      "path": "assets/cards/d_propaganda_grid.webp",
+      "bytes": 171922
+    },
+    "d_science_republic": {
+      "path": "assets/cards/d_science_republic.webp",
+      "bytes": 212068
+    },
+    "d_sovereign_fund": {
+      "path": "assets/cards/d_sovereign_fund.webp",
+      "bytes": 189466
+    },
+    "d_supply_monopoly": {
+      "path": "assets/cards/d_supply_monopoly.webp",
+      "bytes": 216576
+    },
+    "d_talent_visa": {
+      "path": "assets/cards/d_talent_visa.webp",
+      "bytes": 188072
+    },
+    "d_ubi_charter": {
+      "path": "assets/cards/d_ubi_charter.webp",
+      "bytes": 219046
+    },
+    "d_universal_health": {
+      "path": "assets/cards/d_universal_health.webp",
+      "bytes": 177284
+    },
+    "d_world_central_bank": {
+      "path": "assets/cards/d_world_central_bank.webp",
+      "bytes": 189096
+    },
+    "p_arms_bazaar": {
+      "path": "assets/cards/p_arms_bazaar.webp",
+      "bytes": 194050
+    },
+    "p_article_five": {
+      "path": "assets/cards/p_article_five.webp",
+      "bytes": 210690
+    },
+    "p_bloc_founder": {
+      "path": "assets/cards/p_bloc_founder.webp",
+      "bytes": 207690
+    },
+    "p_buffer_treaty": {
+      "path": "assets/cards/p_buffer_treaty.webp",
+      "bytes": 213172
+    },
+    "p_climate_accord": {
+      "path": "assets/cards/p_climate_accord.webp",
+      "bytes": 210562
+    },
+    "p_common_market": {
+      "path": "assets/cards/p_common_market.webp",
+      "bytes": 149452
+    },
+    "p_continental_cmd": {
+      "path": "assets/cards/p_continental_cmd.webp",
+      "bytes": 193456
+    },
+    "p_crisis_haven": {
+      "path": "assets/cards/p_crisis_haven.webp",
+      "bytes": 215948
+    },
+    "p_domino_doctrine": {
+      "path": "assets/cards/p_domino_doctrine.webp",
+      "bytes": 193960
+    },
+    "p_freedom_of_seas": {
+      "path": "assets/cards/p_freedom_of_seas.webp",
+      "bytes": 217752
+    },
+    "p_global_min_tax": {
+      "path": "assets/cards/p_global_min_tax.webp",
+      "bytes": 208414
+    },
+    "p_governor_office": {
+      "path": "assets/cards/p_governor_office.webp",
+      "bytes": 153830
+    },
+    "p_gunboat_diplo": {
+      "path": "assets/cards/p_gunboat_diplo.webp",
+      "bytes": 189968
+    },
+    "p_heartland_empire": {
+      "path": "assets/cards/p_heartland_empire.webp",
+      "bytes": 202678
+    },
+    "p_joint_rd_fund": {
+      "path": "assets/cards/p_joint_rd_fund.webp",
+      "bytes": 171552
+    },
+    "p_loyal_elites": {
+      "path": "assets/cards/p_loyal_elites.webp",
+      "bytes": 186558
+    },
+    "p_mediation_court": {
+      "path": "assets/cards/p_mediation_court.webp",
+      "bytes": 215452
+    },
+    "p_neutral_charter": {
+      "path": "assets/cards/p_neutral_charter.webp",
+      "bytes": 214916
+    },
+    "p_nobel_factory": {
+      "path": "assets/cards/p_nobel_factory.webp",
+      "bytes": 218586
+    },
+    "p_overseas_ports": {
+      "path": "assets/cards/p_overseas_ports.webp",
+      "bytes": 189070
+    },
+    "p_proxy_legion": {
+      "path": "assets/cards/p_proxy_legion.webp",
+      "bytes": 188010
+    },
+    "p_puppet_customs": {
+      "path": "assets/cards/p_puppet_customs.webp",
+      "bytes": 225098
+    },
+    "p_rail_corridor": {
+      "path": "assets/cards/p_rail_corridor.webp",
+      "bytes": 190384
+    },
+    "p_seven_seas": {
+      "path": "assets/cards/p_seven_seas.webp",
+      "bytes": 214872
+    },
+    "p_strait_chokepoint": {
+      "path": "assets/cards/p_strait_chokepoint.webp",
+      "bytes": 208758
+    },
+    "p_tributary_web": {
+      "path": "assets/cards/p_tributary_web.webp",
+      "bytes": 217828
+    },
+    "p_tribute_tech": {
+      "path": "assets/cards/p_tribute_tech.webp",
+      "bytes": 206372
+    },
+    "p_world_assembly": {
+      "path": "assets/cards/p_world_assembly.webp",
+      "bytes": 216692
+    },
+    "s_ai_overlord": {
+      "path": "assets/cards/s_ai_overlord.webp",
+      "bytes": 209150
+    },
+    "s_backchannel_net": {
+      "path": "assets/cards/s_backchannel_net.webp",
+      "bytes": 199392
+    },
+    "s_black_rd_park": {
+      "path": "assets/cards/s_black_rd_park.webp",
+      "bytes": 188920
+    },
+    "s_brain_drain_ops": {
+      "path": "assets/cards/s_brain_drain_ops.webp",
+      "bytes": 210426
+    },
+    "s_climate_geoeng": {
+      "path": "assets/cards/s_climate_geoeng.webp",
+      "bytes": 191438
+    },
+    "s_color_playbook": {
+      "path": "assets/cards/s_color_playbook.webp",
+      "bytes": 214182
+    },
+    "s_counter_coup": {
+      "path": "assets/cards/s_counter_coup.webp",
+      "bytes": 122992
+    },
+    "s_crypto_darkpool": {
+      "path": "assets/cards/s_crypto_darkpool.webp",
+      "bytes": 192540
+    },
+    "s_cyber_mercs": {
+      "path": "assets/cards/s_cyber_mercs.webp",
+      "bytes": 144024
+    },
+    "s_debt_hitmen": {
+      "path": "assets/cards/s_debt_hitmen.webp",
+      "bytes": 194862
+    },
+    "s_deep_sea_dome": {
+      "path": "assets/cards/s_deep_sea_dome.webp",
+      "bytes": 210110
+    },
+    "s_deep_state_net": {
+      "path": "assets/cards/s_deep_state_net.webp",
+      "bytes": 209028
+    },
+    "s_geneva_blackmail": {
+      "path": "assets/cards/s_geneva_blackmail.webp",
+      "bytes": 212034
+    },
+    "s_ghost_fleet": {
+      "path": "assets/cards/s_ghost_fleet.webp",
+      "bytes": 167454
+    },
+    "s_ghost_submarines": {
+      "path": "assets/cards/s_ghost_submarines.webp",
+      "bytes": 200770
+    },
+    "s_immortality_council": {
+      "path": "assets/cards/s_immortality_council.webp",
+      "bytes": 202102
+    },
+    "s_mineral_reserve": {
+      "path": "assets/cards/s_mineral_reserve.webp",
+      "bytes": 218374
+    },
+    "s_peace_dossier": {
+      "path": "assets/cards/s_peace_dossier.webp",
+      "bytes": 213426
+    },
+    "s_puppet_media": {
+      "path": "assets/cards/s_puppet_media.webp",
+      "bytes": 196674
+    },
+    "s_quantum_decrypt": {
+      "path": "assets/cards/s_quantum_decrypt.webp",
+      "bytes": 188724
+    },
+    "s_secret_nuke": {
+      "path": "assets/cards/s_secret_nuke.webp",
+      "bytes": 155686
+    },
+    "s_seed_vault": {
+      "path": "assets/cards/s_seed_vault.webp",
+      "bytes": 196742
+    },
+    "s_shadow_intel": {
+      "path": "assets/cards/s_shadow_intel.webp",
+      "bytes": 208516
+    },
+    "s_sovereign_short": {
+      "path": "assets/cards/s_sovereign_short.webp",
+      "bytes": 192010
+    },
+    "s_space_elevator": {
+      "path": "assets/cards/s_space_elevator.webp",
+      "bytes": 189572
+    },
+    "s_star_ark": {
+      "path": "assets/cards/s_star_ark.webp",
+      "bytes": 203052
+    },
+    "s_subsea_cables": {
+      "path": "assets/cards/s_subsea_cables.webp",
+      "bytes": 148842
+    },
+    "s_zero_carbon_dome": {
+      "path": "assets/cards/s_zero_carbon_dome.webp",
+      "bytes": 198114
+    },
+    "t_agi_protocol": {
+      "path": "assets/cards/t_agi_protocol.webp",
+      "bytes": 198792
+    },
+    "t_aligned_open_ai": {
+      "path": "assets/cards/t_aligned_open_ai.webp",
+      "bytes": 190798
+    },
+    "t_antimatter_drive": {
+      "path": "assets/cards/t_antimatter_drive.webp",
+      "bytes": 138380
+    },
+    "t_bicentennial_fellows": {
+      "path": "assets/cards/t_bicentennial_fellows.webp",
+      "bytes": 198796
+    },
+    "t_blackbox_oligopoly": {
+      "path": "assets/cards/t_blackbox_oligopoly.webp",
+      "bytes": 166396
+    },
+    "t_bluewater_escort": {
+      "path": "assets/cards/t_bluewater_escort.webp",
+      "bytes": 180916
+    },
+    "t_cobot_workshops": {
+      "path": "assets/cards/t_cobot_workshops.webp",
+      "bytes": 220474
+    },
+    "t_dark_factories": {
+      "path": "assets/cards/t_dark_factories.webp",
+      "bytes": 122336
+    },
+    "t_drone_swarm": {
+      "path": "assets/cards/t_drone_swarm.webp",
+      "bytes": 182482
+    },
+    "t_emals_carrier": {
+      "path": "assets/cards/t_emals_carrier.webp",
+      "bytes": 173822
+    },
+    "t_fusion_sun": {
+      "path": "assets/cards/t_fusion_sun.webp",
+      "bytes": 210790
+    },
+    "t_gene_ascension": {
+      "path": "assets/cards/t_gene_ascension.webp",
+      "bytes": 201216
+    },
+    "t_global_open_lab": {
+      "path": "assets/cards/t_global_open_lab.webp",
+      "bytes": 189178
+    },
+    "t_green_hydrogen": {
+      "path": "assets/cards/t_green_hydrogen.webp",
+      "bytes": 187996
+    },
+    "t_leo_constellation": {
+      "path": "assets/cards/t_leo_constellation.webp",
+      "bytes": 183936
+    },
+    "t_lunar_he3": {
+      "path": "assets/cards/t_lunar_he3.webp",
+      "bytes": 195618
+    },
+    "t_modern_armor": {
+      "path": "assets/cards/t_modern_armor.webp",
+      "bytes": 193234
+    },
+    "t_open_weights": {
+      "path": "assets/cards/t_open_weights.webp",
+      "bytes": 187422
+    },
+    "t_orbital_kinetic": {
+      "path": "assets/cards/t_orbital_kinetic.webp",
+      "bytes": 203224
+    },
+    "t_organ_printing": {
+      "path": "assets/cards/t_organ_printing.webp",
+      "bytes": 199200
+    },
+    "t_public_genomics": {
+      "path": "assets/cards/t_public_genomics.webp",
+      "bytes": 119092
+    },
+    "t_room_supercond": {
+      "path": "assets/cards/t_room_supercond.webp",
+      "bytes": 205234
+    },
+    "t_smr_reactors": {
+      "path": "assets/cards/t_smr_reactors.webp",
+      "bytes": 202094
+    },
+    "t_sovereign_cloud": {
+      "path": "assets/cards/t_sovereign_cloud.webp",
+      "bytes": 173534
+    },
+    "t_stem_reform": {
+      "path": "assets/cards/t_stem_reform.webp",
+      "bytes": 210702
+    },
+    "t_synth_agri": {
+      "path": "assets/cards/t_synth_agri.webp",
+      "bytes": 191678
+    },
+    "t_uhv_grid": {
+      "path": "assets/cards/t_uhv_grid.webp",
+      "bytes": 195718
+    },
+    "t_warp_blueprint": {
+      "path": "assets/cards/t_warp_blueprint.webp",
+      "bytes": 223342
+    }
+  }
+}
