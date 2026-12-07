@@ -377,6 +377,11 @@
   box-shadow: 0 12px 36px rgba(10, 16, 32, 0.48), inset 0 0 28px rgba(139, 102, 50, 0.14);
 }
 
+.draft-modal.dq-parchment {
+  padding-block: 22px;
+  padding-inline: 26px;
+}
+
 .draft-card--rarity-legendary {
   outline: 1px solid rgba(246, 213, 115, 0.7);
 }

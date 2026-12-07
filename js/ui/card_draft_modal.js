@@ -404,7 +404,7 @@ export function buildCardDraftModalHtml(vm, uiOpts = {}) {
   const footerHtml = viewMode === 'draft'
     ? (
         '<footer class="draft-modal__footer">'
-        + `<button type="button" class="${rerollCls}" data-draft-action="reroll"${canReroll ? '' : ` aria-disabled="true" data-block-reason="${escapeHtml(rerollReason)}"`}>↻ ${biDiNum(t('draft.reroll', { pc: rerollCost.pc, cost: formatNumCompact(rerollCost.treasury) }))}</button>`
+        + `<button type="button" class="${rerollCls}" data-draft-action="reroll"${canReroll ? '' : ` aria-disabled="true" data-block-reason="${escapeHtml(rerollReason)}"`}>↻ ${formatBiDiTokens(t('draft.reroll', { pc: rerollCost.pc, cost: formatNumCompact(rerollCost.treasury) }))}</button>`
         + `<p class="draft-discard-note">${escapeHtml(t('draft.discard_notice'))}</p>`
         + `<button type="button" class="dq-btn dq-btn--ghost draft-skip-btn" data-draft-action="close">${escapeHtml(t('draft.skip'))}</button>`
         + '</footer>'

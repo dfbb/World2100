@@ -2260,10 +2260,13 @@ button {
 }
 
 .world-tab-btn {
+  display: block;
   min-inline-size: 0;
+  inline-size: 100%;
   padding-block: 4px;
-  padding-inline: 5px;
+  padding-inline: 6px;
   font-size: 0.72rem;
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
