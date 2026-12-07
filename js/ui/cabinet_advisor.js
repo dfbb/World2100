@@ -1,13 +1,20 @@
 /**
- * Pure, zero-DOM six-minister cabinet advisory engine and 2-game-year alert shake state machine.
- * Emits i18n keys and parameter records only (zero hardcoded display text, zero state mutation
- * except inside the explicit shakeMap state-machine helpers).
+ * Pure, zero-DOM six-minister cabinet advisory engine (sim-v3.9) and
+ * 2-game-year alert portrait shake state machine.
+ * Emits i18n keys and parameter records only (zero hardcoded display text,
+ * zero state mutation except inside the explicit shakeMap state-machine helpers).
  */
 
 import {
   ANNUAL_REVENUE_BASE,
+  COLLAPSE_STABILITY_STREAK,
+  COLLAPSE_STABILITY_THRESHOLD,
   DEBT_BANKRUPTCY_RATIO,
   DEBT_BANKRUPTCY_STREAK,
+  DEBT_INTEREST_RATE,
+  EARLY_LIBERTY_GRACE_END_YEAR,
+  HIGH_METRIC_FRICTION_MULT,
+  HIGH_METRIC_FRICTION_THRESHOLD,
   LIBERTY_REDLINE,
   METRIC_KEYS,
   computeScandalLeakProb,
@@ -21,35 +28,89 @@ import {
   SMALL_NATION_POP_THRESHOLD,
   FACTION_ULTIMATUM_THRESHOLD,
 } from '../data/factions.js';
+import { SIM_BALANCE } from '../data/sim_design.js';
+import { CARDS_BY_ID } from '../data/cards_112.js';
 import {
-  TECH_TRACKS,
-  TECH_TRACK_IDS,
-  SINGULARITY_WONDERS,
-} from '../data/techs.js';
-import {
+  TAX_HAVEN_OECD_START_STREAK,
   WORLD_VAULT_MIN_PRESTIGE,
   WORLD_VAULT_MAX_DEBT,
   compileCausalGraph,
+  computeWorldVaultDeltas,
+  getTechTrackSum,
 } from '../data/causal_graph.js';
 import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import {
+  canDraftPillar,
+  deriveCardMods,
+} from '../engine/card_draft.js';
+import {
+  canExecuteStrategicAction,
+  computeFreeVassalSlots,
+  computeVassalTributeAndOverext,
+  getWorldGeo,
+  hasCoastalAccess,
+} from '../engine/geopolitics.js';
+import { checkPlayerSingularityUnlock } from '../engine/victory.js';
+import {
   buildPolicyBriefModel,
-  buildTechBriefModel,
   buildSwissBriefModel,
 } from './policy_brief.js';
 
 const CAUSAL_GRAPH = compileCausalGraph();
+const TIMELINE = SIM_BALANCE.timeline;
+const DRAFT_BAL = SIM_BALANCE.draft;
+const FISCAL_BAL = SIM_BALANCE.fiscal;
+const GEO_BAL = SIM_BALANCE.geopolitics;
+const SING_BAL = SIM_BALANCE.singularity;
+const UPKEEP_BAL = SIM_BALANCE.upkeep;
+const VASSAL_BAL = SIM_BALANCE.vassal;
+
+const DRAFT_PILLARS = Object.freeze(['tech', 'secret', 'domestic', 'diplomacy']);
+const FRICTION_METRIC_KEYS = Object.freeze(METRIC_KEYS.filter((k) => k !== 'tech'));
+
 const SWISS_ACTION_AMOUNT = 8;
 const SHAKE_DURATION_YEARS = 2;
 const GLOBAL_WAR_NATION_THRESHOLD = 12;
 const PANDEMIC_WINDOW_YEARS = 4;
 const SANCTION_WINDOW_YEARS = 6;
 const SCANDAL_RECENT_YEARS = 2;
-const SECRET_PROTECT_PROGRESS = 40;
 const REGIME_STABILITY_FLOOR = 28;
 const BROKER_RESTRAINT_LEAK_PROB = 0.30;
 const MILITARY_ECON_FLOOR = 42;
+const SINK_OVERFLOW_THRESHOLD = 445;
+const VASSAL_HARD_OVEREXT_COUNT = 6;
+const BLOC_INTEGRATE_COHESION = 74;
+const BLOC_INTEGRATE_MEMBERS = 36;
+const SINGULARITY_MIN_SCIENCE_PICKS = 4;
+const SINGULARITY_GUARD_TECH_LEAD = 12;
+const SINGULARITY_WINDOW_TECH_LEAD = 16;
+const AI_SINGULARITY_WARN_YEARS_LEAD = 6;
+const AI_SINGULARITY_WARN_TECH_LEAD = 12;
+const WAR_FATIGUE_PUPPET_THRESHOLD = 8;
+const WAR_FATIGUE_PRESTIGE_MAX = 28;
+const WAR_FATIGUE_STAT_THRESHOLD = 60;
+const BOND_HOT_MIN_ISSUED = 2;
+const BOND_HOT_DEBT_THRESHOLD = 85;
+const BOND_HOT_HIGH_COUNT = 3;
+const ANTI_COUP_MIN_YEAR = 2010;
+const ANTI_COUP_RATING_FLOOR = 34;
+const ANTI_COUP_INTEL_FLOOR = 22;
+const ANTI_COUP_MOD_SAFE = 0.08;
+const OECD_SEVERE_EXCESS_YEARS = 6;
 const SKIP_POLICY_STATUSES = new Set(['current', 'already_completed']);
+
+const DRAFT_CTA_KEYS = Object.freeze({
+  tech: 'advisor.cta.open_draft_tech',
+  secret: 'advisor.cta.open_draft_secret',
+  domestic: 'advisor.cta.open_draft_domestic',
+  diplomacy: 'advisor.cta.open_draft_diplomacy',
+});
+
+const STRATEGIC_CTA_KEYS = Object.freeze({
+  bloc: 'advisor.cta.open_action_diplo',
+  military: 'advisor.cta.open_action_military',
+  fiscal: 'advisor.cta.open_action_fiscal',
+});
 
 export const ADVISOR_ROLES = Object.freeze([
   'finance',
@@ -62,59 +123,59 @@ export const ADVISOR_ROLES = Object.freeze([
 
 const ROLE_ORDER = new Map(ADVISOR_ROLES.map((r, i) => [r, i]));
 const FACTION_ORDER = new Map(FACTION_IDS.map((f, i) => [f, i]));
-const TECH_MINISTER_TRACKS = Object.freeze(TECH_TRACK_IDS.filter((id) => id !== 'robotics'));
 
 /**
- * Exhaustive frozen inventory of every `advisor.*` i18n key emitted by this module
+ * Exhaustive frozen inventory of every i18n key emitted by this module
  * plus popover UI label keys required by the UI layer and 13-locale verification.
+ * Every entry strictly exists in js/i18n/locales/en/ui.js and zh-CN/ui.js (all 13 locales).
  *
- * Placeholder reference for translators (all other keys take zero params):
+ * Placeholder reference (all other keys take zero params):
  * - advisor.diag.finance.debt_bankrupt: {val}, {cliff}, {years}
  * - advisor.diag.finance.fiscal_black_hole: {val}
  * - advisor.diag.finance.debt_cliff: {val}, {cliff}, {margin}
  * - advisor.diag.finance.deficit_drain: {val}, {cliff}, {margin}
  * - advisor.diag.finance.guns_crash_cliff: {val}, {cliff}, {margin}
  * - advisor.diag.finance.smog_cliff: {val}, {cliff}, {margin}
+ * - advisor.diag.finance.sink_ready: {val}, {thr}
+ * - advisor.diag.finance.sink_overflow: {val}
+ * - advisor.diag.finance.bond_hot: {count}, {val}
+ * - synergy.oecd_decay_hint: {years}, {net}
  * - advisor.diag.military.nuclear_crisis: {val}, {cliff}
  * - advisor.diag.military.war_active: {val}
  * - advisor.diag.military.doomsday_high: {val}, {cliff}
  * - advisor.diag.military.defense_vacuum: {val}, {cliff}, {margin}
+ * - advisor.diag.military.overstretch: {count}, {cap}
+ * - advisor.diag.military.vassal_revolt: {target}, {val}
+ * - advisor.diag.military.proj_ready: {channel}, {val}
  * - advisor.diag.tech.sea_level_critical: {years}
  * - advisor.diag.tech.sea_level_early: {years}
  * - advisor.diag.tech.ecology_cliff: {val}, {cliff}, {margin}
  * - advisor.diag.tech.silicon_job_steal: {val}, {cliff}
  * - advisor.diag.tech.silicon_job_steal_active: {val}, {cliff}
- * - advisor.diag.diplomacy.nuke_sanctions: {val}
- * - advisor.diag.diplomacy.offshore_empty_city: {val}
+ * - advisor.diag.tech.sing_need_sci: {cur}, {need}
+ * - advisor.diag.tech.sing_window: {track}
+ * - advisor.diag.tech.project_active: {name}, {years}
+ * - advisor.diag.tech.draft_ready: {picked}, {cap}
  * - advisor.diag.diplomacy.war_stance_exposure: {val}
  * - advisor.diag.diplomacy.sanctioned: {val}
  * - advisor.diag.diplomacy.prestige_cliff: {val}, {cliff}, {margin}
+ * - advisor.diag.diplomacy.summit_integrate: {cohesion}, {members}
+ * - advisor.diag.diplomacy.usurp_window: {bloc}, {ratio}
+ * - advisor.diag.diplomacy.mediate_ready: {conflicts}
+ * - advisor.diag.diplomacy.draft_ready: {picked}, {cap}
  * - advisor.diag.interior.stability_critical: {val}, {cliff}, {margin}
  * - advisor.diag.interior.liberty_redline: {val}, {cliff}, {margin}
- * - advisor.diag.interior.immortal_riot: {val}
  * - advisor.diag.interior.regime_schizophrenia: {val}, {cliff}, {margin}
  * - advisor.diag.interior.stability_cliff: {val}, {cliff}, {margin}
  * - advisor.diag.interior.liberty_approaching: {val}, {cliff}, {margin}
  * - advisor.diag.interior.happiness_cliff: {val}, {cliff}, {margin}
+ * - advisor.diag.interior.draft_ready: {picked}, {cap}
  * - advisor.diag.broker.ultimatum: {faction}, {val}, {cliff}, {years}
  * - advisor.diag.broker.faction_cliff: {faction}, {val}, {cliff}, {margin}
  * - advisor.diag.broker.scandal_risk: {pct}, {cliff}
- * - advisor.base.finance.deficit_watch: {val}
- * - advisor.base.broker.soothe_watch: {faction}, {val}
- * - advisor.hold.broker_restraint: {pct}
- * - advisor.swiss_cooldown: {years}
- * - advisor.dissent_label: {role}
- * - advisor.dissent.treasury: {val}
- * - advisor.dissent.happiness: {val}
- * - advisor.dissent.liberty: {val}
- * - advisor.dissent.ecology: {val}
- * - advisor.dissent.military: {val}
- * - advisor.dissent.stability: {val}
- * - advisor.dissent.prestige: {val}
- * - advisor.dissent.faction: {faction}
- * - advisor.dissent.scandal: {pct}, {delta}
- * - advisor.dissent.anti_synergy: {synergy}
- * - advisor.dissent.lost_synergy: {synergy}
+ * - advisor.diag.broker.coup_ready: {swiss}
+ * - advisor.diag.broker.anti_coup_low: {val}
+ * - advisor.diag.broker.draft_ready: {picked}, {cap}
  */
 export const ADVISOR_I18N_KEYS = Object.freeze([
   // Goals and layers
@@ -155,37 +216,62 @@ export const ADVISOR_I18N_KEYS = Object.freeze([
   'advisor.domain.interior',
   'advisor.domain.broker',
 
-  // Alert diagnosis lines (1:1 with Spec 7.3 alert table)
+  // Alert & proactive advisory diagnosis lines (sim-v3.9 Spec §7.5)
   'advisor.diag.finance.debt_bankrupt',
   'advisor.diag.finance.fiscal_black_hole',
   'advisor.diag.finance.debt_cliff',
   'advisor.diag.finance.deficit_drain',
   'advisor.diag.finance.guns_crash_cliff',
   'advisor.diag.finance.smog_cliff',
+  'advisor.diag.finance.sink_ready',
+  'advisor.diag.finance.sink_overflow',
+  'advisor.diag.finance.bond_hot',
+  'synergy.oecd_decay_hint',
   'advisor.diag.military.nuclear_crisis',
   'advisor.diag.military.war_active',
   'advisor.diag.military.doomsday_high',
   'advisor.diag.military.defense_vacuum',
+  'advisor.diag.military.overstretch',
+  'advisor.diag.military.vassal_revolt',
+  'advisor.diag.military.proj_ready',
   'advisor.diag.tech.sea_level_critical',
   'advisor.diag.tech.sea_level_early',
   'advisor.diag.tech.ecology_cliff',
   'advisor.diag.tech.silicon_job_steal',
   'advisor.diag.tech.silicon_job_steal_active',
-  'advisor.diag.diplomacy.nuke_sanctions',
-  'advisor.diag.diplomacy.offshore_empty_city',
+  'advisor.diag.tech.sing_need_sci',
+  'advisor.diag.tech.sing_window',
+  'advisor.diag.tech.project_active',
+  'advisor.diag.tech.draft_ready',
   'advisor.diag.diplomacy.war_stance_exposure',
   'advisor.diag.diplomacy.sanctioned',
   'advisor.diag.diplomacy.prestige_cliff',
+  'advisor.diag.diplomacy.summit_integrate',
+  'advisor.diag.diplomacy.usurp_window',
+  'advisor.diag.diplomacy.mediate_ready',
+  'advisor.diag.diplomacy.draft_ready',
   'advisor.diag.interior.stability_critical',
   'advisor.diag.interior.liberty_redline',
-  'advisor.diag.interior.immortal_riot',
   'advisor.diag.interior.regime_schizophrenia',
   'advisor.diag.interior.stability_cliff',
   'advisor.diag.interior.liberty_approaching',
   'advisor.diag.interior.happiness_cliff',
+  'advisor.diag.interior.draft_ready',
   'advisor.diag.broker.ultimatum',
   'advisor.diag.broker.faction_cliff',
   'advisor.diag.broker.scandal_risk',
+  'advisor.diag.broker.coup_ready',
+  'advisor.diag.broker.anti_coup_low',
+  'advisor.diag.broker.draft_ready',
+
+  // Standardized v3.9 navigation CTAs
+  'advisor.cta.open_draft_tech',
+  'advisor.cta.open_draft_secret',
+  'advisor.cta.open_draft_domestic',
+  'advisor.cta.open_draft_diplomacy',
+  'advisor.cta.open_action_diplo',
+  'advisor.cta.open_action_military',
+  'advisor.cta.open_action_fiscal',
 
   // Baseline diagnosis lines
   'advisor.base.finance.deficit_watch',
@@ -224,7 +310,6 @@ export const ADVISOR_I18N_KEYS = Object.freeze([
   'advisor.rec_badge',
   'advisor.rec_alt',
   'advisor.exec_policy',
-  'advisor.exec_tech',
   'advisor.exec_swiss_faction',
   'advisor.exec_swiss_auto',
   'advisor.warn_scandal_prob',
@@ -232,11 +317,17 @@ export const ADVISOR_I18N_KEYS = Object.freeze([
   'advisor.goal_pill_crisis',
   'advisor.goal_pill_baseline',
 
-  // Wave 2 ideological tension, stance tags, opposing dissent, and black-money cooldown keys
+  // Ideological tension, tradeoffs, stance tags, opposing dissent, and black-money cooldown keys
   'advisor.swiss_cooldown',
   'advisor.stance.cautious',
   'advisor.stance.bold',
   'advisor.tradeoff_label',
+  'advisor.tradeoff.faction_down',
+  'advisor.tradeoff.leak_prob',
+  'advisor.tradeoff.anti_synergy',
+  'advisor.tradeoff.lost_synergy',
+  'advisor.tradeoff.cost_treasury',
+  'advisor.tradeoff.cost_swiss',
   'advisor.dissent_label',
   'advisor.dissent.treasury',
   'advisor.dissent.happiness',
@@ -262,10 +353,6 @@ const BOLD_POLICY_BIAS = Object.freeze({
   wolf_diplomacy: 1.5,
   expansion: 2.5,
   isolation: 1.8,
-  ai_overlord: 1.5,
-  immortality: 1.2,
-  star_ark: 1.8,
-  space_elevator: 1.0,
   strongman: 1.0,
   oligarchy: 1.0,
   commune: 1.0,
@@ -275,20 +362,10 @@ const BOLD_POLICY_BIAS = Object.freeze({
 const SYNERGY_DISSENT_ROLES = Object.freeze({
   fiscal_black_hole: ['finance', 'interior', 'diplomacy'],
   world_vault: ['finance', 'diplomacy', 'interior'],
-  guns_over_butter_crash: ['finance', 'interior', 'diplomacy'],
-  cyber_smog_bill: ['tech', 'finance', 'interior'],
-  nuke_ledger_leak_sanctions: ['diplomacy', 'finance', 'interior'],
-  offshore_empty_city: ['diplomacy', 'finance', 'interior'],
   silicon_job_steal: ['interior', 'broker', 'tech'],
-  infinite_compute_dividend: ['tech', 'finance', 'interior'],
-  orbital_infra_boom: ['tech', 'finance', 'diplomacy'],
-  regime_schizophrenia: ['interior', 'diplomacy', 'broker'],
-  immortal_class_riot: ['interior', 'broker', 'diplomacy'],
-  cyber_need_distribution: ['interior', 'tech', 'diplomacy'],
   green_industrial_export: ['finance', 'tech', 'interior'],
   allied_rd_pact: ['diplomacy', 'tech', 'finance'],
   cooperative_five_year: ['finance', 'interior', 'tech'],
-  research_bubble: ['finance', 'interior', 'tech'],
 });
 
 const FACTION_DISSENT_ROLES = Object.freeze({
@@ -328,6 +405,11 @@ function round1(val) {
   return Object.is(n, -0) ? 0 : n;
 }
 
+function round2(val) {
+  const n = Number(num(val, 0).toFixed(2));
+  return Object.is(n, -0) ? 0 : n;
+}
+
 function round4(val) {
   const n = Number(num(val, 0).toFixed(4));
   return Object.is(n, -0) ? 0 : n;
@@ -350,6 +432,20 @@ function hasEntry(collection, item) {
   if (Array.isArray(collection)) return collection.includes(item);
   if (typeof collection === 'object') return Boolean(collection[item]);
   return false;
+}
+
+function countEntries(collection) {
+  if (!collection) return 0;
+  if (typeof collection.size === 'number') return Math.max(0, collection.size);
+  if (Array.isArray(collection)) return collection.length;
+  if (typeof collection === 'object') {
+    let count = 0;
+    for (const v of Object.values(collection)) {
+      if (v) count += 1;
+    }
+    return count;
+  }
+  return 0;
 }
 
 function collectResourceTags(safeSt, meta) {
@@ -425,6 +521,107 @@ function countWarringNations(world) {
   return count;
 }
 
+function resolveGeoPlayerIdx(geoState, iso3) {
+  if (!geoState || !Array.isArray(geoState.nations) || typeof iso3 !== 'string' || !iso3) {
+    return -1;
+  }
+  const geo = getWorldGeo();
+  const mapped = geo?.idxByIso3?.[iso3];
+  if (Number.isInteger(mapped) && geoState.nations[mapped]?.iso3 === iso3) {
+    return mapped;
+  }
+  for (let i = 0; i < geoState.nations.length; i += 1) {
+    if (geoState.nations[i]?.iso3 === iso3) return i;
+  }
+  return -1;
+}
+
+function extractActiveVassals(geoState, playerIdx, safeSt, safeCtx, worldNation) {
+  const list = [];
+  if (geoState && playerIdx >= 0 && Array.isArray(geoState.vassalsOf?.[playerIdx])) {
+    for (const vIdx of geoState.vassalsOf[playerIdx]) {
+      const vn = geoState.nations?.[vIdx];
+      if (!vn || vn.status !== 'active') continue;
+      list.push({
+        iso3: String(vn.iso3 || ''),
+        loyalty: clamp(vn.vassalLoyalty ?? 68, 0, 100),
+        revoltStreak: Math.max(0, Math.floor(num(vn.vassalRevoltStreak, 0))),
+      });
+    }
+  } else {
+    const raw = Array.isArray(safeCtx.vassals)
+      ? safeCtx.vassals
+      : (Array.isArray(safeSt.vassals) ? safeSt.vassals : null);
+    if (raw) {
+      for (const entry of raw) {
+        if (typeof entry === 'string' && entry) {
+          list.push({ iso3: entry, loyalty: 68, revoltStreak: 0 });
+        } else if (entry && typeof entry === 'object' && entry.status !== 'dissolved' && entry.status !== 'nuked') {
+          list.push({
+            iso3: String(entry.iso3 || entry.id || ''),
+            loyalty: clamp(entry.vassalLoyalty ?? entry.loyalty ?? 68, 0, 100),
+            revoltStreak: Math.max(0, Math.floor(num(entry.vassalRevoltStreak ?? entry.revoltStreak, 0))),
+          });
+        }
+      }
+    }
+  }
+
+  let lowestLoyaltyVassal = null;
+  for (const v of list) {
+    if (
+      !lowestLoyaltyVassal
+      || v.loyalty < lowestLoyaltyVassal.loyalty
+      || (v.loyalty === lowestLoyaltyVassal.loyalty && v.iso3.localeCompare(lowestLoyaltyVassal.iso3) < 0)
+    ) {
+      lowestLoyaltyVassal = v;
+    }
+  }
+
+  const explicitCount = safeCtx.vassalCount ?? worldNation?.vassalCount ?? safeSt.vassalCount;
+  const vassalCount = list.length > 0
+    ? list.length
+    : Math.max(0, Math.floor(num(explicitCount, 0)));
+
+  return { vassals: list, vassalCount, lowestLoyaltyVassal };
+}
+
+function findMaxAiTech(geoState, world, playerIso3, safeCtx) {
+  if (Number.isFinite(Number(safeCtx.aiMaxTech)) && safeCtx.aiMaxTech !== '' && safeCtx.aiMaxTech !== null) {
+    return num(safeCtx.aiMaxTech, 0);
+  }
+  let best = 0;
+  if (geoState && Array.isArray(geoState.nations)) {
+    for (const n of geoState.nations) {
+      if (!n || n.status !== 'active' || n.iso3 === playerIso3 || n.isPlayer) continue;
+      const t = num(n.tech, 0);
+      if (t > best) best = t;
+    }
+    return best;
+  }
+  if (world?.nations && typeof world.nations === 'object') {
+    for (const n of Object.values(world.nations)) {
+      if (!n || (n.status && n.status !== 'active') || n.iso3 === playerIso3 || n.isPlayer) continue;
+      const t = num(n.tech, 0);
+      if (t > best) best = t;
+    }
+  }
+  return best;
+}
+
+function computeActiveProjectYearsLeft(proj, mods) {
+  if (!proj || typeof proj !== 'object') return 0;
+  if (Number.isFinite(Number(proj.yearsLeft)) && Number(proj.yearsLeft) > 0) {
+    return Math.max(1, Math.ceil(Number(proj.yearsLeft)));
+  }
+  const card = CARDS_BY_ID[proj.cardId];
+  const totalYears = Math.max(1, num(proj.totalYears ?? card?.project_years, 1));
+  const progress = clamp(proj.progress ?? 0, 0, 100);
+  const speed = Math.max(0.1, 1 + num(mods?.project_speed, 0));
+  const rate = (100 / totalYears) * speed;
+  return Math.max(1, Math.ceil(Math.max(0, 100 - progress) / rate));
+}
+
 function extractActiveUltimatums(safeSt, factions) {
   const raw = safeSt.activeUltimatums;
   if (!raw || typeof raw !== 'object') return [];
@@ -487,86 +684,233 @@ function findLowestUnsuppressedFaction(safeSt, factions) {
   return best;
 }
 
+function resolveEra(year) {
+  if (year < TIMELINE.ERA2_YEAR) return 1;
+  if (year < TIMELINE.ERA3_YEAR) return 2;
+  return 3;
+}
+
 /**
  * Estimate annual metric deltas and net fiscal balance matching all deterministic
- * deductions performed in sim.js stepCountryYear.
+ * deductions performed in sim.js `stepCountryYear` (sim-v3.9).
+ * Uses the 3-slot `SIM_POLICIES` causal graph (no removed tech passive yield),
+ * drafted card annual yields/upkeep/mods, `activeProject` & wonder upkeep,
+ * `world_vault` OECD decay (with `oecd_shield`), read-only bloc/vassal/trade dividends,
+ * high-metric (>82) 0.55x friction, and the `year <= 2028` liberty redline grace period.
+ *
  * @param {object} st
  * @param {object} [worldCtx]
- * @returns {{ deltas: Record<string, number>, netFiscal: number, bureaucracyDrag: number, activeSynergies: Array<{ id: string, positive: boolean }>, inertiaHints: object }}
+ * @returns {{
+ *   deltas: Record<string, number>,
+ *   netFiscal: number,
+ *   bureaucracyDrag: number,
+ *   activeSynergies: Array<{ id: string, positive: boolean }>,
+ *   inertiaHints: object,
+ *   cardUpkeep: number,
+ *   wonderUpkeep: number,
+ *   projUpkeep: number,
+ *   totalUpkeep: number,
+ *   worldVaultDeltas: { treasury: number, economy: number, prestige?: number } | null
+ * }}
  */
 export function estimateAnnualTrends(st, worldCtx = {}) {
   const safeSt = st && typeof st === 'object' ? st : {};
   const safeCtx = worldCtx && typeof worldCtx === 'object' ? worldCtx : {};
+  const world = safeCtx.world && typeof safeCtx.world === 'object' ? safeCtx.world : null;
+  const geoState = safeCtx.geoState || world?.geoState || null;
+  const evalYear = num(safeCtx.year ?? safeSt.year, TIMELINE.START_YEAR);
+  const meta = typeof safeSt.iso3 === 'string' ? COUNTRIES_BY_ISO3[safeSt.iso3] || null : null;
+  const resourceTags = collectResourceTags(safeSt, meta);
 
-  const nuclearWinter = clamp(safeCtx.globalNuclearWinter ?? 0, 0, 100);
-  const powerRank = num(safeCtx.powerRank ?? safeSt.powerRank ?? safeSt.initPowerRank, 999);
-  const bureaucracyDrag = powerRank >= 1 && powerRank <= 10
-    ? round4((11 - powerRank) * 0.06)
-    : 0;
+  const cardMods = deriveCardMods(safeSt.ownedCards);
+  const mods = cardMods.mods || {};
 
+  const nuclearWinter = clamp(safeCtx.globalNuclearWinter ?? world?.nuclearWinter ?? 0, 0, 100);
+  const worldPowerRank = typeof safeSt.iso3 === 'string' ? world?.powerRankMap?.[safeSt.iso3] : undefined;
+  const powerRank = num(safeCtx.powerRank ?? worldPowerRank ?? safeSt.powerRank ?? safeSt.initPowerRank, 999);
+  const rawDrag = powerRank >= 1 && powerRank <= 10 ? (11 - powerRank) * 0.06 : 0;
+  const bureaucracyDrag = round4(rawDrag * (1 - clamp(num(mods.bureaucracy_relief, 0), 0, 0.70)));
+
+  // 1. Compiled causal DAG (metric edges + 3 SIM_POLICIES slots; tech passives disabled in causal_graph.js)
   const dagDeltas = CAUSAL_GRAPH.evalStep(safeSt);
-  const rawSynergies = CAUSAL_GRAPH.evalSynergies(safeSt);
+  const rawSynergies = CAUSAL_GRAPH.evalSynergies(safeSt, cardMods);
   const activeSynergies = rawSynergies.map((s) => ({
     id: s.id,
     positive: Boolean(s.positive),
   }));
 
-  let synergyTreasuryDelta = 0;
-  const synergyMetricDeltas = {};
+  const deltas = {};
+  for (const k of METRIC_KEYS) {
+    deltas[k] = num(dagDeltas[k], 0);
+  }
+  let totalTreasuryDelta = num(dagDeltas.treasury, 0);
+
+  // Drafted card annual deltas
+  for (const [k, v] of Object.entries(cardMods.annual || {})) {
+    if (!Number.isFinite(v)) continue;
+    if (k === 'treasury') totalTreasuryDelta += v;
+    else if (k in deltas) deltas[k] += v;
+  }
+
+  // 6 attenuated cross-slot synergies (incl. world_vault OECD decay + oecd_shield)
   for (const syn of rawSynergies) {
     for (const [k, v] of Object.entries(syn.deltas || {})) {
       if (!Number.isFinite(v)) continue;
-      if (k === 'treasury') {
-        synergyTreasuryDelta += v;
-      } else {
-        synergyMetricDeltas[k] = (synergyMetricDeltas[k] ?? 0) + v;
-      }
+      if (k === 'treasury') totalTreasuryDelta += v;
+      else if (k in deltas) deltas[k] += v;
     }
   }
 
-  const deltas = {};
-  for (const k of METRIC_KEYS) {
-    deltas[k] = num(dagDeltas[k], 0) + num(synergyMetricDeltas[k], 0);
+  // Special rule-bender card conversions (sim.js:1587-1616)
+  const warsThisYear = num(safeCtx.warsThisYear ?? geoState?.warsThisYear, 0);
+  const coupsThisYear = num(safeCtx.coupsThisYear ?? geoState?.coupsThisYear, 0);
+  const revoltsThisYear = num(safeCtx.revoltsThisYear ?? geoState?.revoltsThisYear, 0);
+  const aiBreakthroughs = num(safeCtx.aiTechBreakthroughsThisYear ?? geoState?.aiTechBreakthroughsThisYear, 0);
+  const singAgiHolder = geoState?.singularityAgi ?? safeCtx.singularityHolders?.agi ?? world?.singularityHolders?.agi ?? null;
+  const singShHolder = geoState?.singularitySuperhuman ?? safeCtx.singularityHolders?.superhuman ?? world?.singularityHolders?.superhuman ?? null;
+
+  if (num(mods.war_profiteer, 0) > 0) {
+    totalTreasuryDelta += warsThisYear * num(mods.war_profiteer, 0) * 1.4;
+  }
+  if (num(mods.turmoil_siphon, 0) > 0) {
+    const turmoil = coupsThisYear + revoltsThisYear + warsThisYear * 0.5;
+    totalTreasuryDelta += turmoil * num(mods.turmoil_siphon, 0) * 1.15;
+  }
+  if (num(mods.open_science_share, 0) > 0) {
+    const share = num(mods.open_science_share, 0);
+    deltas.tech += aiBreakthroughs * share * 0.35;
+    if (singAgiHolder && singAgiHolder !== safeSt.iso3) deltas.tech += 0.45 * share;
+    if (singShHolder && singShHolder !== safeSt.iso3) deltas.tech += 0.45 * share;
+  }
+  const ecology = clamp(safeSt.ecology ?? 50, 0, 100);
+  if (num(mods.eco_export_rate, 0) > 0 && ecology > 55) {
+    totalTreasuryDelta += (ecology - 55) * num(mods.eco_export_rate, 0);
+  }
+  const lifeExp = num(safeSt.le, 65);
+  if (num(mods.le_tech_bonus, 0) > 0 && lifeExp > 72) {
+    deltas.tech += (lifeExp - 72) * num(mods.le_tech_bonus, 0);
   }
 
-  // Top-10 bureaucracy drag (sim.js:1074, 818)
-  deltas.economy -= bureaucracyDrag * 1.5;
+  // Bloc, vassal, and naval/land trade-escort dividends (strictly read-only, matches sim.js:1627-1685)
+  const pIdx = resolveGeoPlayerIdx(geoState, safeSt.iso3);
+  const geoNation = pIdx >= 0 ? geoState.nations[pIdx] : null;
+  const geoMeta = typeof safeSt.iso3 === 'string' ? getWorldGeo()?.byIso3?.[safeSt.iso3] || null : null;
+  const isIsland = geoMeta ? Boolean(geoMeta.isIsland) : resourceTags.has('island');
+  const stNavy = num(safeSt.navy, geoNation ? num(geoNation.navy, 0) : 0);
+  const stArmy = num(safeSt.army, geoNation ? num(geoNation.army, 0) : 0);
 
-  // Nuclear winter ongoing penalty (sim.js:1075-1078)
+  if (geoState && geoNation && geoNation.status === 'active') {
+    const pb = geoNation.blocId ? geoState.blocs?.[geoNation.blocId] : null;
+    if (pb && pb.active) {
+      const coh = clamp(pb.cohesion ?? 0, 0, 100) / 100;
+      const blocGdpShare = Math.max(0, num(pb.gdpShare, 0));
+      totalTreasuryDelta += blocGdpShare * 4.2 * coh * (1 + num(mods.bloc_trade_bonus, 0));
+      deltas.tech += 0.22 * coh;
+      if (pb.leaderIdx === pIdx) {
+        deltas.prestige += 0.45 * coh;
+      }
+    }
+    const isProxyHeavy = num(safeSt.victoryAcc?.coupsSucceeded, 0)
+      > num(safeSt.victoryAcc?.puppetsWonWar, 0) * 1.4;
+    const vRes = computeVassalTributeAndOverext(geoState, pIdx, mods, isProxyHeavy);
+    const coastalPort = hasCoastalAccess(geoState, pIdx);
+    const liveNavalDiv = (VASSAL_BAL.NAVAL_TRADE_DIVIDEND > 0 && coastalPort && stNavy >= 45)
+      ? ((stNavy - 40) / 60) * VASSAL_BAL.NAVAL_TRADE_DIVIDEND
+      : 0;
+    const liveLandDiv = (VASSAL_BAL.LAND_CORRIDOR_DIVIDEND > 0 && !isIsland && stArmy >= 48)
+      ? ((stArmy - 42) / 58) * VASSAL_BAL.LAND_CORRIDOR_DIVIDEND
+      : 0;
+    totalTreasuryDelta += vRes.tribute - (vRes.garrison + vRes.overextTreasury) + liveNavalDiv + liveLandDiv;
+    deltas.tech += vRes.techSpillover;
+    deltas.stability -= vRes.overextStab;
+    deltas.happiness -= vRes.overextHappy;
+
+    if (geoNation.overlordIdx >= 0) {
+      totalTreasuryDelta -= 2.4;
+      deltas.prestige -= 0.35;
+      deltas.liberty -= 0.25;
+    }
+  } else {
+    const coastalPort = geoMeta ? Boolean(geoMeta.isCoastal) : !resourceTags.has('landlocked');
+    if (VASSAL_BAL.NAVAL_TRADE_DIVIDEND > 0 && coastalPort && stNavy >= 45) {
+      totalTreasuryDelta += ((stNavy - 40) / 60) * VASSAL_BAL.NAVAL_TRADE_DIVIDEND;
+    }
+    if (VASSAL_BAL.LAND_CORRIDOR_DIVIDEND > 0 && !isIsland && stArmy >= 48) {
+      totalTreasuryDelta += ((stArmy - 42) / 58) * VASSAL_BAL.LAND_CORRIDOR_DIVIDEND;
+    }
+  }
+
+  // Aggressive warmonger fatigue penalty (sim.js:1687-1690)
+  const prestige = clamp(safeSt.prestige ?? 40, 0, 100);
+  if (num(safeSt.victoryAcc?.puppetsWonWar, 0) >= WAR_FATIGUE_PUPPET_THRESHOLD && prestige < WAR_FATIGUE_PRESTIGE_MAX) {
+    deltas.stability -= 1.15;
+    deltas.happiness -= 0.90;
+  }
+
+  // Ongoing upkeep sink from drafted cards + completed wonders + active timed project (sim.js:1693-1697)
+  const cardUpkeep = round4(num(cardMods.upkeep, 0));
+  const wonderUpkeep = round4(countEntries(safeSt.wonders) * UPKEEP_BAL.WONDER_ANNUAL_UPKEEP);
+  const projUpkeep = round4(safeSt.activeProject ? UPKEEP_BAL.PROJECT_ANNUAL_UPKEEP : 0);
+  const totalUpkeep = round4(cardUpkeep + wonderUpkeep + projUpkeep);
+  totalTreasuryDelta -= totalUpkeep;
+
+  // Tech growth multiplier & soft attenuation on passive tech_gamble (sim.js:1700-1708)
+  if (deltas.tech > 0 && num(mods.tech_gain_mult, 0) > 0) {
+    deltas.tech *= 1 + num(mods.tech_gain_mult, 0);
+  }
+  const tech = clamp(safeSt.tech ?? 40, 0, 200);
+  if (evalYear > TIMELINE.ERA2_YEAR && safeSt.policies?.budgetFocus === 'tech_gamble') {
+    const softCeil = 75 + getTechTrackSum(safeSt) * 11 + num(safeSt.picksByPillar?.tech, 0) * 12;
+    if (tech > softCeil && deltas.tech > 0) {
+      deltas.tech = Math.max(0, deltas.tech - 1.55);
+    }
+  }
+
+  // Top-10 bureaucracy drag (sim.js:1710)
+  deltas.economy -= bureaucracyDrag * 1.4;
+
+  // Nuclear winter ongoing penalty (sim.js:1711-1714)
   if (nuclearWinter > 0) {
-    deltas.ecology -= nuclearWinter * 0.25;
-    deltas.happiness -= nuclearWinter * 0.15;
+    deltas.ecology -= nuclearWinter * 0.22;
+    deltas.happiness -= nuclearWinter * 0.14;
   }
 
-  // Regime transition pain duration (sim.js:1082-1097)
+  // Regime transition pain duration (sim.js:1717-1729)
   const regimeDef = REGIME_DEFS[safeSt.policies?.regimeTrack] || REGIME_DEFS.parliament;
-  let painTreasuryDelta = 0;
   if (num(safeSt.regimePainYearsRemaining, 0) > 0 && regimeDef.transitionPainDeltas) {
     for (const [k, v] of Object.entries(regimeDef.transitionPainDeltas)) {
       if (!Number.isFinite(v)) continue;
-      if (k === 'treasury') {
-        painTreasuryDelta += v / 3;
-      } else if (k in deltas) {
-        deltas[k] += v / 3;
-      }
+      if (k === 'treasury') totalTreasuryDelta += v / 3;
+      else if (k in deltas) deltas[k] += v / 3;
     }
   }
 
-  // Orthogonal liberty < 25 redline deduction (sim.js:1125-1131)
+  // High-end >82 positive delta 0.55x friction (sim.js:1734-1740)
+  for (const mk of FRICTION_METRIC_KEYS) {
+    const cur = num(safeSt[mk], 50);
+    if (deltas[mk] > 0 && cur > HIGH_METRIC_FRICTION_THRESHOLD) {
+      deltas[mk] *= HIGH_METRIC_FRICTION_MULT;
+    }
+  }
+
+  // Orthogonal liberty < 25 redline with year <= 2028 early reform grace (sim.js:1796-1808)
   const liberty = clamp(safeSt.liberty ?? 50, 0, 100);
-  if (liberty < LIBERTY_REDLINE) {
-    deltas.stability -= 0.5;
-    deltas.prestige -= 0.4;
-    if (num(safeSt.lowLibertyStreak, 0) >= 1) {
-      deltas.stability -= 0.4;
+  if (liberty < LIBERTY_REDLINE && evalYear > EARLY_LIBERTY_GRACE_END_YEAR) {
+    const nextStreak = Math.max(0, num(safeSt.lowLibertyStreak, 0)) + 1;
+    deltas.stability -= 0.20;
+    deltas.prestige -= 0.28;
+    if (nextStreak >= 3) {
+      deltas.happiness -= 0.22;
+    }
+    if (nextStreak > 25) {
+      deltas.stability -= Math.min(0.55, round4((nextStreak - 25) * 0.018));
     }
   }
 
-  // High-support / rank-1 protest vote deduction (sim.js:1140-1144)
+  // High-support / rank-1 protest vote deduction (sim.js:1817-1821)
   const happiness = clamp(safeSt.happiness ?? 50, 0, 100);
   const rank1Streak = num(safeSt.rank1Streak, 0);
-  const protestActive = happiness > 75 || rank1Streak >= 3;
-  if (protestActive) {
+  if (happiness > 75 || rank1Streak >= 3) {
     deltas.stability -= 0.4;
   }
 
@@ -574,19 +918,15 @@ export function estimateAnnualTrends(st, worldCtx = {}) {
     deltas[k] = round4(deltas[k]);
   }
 
-  // Normalized fiscal balance (sim.js:816-820, 1163)
-  const annualRevenue = ANNUAL_REVENUE_BASE * num(regimeDef.treasuryEfficiency, 1.0);
-  const baseUpkeep = ANNUAL_REVENUE_BASE;
-  const dragUpkeep = bureaucracyDrag * 5;
-  const debtInterest = Math.max(0, num(safeSt.cumulativeDebt, 0)) * 0.04;
-  const netFiscal = round4(
-    (annualRevenue - baseUpkeep)
-    + num(dagDeltas.treasury, 0)
-    + painTreasuryDelta
-    + synergyTreasuryDelta
-    - dragUpkeep
-    - debtInterest,
-  );
+  // Normalized fiscal balance (sim.js:1243-1265)
+  const revDiff = ANNUAL_REVENUE_BASE * (num(regimeDef.treasuryEfficiency, 1.0) - 1.0);
+  const dragUpkeep = bureaucracyDrag * 4.5;
+  const debtInterest = Math.max(0, num(safeSt.cumulativeDebt, 0)) * DEBT_INTEREST_RATE;
+  const netFiscal = round4(revDiff + totalTreasuryDelta - dragUpkeep - debtInterest);
+
+  const worldVaultDeltas = safeSt.policies?.budgetFocus === 'tax_haven'
+    ? computeWorldVaultDeltas(safeSt, cardMods)
+    : null;
 
   return {
     deltas,
@@ -594,6 +934,11 @@ export function estimateAnnualTrends(st, worldCtx = {}) {
     bureaucracyDrag,
     activeSynergies,
     inertiaHints: getPendingInertiaHints(safeSt),
+    cardUpkeep,
+    wonderUpkeep,
+    projUpkeep,
+    totalUpkeep,
+    worldVaultDeltas,
   };
 }
 
@@ -604,21 +949,28 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const world = safeOpts.world && typeof safeOpts.world === 'object'
     ? safeOpts.world
     : (safeCtx.world && typeof safeCtx.world === 'object' ? safeCtx.world : null);
+  const geoState = safeOpts.geoState || safeCtx.geoState || world?.geoState || null;
   const meta = countryMeta && typeof countryMeta === 'object'
     ? countryMeta
     : (typeof safeSt.iso3 === 'string' ? COUNTRIES_BY_ISO3[safeSt.iso3] || null : null);
 
-  const year = num(safeCtx.year ?? safeSt.year, 2000);
+  const year = num(safeCtx.year ?? safeSt.year, TIMELINE.START_YEAR);
+  const era = resolveEra(year);
   const worldNuclearWinter = world?.nuclearWinter;
   const worldPowerRank = typeof safeSt.iso3 === 'string' ? world?.powerRankMap?.[safeSt.iso3] : undefined;
   const worldProsperityRank = typeof safeSt.iso3 === 'string' ? world?.prosperityRankMap?.[safeSt.iso3] : undefined;
   const effectiveCtx = {
     ...safeCtx,
     year,
+    world,
+    geoState,
     globalNuclearWinter: safeCtx.globalNuclearWinter ?? worldNuclearWinter,
     powerRank: safeCtx.powerRank ?? worldPowerRank,
     prosperityRank: safeCtx.prosperityRank ?? worldProsperityRank,
   };
+
+  const cardMods = deriveCardMods(safeSt.ownedCards);
+  const mods = cardMods.mods || {};
   const trends = safeOpts._trends || estimateAnnualTrends(safeSt, effectiveCtx);
   const activeSynIds = new Set(trends.activeSynergies.map((s) => s.id));
   const policies = safeSt.policies && typeof safeSt.policies === 'object' ? safeSt.policies : {};
@@ -638,9 +990,30 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const cumulativeDebt = Math.max(0, num(safeSt.cumulativeDebt, 0));
   const debtRatio = cumulativeDebt / ANNUAL_REVENUE_BASE;
   const debtHighStreak = Math.max(0, num(safeSt.debtHighStreak, 0));
+  const bondsIssued = Math.max(0, Math.floor(num(safeSt.bondsIssued, 0)));
+  const taxHavenStreak = Math.max(0, Math.floor(num(safeSt.taxHavenStreak, 0)));
+  const worldVaultDeltas = trends.worldVaultDeltas || computeWorldVaultDeltas(safeSt, cardMods);
+  const oecdExcessYears = Math.max(0, taxHavenStreak - TAX_HAVEN_OECD_START_STREAK);
+  const worldVaultOecdDecay = policies.budgetFocus === 'tax_haven'
+    && oecdExcessYears >= 1
+    && worldVaultDeltas.treasury < 3.6;
+  const worldVaultOecdSevere = policies.budgetFocus === 'tax_haven'
+    && oecdExcessYears >= OECD_SEVERE_EXCESS_YEARS;
+
+  // Era 2 / Era 3 sovereign surplus sink thresholds matching SIM_BALANCE.fiscal & geopolitics.js:2448-2462
+  const picks = safeSt.picksByPillar && typeof safeSt.picksByPillar === 'object' ? safeSt.picksByPillar : {};
+  const allPillarsMaxed = DRAFT_PILLARS.every((pk) => num(picks[pk], 0) >= DRAFT_BAL.DRAFT_MAX_PICKS_PER_PILLAR);
+  const eraSinkThr = era < 3 ? FISCAL_BAL.SINK_ERA2_THRESHOLD : FISCAL_BAL.SINK_TREASURY_THRESHOLD;
+  const sinkTrigThr = eraSinkThr * (allPillarsMaxed ? 0.90 : 1.0);
+  const sinkCdUntil = num(safeSt.sinkCooldownUntil, 0);
+  const sinkCdReady = year >= sinkCdUntil || (treasury >= SINK_OVERFLOW_THRESHOLD && year >= sinkCdUntil - 3);
+  const sinkEligibleBase = Boolean(FISCAL_BAL.SINK_ENABLED) && year >= FISCAL_BAL.SINK_MIN_YEAR && sinkCdReady;
+
   const swissFund = Math.max(0, num(safeSt.swissFund, 0));
-  const swissCooldownRemaining = Math.max(0, num(safeSt.swissCooldownUntil, 0) - year);
-  const secretProgress = clamp(safeSt.secretProgress ?? 0, 0, 100);
+  const swissCooldownUntil = Math.max(0, num(safeSt.swissCooldownUntil, 0));
+  const swissCooldownRemaining = Math.max(0, swissCooldownUntil - year);
+  const swissJustCleared = swissCooldownUntil > 0 && year >= swissCooldownUntil && year <= swissCooldownUntil + 1;
+  const actionCooldownUntil = Math.max(0, num(safeSt.actionCooldownUntil, 0));
 
   const initPop = num(safeSt.initPop ?? meta?.init2000?.pop ?? safeSt.pop, 10_000_000);
   const pop = num(safeSt.pop ?? meta?.init2000?.pop, initPop);
@@ -655,6 +1028,85 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const hasNukes = Boolean(safeSt.hasNukes ?? meta?.init2000?.hasNukes);
 
   const worldNation = typeof safeSt.iso3 === 'string' ? world?.nations?.[safeSt.iso3] || null : null;
+  const playerIdx = resolveGeoPlayerIdx(geoState, safeSt.iso3);
+  const geoNation = playerIdx >= 0 ? geoState.nations[playerIdx] : null;
+
+  const army = clamp(safeSt.army ?? geoNation?.army ?? worldNation?.army ?? 30, 0, 100);
+  const navy = clamp(safeSt.navy ?? geoNation?.navy ?? worldNation?.navy ?? 0, 0, 100);
+  const intel = clamp(safeSt.intel ?? geoNation?.intel ?? worldNation?.intel ?? 25, 5, 100);
+  const geoMeta = typeof safeSt.iso3 === 'string' ? getWorldGeo()?.byIso3?.[safeSt.iso3] || null : null;
+  const isIsland = geoMeta ? Boolean(geoMeta.isIsland) : resourceTags.has('island');
+  const coastalPort = geoState && playerIdx >= 0
+    ? hasCoastalAccess(geoState, playerIdx)
+    : (geoMeta ? Boolean(geoMeta.isCoastal) : !resourceTags.has('landlocked'));
+
+  const isVassalized = Boolean(
+    (geoNation && geoNation.overlordIdx >= 0)
+    || safeSt.overlordIso3
+    || worldNation?.overlordIso3,
+  );
+  const { vassals, vassalCount, lowestLoyaltyVassal } = extractActiveVassals(
+    geoState,
+    playerIdx,
+    safeSt,
+    safeCtx,
+    worldNation,
+  );
+  const freeVassalSlots = computeFreeVassalSlots(powerRank, mods);
+
+  // Active bloc metrics & usurpation ratio (strictly read-only)
+  const blocId = geoNation?.blocId ?? safeSt.blocId ?? worldNation?.blocId ?? safeCtx.blocId ?? null;
+  const rawBloc = blocId
+    ? (geoState?.blocs?.[blocId] || world?.blocs?.[blocId] || safeCtx.blocs?.[blocId] || null)
+    : null;
+  const playerBloc = rawBloc && rawBloc.active !== false ? rawBloc : null;
+  let blocMemberCount = 0;
+  if (playerBloc) {
+    if (geoState && Array.isArray(geoState.nations)) {
+      for (const n of geoState.nations) {
+        if (n && n.status === 'active' && n.blocId === playerBloc.id) blocMemberCount += 1;
+      }
+    } else {
+      blocMemberCount = Math.max(0, Math.floor(num(playerBloc.memberCount ?? playerBloc.members, 0)));
+    }
+  }
+  const blocCohesion = playerBloc ? clamp(playerBloc.cohesion ?? 74, 0, 100) : 100;
+  const blocLeader = playerBloc
+    ? (
+      (Number.isInteger(playerBloc.leaderIdx) ? geoState?.nations?.[playerBloc.leaderIdx] : null)
+      || (playerBloc.leaderIso3 ? world?.nations?.[playerBloc.leaderIso3] : null)
+      || safeCtx.blocLeader
+      || null
+    )
+    : null;
+  const isBlocLeader = Boolean(
+    playerBloc && (
+      (playerIdx >= 0 && playerBloc.leaderIdx === playerIdx)
+      || (safeSt.iso3 && (playerBloc.leaderIso3 === safeSt.iso3 || blocLeader?.iso3 === safeSt.iso3))
+    ),
+  );
+  const playerPowerScore = Math.max(
+    0,
+    num(safeCtx.powerScore ?? geoNation?.powerScore ?? worldNation?.powerScore ?? safeSt.powerScore, 0),
+  );
+  const leaderPowerScore = Math.max(
+    0,
+    num(safeCtx.blocLeaderPowerScore ?? blocLeader?.powerScore, 0),
+  );
+  const leaderStability = clamp(safeCtx.blocLeaderStability ?? blocLeader?.stability ?? 100, 0, 100);
+  const usurpRatio = playerBloc && !isBlocLeader && leaderPowerScore > 0
+    ? playerPowerScore / leaderPowerScore
+    : 0;
+
+  const explicitConflicts = safeCtx.activeConflicts;
+  const activeConflicts = explicitConflicts !== undefined && explicitConflicts !== null && explicitConflicts !== ''
+    ? Math.max(0, Math.floor(num(explicitConflicts, 0)))
+    : Math.max(
+      0,
+      Math.floor(num(safeCtx.warsThisYear ?? geoState?.warsThisYear, 0))
+        + Math.floor(num(safeCtx.coupsThisYear ?? geoState?.coupsThisYear, 0)),
+    );
+
   const nuked = Boolean(
     safeCtx.nuked
     || worldNation?.status === 'nuked'
@@ -673,6 +1125,11 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const globalWorldWar = Boolean(safeCtx.globalWorldWar)
     || countWarringNations(world) >= GLOBAL_WAR_NATION_THRESHOLD;
 
+  const puppetsWonWar = Math.max(0, Math.floor(num(safeSt.victoryAcc?.puppetsWonWar, 0)));
+  const warFatigueStat = Math.max(0, num(safeCtx.warFatigue ?? safeSt.warFatigue, 0));
+  const warFatigueHigh = (puppetsWonWar >= WAR_FATIGUE_PUPPET_THRESHOLD && prestige < WAR_FATIGUE_PRESTIGE_MAX)
+    || warFatigueStat >= WAR_FATIGUE_STAT_THRESHOLD;
+
   // Never consult permanent imf_restructured flag for bankruptcy crisis detection.
   const bankrupt = debtRatio > DEBT_BANKRUPTCY_RATIO
     || debtHighStreak >= 1
@@ -682,8 +1139,13 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const sanctionedRecent = isSanctionedRecent(safeSt, safeCtx, year);
 
   const undergroundRevolt = hasEntry(safeSt.flags, 'underground_revolt_active');
-  const zeroStabilityStreak = Math.max(0, num(safeSt.zeroStabilityStreak, 0));
-  const lowLibertyStreak = Math.max(0, num(safeSt.lowLibertyStreak, 0));
+  const zeroStabilityStreak = Math.max(0, Math.floor(num(safeSt.zeroStabilityStreak, 0)));
+  const dissolutionCountdownActive = stability <= COLLAPSE_STABILITY_THRESHOLD || zeroStabilityStreak >= 1;
+  const dissolutionYearsLeft = dissolutionCountdownActive
+    ? Math.max(0, COLLAPSE_STABILITY_STREAK - zeroStabilityStreak)
+    : null;
+  const lowLibertyStreak = Math.max(0, Math.floor(num(safeSt.lowLibertyStreak, 0)));
+  const libertyGraceActive = year <= EARLY_LIBERTY_GRACE_END_YEAR;
 
   const leakProb = computeScandalLeakProb(safeSt);
   const lastScandalYear = safeSt.lastScandalYear != null && safeSt.lastScandalYear !== ''
@@ -694,19 +1156,61 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     ? (year >= lastScandalYear && (year - lastScandalYear) <= SCANDAL_RECENT_YEARS)
     : hasEntry(safeSt.flags, 'scandal_exposed');
 
+  const antiCoupBonus = Math.max(0, num(mods.anti_coup, num(geoNation?.antiCoup, 0)));
+  const antiCoupRating = round1(intel * 0.55 + stability * 0.45 + antiCoupBonus * 100);
+
   const holders = safeCtx.singularityHolders || world?.singularityHolders || null;
-  const agiOpen = holders ? holders.agi == null : true;
-  const superhumanOpen = holders ? holders.superhuman == null : true;
+  const agiHolder = holders?.agi ?? geoState?.singularityAgi ?? null;
+  const shHolder = holders?.superhuman ?? geoState?.singularitySuperhuman ?? null;
+  const agiOpen = agiHolder == null;
+  const superhumanOpen = shHolder == null;
+  const hasOpenSingularitySlot = agiOpen || superhumanOpen;
+  const singularityTrack = safeSt.singularityTrack ?? null;
+  const sciencePicks = Math.max(0, Math.floor(num(cardMods.axisPickCounts?.science, 0)));
+  const hasSingularityBypassFlag = (agiOpen && hasEntry(safeSt.flags, 'agi_ready'))
+    || (superhumanOpen && hasEntry(safeSt.flags, 'superhuman_ready'));
+  const aiMaxTech = findMaxAiTech(geoState, world, safeSt.iso3, safeCtx);
+  const aiApproachingSingularity = hasOpenSingularitySlot
+    && singularityTrack == null
+    && year >= SING_BAL.AI_SINGULARITY_START_YEAR - AI_SINGULARITY_WARN_YEARS_LEAD
+    && aiMaxTech >= SING_BAL.AI_SINGULARITY_TECH_REQ - AI_SINGULARITY_WARN_TECH_LEAD;
+
+  const stateWithYear = safeSt.year === year ? safeSt : { ...safeSt, year };
+  const playerSingularityReadyTrack = hasOpenSingularitySlot && singularityTrack == null
+    ? checkPlayerSingularityUnlock(stateWithYear, geoState || { singularityAgi: agiHolder, singularitySuperhuman: shHolder }, cardMods)
+    : null;
+
+  const activeProject = safeSt.activeProject && typeof safeSt.activeProject === 'object'
+    ? safeSt.activeProject
+    : null;
+  const projectCardId = activeProject ? String(activeProject.cardId || '') : '';
+  const projectWonderId = activeProject
+    ? (activeProject.wonderId ?? CARDS_BY_ID[projectCardId]?.wonder_id ?? null)
+    : null;
+  const projectYearsLeft = activeProject ? computeActiveProjectYearsLeft(activeProject, mods) : 0;
+
+  const draftChecks = {};
+  const draftOpts = { inBloc: Boolean(playerBloc) };
+  for (const pillar of DRAFT_PILLARS) {
+    draftChecks[pillar] = canDraftPillar(stateWithYear, pillar, cardMods, draftOpts);
+  }
 
   const activeUltimatums = extractActiveUltimatums(safeSt, factions);
   const lowFactions = extractLowFactions(safeSt, factions);
 
   return {
     st: safeSt,
+    stateWithYear,
     worldCtx: safeCtx,
     world,
+    geoState,
+    geoNation,
+    playerIdx,
     meta,
     year,
+    era,
+    cardMods,
+    mods,
     trends,
     deltas: trends.deltas,
     netFiscal: trends.netFiscal,
@@ -722,13 +1226,28 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     military,
     prestige,
     ecology,
+    army,
+    navy,
+    intel,
+    isIsland,
+    coastalPort,
     treasury,
     cumulativeDebt,
     debtRatio,
     debtHighStreak,
+    bondsIssued,
+    taxHavenStreak,
+    oecdExcessYears,
+    worldVaultDeltas,
+    worldVaultOecdDecay,
+    worldVaultOecdSevere,
+    sinkTrigThr,
+    sinkEligibleBase,
     swissFund,
+    swissCooldownUntil,
     swissCooldownRemaining,
-    secretProgress,
+    swissJustCleared,
+    actionCooldownUntil,
     initPop,
     pop,
     gdp,
@@ -739,23 +1258,55 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     seaLevelRisk,
     seaLevelSurvived,
     hasNukes,
+    isVassalized,
+    vassals,
+    vassalCount,
+    freeVassalSlots,
+    lowestLoyaltyVassal,
+    playerBloc,
+    blocMemberCount,
+    blocCohesion,
+    isBlocLeader,
+    playerPowerScore,
+    leaderPowerScore,
+    leaderStability,
+    usurpRatio,
+    activeConflicts,
     nuked,
     globalNuclearWinter,
     doomsdayClock,
     warLosing,
     atWar,
     globalWorldWar,
+    puppetsWonWar,
+    warFatigueHigh,
     bankrupt,
     pandemicRecent,
     sanctionedRecent,
     undergroundRevolt,
     zeroStabilityStreak,
+    dissolutionCountdownActive,
+    dissolutionYearsLeft,
     lowLibertyStreak,
+    libertyGraceActive,
     leakProb,
     scandalRecent,
+    antiCoupBonus,
+    antiCoupRating,
     agiOpen,
     superhumanOpen,
-    hasOpenSingularitySlot: agiOpen || superhumanOpen,
+    hasOpenSingularitySlot,
+    singularityTrack,
+    sciencePicks,
+    hasSingularityBypassFlag,
+    aiMaxTech,
+    aiApproachingSingularity,
+    playerSingularityReadyTrack,
+    activeProject,
+    projectCardId,
+    projectWonderId,
+    projectYearsLeft,
+    draftChecks,
     activeUltimatums,
     ultimatumCount: activeUltimatums.length,
     lowFactions,
@@ -790,7 +1341,9 @@ function detectAlertsFromCtx(ctx) {
   const bankruptPct = Math.round(DEBT_BANKRUPTCY_RATIO * 100);
   const debtPct = Math.round(ctx.debtRatio * 100);
 
-  // Finance alerts
+  // -------------------------------------------------------------------------
+  // 1. Finance alerts (debt cliff, bond overheat, OECD decay, Era 2/3 sinks)
+  // -------------------------------------------------------------------------
   if (ctx.bankrupt) {
     const yearsLeft = Math.max(0, DEBT_BANKRUPTCY_STREAK - ctx.debtHighStreak);
     push({
@@ -831,6 +1384,23 @@ function detectAlertsFromCtx(ctx) {
       severity: ctx.debtRatio >= 1.55 ? 76 : 74,
       diagnosisKey: 'advisor.diag.finance.debt_cliff',
       diagnosisParams: { val: debtPct, cliff: bankruptPct, margin: marginPct },
+      metricChip: {
+        metricKey: 'metric.debtRatio',
+        val: `${debtPct}%`,
+        cliff: `${bankruptPct}%`,
+        margin: formatSignedPct(debtPct - bankruptPct),
+      },
+    });
+  }
+  if (!ctx.bankrupt && ctx.bondsIssued >= BOND_HOT_MIN_ISSUED && (ctx.cumulativeDebt >= BOND_HOT_DEBT_THRESHOLD || ctx.bondsIssued >= BOND_HOT_HIGH_COUNT)) {
+    push({
+      role: 'finance',
+      alertKey: 'finance:bond_hot',
+      goalId: 'warn_debt_cliff',
+      layer: 'warning',
+      severity: ctx.bondsIssued >= BOND_HOT_HIGH_COUNT || ctx.debtRatio >= 1.2 ? 71 : 65,
+      diagnosisKey: 'advisor.diag.finance.bond_hot',
+      diagnosisParams: { count: ctx.bondsIssued, val: debtPct },
       metricChip: {
         metricKey: 'metric.debtRatio',
         val: `${debtPct}%`,
@@ -885,8 +1455,67 @@ function detectAlertsFromCtx(ctx) {
       metricChip: { metricKey: 'metric.ecology', val, cliff: 30, margin },
     });
   }
+  if (ctx.sinkEligibleBase && ctx.treasury >= SINK_OVERFLOW_THRESHOLD) {
+    const val = round1(ctx.treasury);
+    push({
+      role: 'finance',
+      alertKey: 'finance:sink_overflow',
+      goalId: null,
+      layer: 'warning',
+      severity: 75,
+      diagnosisKey: 'advisor.diag.finance.sink_overflow',
+      diagnosisParams: { val },
+      metricChip: {
+        metricKey: 'metric.treasury',
+        val,
+        cliff: SINK_OVERFLOW_THRESHOLD,
+        margin: formatSignedNum(val - SINK_OVERFLOW_THRESHOLD),
+      },
+    });
+  } else if (ctx.sinkEligibleBase && ctx.treasury >= ctx.sinkTrigThr) {
+    const val = round1(ctx.treasury);
+    const thr = Math.round(ctx.sinkTrigThr);
+    push({
+      role: 'finance',
+      alertKey: 'finance:sink_ready',
+      goalId: null,
+      layer: 'warning',
+      severity: 66,
+      diagnosisKey: 'advisor.diag.finance.sink_ready',
+      diagnosisParams: { val, thr },
+      metricChip: {
+        metricKey: 'metric.treasury',
+        val,
+        cliff: thr,
+        margin: formatSignedNum(val - thr),
+      },
+    });
+  }
+  if (ctx.worldVaultOecdDecay) {
+    const netVal = round2(ctx.worldVaultDeltas.treasury);
+    push({
+      role: 'finance',
+      alertKey: 'finance:tax_haven_decay',
+      goalId: 'warn_synergy_trap',
+      layer: 'warning',
+      severity: ctx.worldVaultOecdSevere ? 63 : 58,
+      diagnosisKey: 'synergy.oecd_decay_hint',
+      diagnosisParams: {
+        years: ctx.taxHavenStreak,
+        net: netVal > 0 ? `+${netVal}` : String(netVal),
+      },
+      metricChip: {
+        metricKey: 'metric.treasury',
+        val: netVal,
+        cliff: 3.6,
+        margin: formatSignedNum(netVal - 3.6),
+      },
+    });
+  }
 
-  // Military alerts
+  // -------------------------------------------------------------------------
+  // 2. Military alerts (nuclear, war, vassal revolt, overstretch, war fatigue)
+  // -------------------------------------------------------------------------
   if (ctx.nuked || ctx.globalNuclearWinter >= 20) {
     const ecoVal = round1(ctx.ecology);
     push({
@@ -913,6 +1542,66 @@ function detectAlertsFromCtx(ctx) {
       diagnosisKey: 'advisor.diag.military.war_active',
       diagnosisParams: { val: milVal },
       metricChip: { metricKey: 'metric.military', val: milVal, cliff: 50, margin: formatSignedNum(milVal - 50) },
+    });
+  }
+  if (ctx.lowestLoyaltyVassal && ctx.lowestLoyaltyVassal.loyalty < VASSAL_BAL.VASSAL_REVOLT_LOYALTY) {
+    const v = ctx.lowestLoyaltyVassal;
+    const val = round1(v.loyalty);
+    const cliff = VASSAL_BAL.VASSAL_REVOLT_LOYALTY;
+    push({
+      role: 'military',
+      alertKey: `military:vassal_revolt:${v.iso3}`,
+      goalId: 'warn_stability_cliff',
+      layer: 'warning',
+      severity: v.revoltStreak >= 1 || val < 15 ? 80 : 73,
+      diagnosisKey: 'advisor.diag.military.vassal_revolt',
+      diagnosisParams: {
+        target: v.iso3,
+        targetIso3: v.iso3,
+        countryIso3: v.iso3,
+        val,
+      },
+      metricChip: {
+        metricKey: 'hud.vassals',
+        val,
+        cliff,
+        margin: formatSignedNum(val - cliff),
+      },
+    });
+  }
+  if (ctx.vassalCount > VASSAL_HARD_OVEREXT_COUNT || ctx.vassalCount > ctx.freeVassalSlots) {
+    push({
+      role: 'military',
+      alertKey: 'military:overstretch',
+      goalId: 'warn_defense_vacuum',
+      layer: 'warning',
+      severity: ctx.vassalCount > VASSAL_HARD_OVEREXT_COUNT ? 71 : 65,
+      diagnosisKey: 'advisor.diag.military.overstretch',
+      diagnosisParams: { count: ctx.vassalCount, cap: ctx.freeVassalSlots },
+      metricChip: {
+        metricKey: 'hud.vassals',
+        val: ctx.vassalCount,
+        cliff: ctx.freeVassalSlots,
+        margin: formatSignedNum(ctx.vassalCount - ctx.freeVassalSlots),
+      },
+    });
+  }
+  if (ctx.warFatigueHigh) {
+    const val = round1(ctx.prestige);
+    push({
+      role: 'military',
+      alertKey: 'military:war_fatigue',
+      goalId: 'warn_stability_cliff',
+      layer: 'warning',
+      severity: 67,
+      diagnosisKey: 'advisor.base.military.overstretch',
+      diagnosisParams: {},
+      metricChip: {
+        metricKey: 'metric.prestige',
+        val,
+        cliff: WAR_FATIGUE_PRESTIGE_MAX,
+        margin: formatSignedNum(val - WAR_FATIGUE_PRESTIGE_MAX),
+      },
     });
   }
   if (ctx.doomsdayClock >= 70 && !ctx.hasNukes && ctx.year >= 2020) {
@@ -942,7 +1631,9 @@ function detectAlertsFromCtx(ctx) {
     });
   }
 
-  // Tech alerts
+  // -------------------------------------------------------------------------
+  // 3. Tech alerts (sea level, ecology, singularity science<4 guard & race)
+  // -------------------------------------------------------------------------
   if (ctx.seaLevelRisk && ctx.year >= 2050 && !ctx.seaLevelSurvived) {
     push({
       role: 'tech',
@@ -981,6 +1672,66 @@ function detectAlertsFromCtx(ctx) {
       metricChip: { metricKey: 'metric.ecology', val, cliff: 35, margin },
     });
   }
+  const singTechNear = ctx.year >= SING_BAL.PLAYER_SINGULARITY_START_YEAR
+    && ctx.hasOpenSingularitySlot
+    && ctx.singularityTrack == null
+    && (
+      ctx.tech >= SING_BAL.PLAYER_SINGULARITY_TECH_REQ - SINGULARITY_GUARD_TECH_LEAD
+      || (ctx.agiOpen && num(ctx.techLevels.ai, 0) >= SING_BAL.PLAYER_SINGULARITY_PRIMARY_LVL && num(ctx.techLevels.fusion, 0) >= SING_BAL.PLAYER_SINGULARITY_SECONDARY_LVL)
+      || (ctx.superhumanOpen && num(ctx.techLevels.biotech, 0) >= SING_BAL.PLAYER_SINGULARITY_PRIMARY_LVL && num(ctx.techLevels.robotics, 0) >= SING_BAL.PLAYER_SINGULARITY_SECONDARY_LVL)
+    );
+  if (singTechNear && ctx.sciencePicks < SINGULARITY_MIN_SCIENCE_PICKS && !ctx.hasSingularityBypassFlag) {
+    push({
+      role: 'tech',
+      alertKey: 'tech:sing_need_sci',
+      goalId: null,
+      layer: 'warning',
+      severity: 72,
+      diagnosisKey: 'advisor.diag.tech.sing_need_sci',
+      diagnosisParams: { cur: ctx.sciencePicks, need: SINGULARITY_MIN_SCIENCE_PICKS },
+      metricChip: {
+        metricKey: 'axis.science',
+        val: ctx.sciencePicks,
+        cliff: SINGULARITY_MIN_SCIENCE_PICKS,
+        margin: formatSignedNum(ctx.sciencePicks - SINGULARITY_MIN_SCIENCE_PICKS),
+      },
+    });
+  } else if (
+    ctx.hasOpenSingularitySlot
+    && ctx.singularityTrack == null
+    && (
+      ctx.playerSingularityReadyTrack !== null
+      || ctx.aiApproachingSingularity
+      || (
+        ctx.year >= SING_BAL.PLAYER_SINGULARITY_START_YEAR
+        && (ctx.sciencePicks >= SINGULARITY_MIN_SCIENCE_PICKS || ctx.hasSingularityBypassFlag)
+        && ctx.tech >= SING_BAL.PLAYER_SINGULARITY_TECH_REQ - SINGULARITY_WINDOW_TECH_LEAD
+      )
+    )
+  ) {
+    const track = ctx.playerSingularityReadyTrack || (ctx.agiOpen ? 'agi' : 'superhuman');
+    const trackKey = track === 'superhuman' ? 'wonder.superhuman_legion' : 'wonder.agi_dominance';
+    push({
+      role: 'tech',
+      alertKey: ctx.aiApproachingSingularity ? 'tech:sing_window:ai' : `tech:sing_window:${track}`,
+      goalId: null,
+      layer: 'warning',
+      severity: ctx.aiApproachingSingularity ? 70 : 64,
+      diagnosisKey: 'advisor.diag.tech.sing_window',
+      diagnosisParams: {
+        track,
+        trackKey,
+        aiApproaching: ctx.aiApproachingSingularity,
+        aiMaxTech: round1(ctx.aiMaxTech),
+      },
+      metricChip: {
+        metricKey: 'metric.tech',
+        val: round1(ctx.tech),
+        cliff: SING_BAL.PLAYER_SINGULARITY_TECH_REQ,
+        margin: formatSignedNum(round1(ctx.tech) - SING_BAL.PLAYER_SINGULARITY_TECH_REQ),
+      },
+    });
+  }
   const roboticsLvl = num(ctx.techLevels.robotics, 0);
   if (roboticsLvl >= 2 && !hasEntry(ctx.st.flags, 'ubi')) {
     push({
@@ -997,31 +1748,9 @@ function detectAlertsFromCtx(ctx) {
     });
   }
 
-  // Diplomacy alerts
-  if (ctx.activeSynIds.has('nuke_ledger_leak_sanctions')) {
-    push({
-      role: 'diplomacy',
-      alertKey: 'diplomacy:nuke_sanctions',
-      goalId: 'warn_synergy_trap',
-      layer: 'warning',
-      severity: 76,
-      diagnosisKey: 'advisor.diag.diplomacy.nuke_sanctions',
-      diagnosisParams: { val: round1(ctx.prestige) },
-      metricChip: null,
-    });
-  }
-  if (ctx.activeSynIds.has('offshore_empty_city')) {
-    push({
-      role: 'diplomacy',
-      alertKey: 'diplomacy:offshore_empty_city',
-      goalId: 'warn_synergy_trap',
-      layer: 'warning',
-      severity: 73,
-      diagnosisKey: 'advisor.diag.diplomacy.offshore_empty_city',
-      diagnosisParams: { val: round1(ctx.prestige) },
-      metricChip: null,
-    });
-  }
+  // -------------------------------------------------------------------------
+  // 4. Diplomacy alerts (stance exposure, usurpation, sanctions, summit, prestige)
+  // -------------------------------------------------------------------------
   if (
     (ctx.globalWorldWar || ctx.doomsdayClock >= 70)
     && (ctx.policies.diploStance === 'expansion' || ctx.policies.diploStance === 'wolf_diplomacy')
@@ -1037,6 +1766,40 @@ function detectAlertsFromCtx(ctx) {
       metricChip: null,
     });
   }
+  const usurpReady = ctx.playerBloc
+    && !ctx.isBlocLeader
+    && ctx.leaderPowerScore > 0
+    && (
+      ctx.usurpRatio >= GEO_BAL.USURP_PLAYER_RATIO
+      || (ctx.usurpRatio >= GEO_BAL.USURP_WEAK_RATIO && ctx.leaderStability < GEO_BAL.USURP_WEAK_STAB)
+    );
+  if (usurpReady) {
+    const ratioDisplay = round2(ctx.usurpRatio);
+    const reqRatio = ctx.leaderStability < GEO_BAL.USURP_WEAK_STAB
+      ? GEO_BAL.USURP_WEAK_RATIO
+      : GEO_BAL.USURP_PLAYER_RATIO;
+    const bid = String(ctx.playerBloc.id || '');
+    push({
+      role: 'diplomacy',
+      alertKey: `diplomacy:usurp_window:${bid}`,
+      goalId: null,
+      layer: 'warning',
+      severity: 67,
+      diagnosisKey: 'advisor.diag.diplomacy.usurp_window',
+      diagnosisParams: {
+        bloc: bid,
+        blocId: bid,
+        blocKey: ctx.playerBloc.nameKey || `bloc.${bid}.name`,
+        ratio: ratioDisplay,
+      },
+      metricChip: {
+        metricKey: 'hud.bloc',
+        val: `${ratioDisplay}x`,
+        cliff: `${reqRatio}x`,
+        margin: formatSignedPct((ctx.usurpRatio - reqRatio) * 100),
+      },
+    });
+  }
   if (ctx.sanctionedRecent) {
     push({
       role: 'diplomacy',
@@ -1047,6 +1810,28 @@ function detectAlertsFromCtx(ctx) {
       diagnosisKey: 'advisor.diag.diplomacy.sanctioned',
       diagnosisParams: { val: round1(ctx.prestige) },
       metricChip: null,
+    });
+  }
+  if (
+    ctx.playerBloc
+    && !ctx.isVassalized
+    && (ctx.blocCohesion < BLOC_INTEGRATE_COHESION || ctx.blocMemberCount >= BLOC_INTEGRATE_MEMBERS)
+  ) {
+    const cohVal = round1(ctx.blocCohesion);
+    push({
+      role: 'diplomacy',
+      alertKey: `diplomacy:summit_integrate:${ctx.playerBloc.id}`,
+      goalId: 'warn_diplomacy_risk',
+      layer: 'warning',
+      severity: ctx.blocCohesion <= GEO_BAL.AI_SECEDE_MAX_COHESION ? 68 : 62,
+      diagnosisKey: 'advisor.diag.diplomacy.summit_integrate',
+      diagnosisParams: { cohesion: cohVal, members: ctx.blocMemberCount },
+      metricChip: {
+        metricKey: 'map.bloc.cohesion',
+        val: cohVal,
+        cliff: BLOC_INTEGRATE_COHESION,
+        margin: formatSignedNum(cohVal - BLOC_INTEGRATE_COHESION),
+      },
     });
   }
   if (ctx.prestige < 22 && ctx.deltas.prestige <= 0) {
@@ -1064,19 +1849,35 @@ function detectAlertsFromCtx(ctx) {
     });
   }
 
-  // Interior alerts
-  if (ctx.zeroStabilityStreak >= 1 || ctx.stability < 25) {
+  // -------------------------------------------------------------------------
+  // 5. Interior alerts (stability/6y dissolution, liberty w/ y<=2028 grace, ultimatum)
+  // -------------------------------------------------------------------------
+  if (ctx.dissolutionCountdownActive || ctx.stability < 25) {
     const val = round1(ctx.stability);
-    const margin = formatSignedNum(val - 25);
+    const cliff = ctx.dissolutionCountdownActive && val <= COLLAPSE_STABILITY_THRESHOLD
+      ? COLLAPSE_STABILITY_THRESHOLD
+      : 25;
+    const margin = formatSignedNum(val - cliff);
     push({
       role: 'interior',
-      alertKey: 'interior:stability_critical',
+      alertKey: ctx.dissolutionCountdownActive
+        ? `interior:stability_critical:dissolve:${ctx.zeroStabilityStreak}`
+        : 'interior:stability_critical',
       goalId: 'crisis_regime_stability',
       layer: 'crisis',
-      severity: 90,
+      severity: ctx.dissolutionCountdownActive ? 95 : 90,
       diagnosisKey: 'advisor.diag.interior.stability_critical',
-      diagnosisParams: { val, cliff: 25, margin },
-      metricChip: { metricKey: 'metric.stability', val, cliff: 25, margin },
+      diagnosisParams: {
+        val,
+        cliff,
+        margin,
+        ...(ctx.dissolutionCountdownActive ? {
+          dissolutionYearsLeft: ctx.dissolutionYearsLeft,
+          zeroStabilityStreak: ctx.zeroStabilityStreak,
+          dissolutionMaxStreak: COLLAPSE_STABILITY_STREAK,
+        } : {}),
+      },
+      metricChip: { metricKey: 'metric.stability', val, cliff, margin },
     });
   } else if (ctx.stability < 32 || (ctx.stability < 38 && ctx.deltas.stability < 0)) {
     const val = round1(ctx.stability);
@@ -1092,7 +1893,12 @@ function detectAlertsFromCtx(ctx) {
       metricChip: { metricKey: 'metric.stability', val, cliff: 25, margin: formatSignedNum(val - 25) },
     });
   }
-  if (ctx.liberty < LIBERTY_REDLINE || ctx.lowLibertyStreak >= 1 || ctx.undergroundRevolt) {
+
+  // Respect year <= 2028 early liberty reform grace period (sim.js:1796-1808)
+  const libertyRedlineActive = (!ctx.libertyGraceActive && ctx.liberty < LIBERTY_REDLINE)
+    || ctx.lowLibertyStreak >= 1
+    || ctx.undergroundRevolt;
+  if (libertyRedlineActive) {
     const val = round1(ctx.liberty);
     const margin = formatSignedNum(val - LIBERTY_REDLINE);
     push({
@@ -1105,7 +1911,7 @@ function detectAlertsFromCtx(ctx) {
       diagnosisParams: { val, cliff: LIBERTY_REDLINE, margin },
       metricChip: { metricKey: 'metric.liberty', val, cliff: LIBERTY_REDLINE, margin },
     });
-  } else if (ctx.liberty < 33 && ctx.deltas.liberty < 0) {
+  } else if (!ctx.libertyGraceActive && ctx.liberty < 33 && ctx.deltas.liberty < 0) {
     const val = round1(ctx.liberty);
     const gap = round1(Math.max(0, val - LIBERTY_REDLINE));
     push({
@@ -1117,18 +1923,6 @@ function detectAlertsFromCtx(ctx) {
       diagnosisKey: 'advisor.diag.interior.liberty_approaching',
       diagnosisParams: { val, cliff: LIBERTY_REDLINE, margin: gap },
       metricChip: { metricKey: 'metric.liberty', val, cliff: LIBERTY_REDLINE, margin: formatSignedNum(val - LIBERTY_REDLINE) },
-    });
-  }
-  if (ctx.activeSynIds.has('immortal_class_riot')) {
-    push({
-      role: 'interior',
-      alertKey: 'interior:immortal_riot',
-      goalId: 'warn_synergy_trap',
-      layer: 'warning',
-      severity: 75,
-      diagnosisKey: 'advisor.diag.interior.immortal_riot',
-      diagnosisParams: { val: round1(ctx.stability) },
-      metricChip: null,
     });
   }
   if (ctx.policies.regimeTrack === 'strongman' && ctx.liberty > 68) {
@@ -1143,6 +1937,28 @@ function detectAlertsFromCtx(ctx) {
       diagnosisKey: 'advisor.diag.interior.regime_schizophrenia',
       diagnosisParams: { val, cliff: 75, margin },
       metricChip: { metricKey: 'metric.liberty', val, cliff: 75, margin },
+    });
+  }
+  if (ctx.activeUltimatums.length > 0) {
+    const top = ctx.activeUltimatums[0];
+    const yearsLeft = Number.isFinite(top.deadlineYear) ? Math.max(0, top.deadlineYear - ctx.year) : 1;
+    const val = round1(top.val);
+    push({
+      role: 'interior',
+      alertKey: `interior:ultimatum:${top.fid}`,
+      goalId: 'crisis_regime_stability',
+      layer: 'crisis',
+      severity: 70,
+      diagnosisKey: 'advisor.diag.broker.ultimatum',
+      diagnosisParams: {
+        faction: top.fid,
+        factionId: top.fid,
+        factionKey: `faction.${top.fid}`,
+        val,
+        cliff: 30,
+        years: yearsLeft,
+      },
+      metricChip: { metricKey: `faction.${top.fid}`, val, cliff: 30, margin: formatSignedNum(val - 30) },
     });
   }
   if (ctx.happiness < 33 || (ctx.happiness < 39 && ctx.deltas.happiness < 0)) {
@@ -1160,7 +1976,9 @@ function detectAlertsFromCtx(ctx) {
     });
   }
 
-  // Broker alerts
+  // -------------------------------------------------------------------------
+  // 6. Broker alerts (ultimatum, faction cliff, scandal leak, counter-coup gap)
+  // -------------------------------------------------------------------------
   if (ctx.activeUltimatums.length > 0) {
     const top = ctx.activeUltimatums[0];
     const yearsLeft = Number.isFinite(top.deadlineYear) ? Math.max(0, top.deadlineYear - ctx.year) : 1;
@@ -1223,6 +2041,30 @@ function detectAlertsFromCtx(ctx) {
       },
     });
   }
+  if (
+    ctx.year >= ANTI_COUP_MIN_YEAR
+    && !ctx.hasNukes
+    && !ctx.isVassalized
+    && ctx.antiCoupBonus < ANTI_COUP_MOD_SAFE
+    && (ctx.antiCoupRating < ANTI_COUP_RATING_FLOOR || ctx.intel < ANTI_COUP_INTEL_FLOOR)
+  ) {
+    const intelVal = round1(ctx.intel);
+    push({
+      role: 'broker',
+      alertKey: 'broker:anti_coup_low',
+      goalId: 'warn_stability_cliff',
+      layer: 'warning',
+      severity: intelVal < 18 ? 60 : 55,
+      diagnosisKey: 'advisor.diag.broker.anti_coup_low',
+      diagnosisParams: { val: ctx.antiCoupRating },
+      metricChip: {
+        metricKey: 'hud.intel',
+        val: intelVal,
+        cliff: 25,
+        margin: formatSignedNum(intelVal - 25),
+      },
+    });
+  }
 
   sortAlerts(allAlerts);
   return { byRole, allAlerts };
@@ -1245,7 +2087,7 @@ function computeBaselineGoalId(ctx) {
   if (ctx.powerRank <= 15 || (ctx.pop >= 60_000_000 && ctx.gdp >= 300_000_000_000)) {
     return 'base_great_power';
   }
-  if (ctx.year >= 2026 && (ctx.tech >= 75 || ctx.prosperityRank <= 20) && ctx.hasOpenSingularitySlot) {
+  if (ctx.year >= TIMELINE.ERA2_YEAR && (ctx.tech >= 75 || ctx.prosperityRank <= 20) && ctx.hasOpenSingularitySlot) {
     return 'base_singularity_sprint';
   }
   if (
@@ -1307,7 +2149,7 @@ function inferGoalFromCtx(ctx, alertBundle) {
       alerts,
     };
   }
-  if (ctx.ultimatumCount > 0 || ctx.zeroStabilityStreak >= 1 || ctx.stability < 25 || ctx.undergroundRevolt) {
+  if (ctx.ultimatumCount > 0 || ctx.dissolutionCountdownActive || ctx.stability < 25 || ctx.undergroundRevolt) {
     return {
       goalId: 'crisis_regime_stability',
       layer: 'crisis',
@@ -1335,14 +2177,16 @@ function inferGoalFromCtx(ctx, alertBundle) {
     };
   }
 
-  // Layer 2: highest-severity pre-cliff warning
-  if (alerts.length > 0) {
-    const primaryAlert = alerts[0];
+  // Layer 2: highest-severity pre-cliff warning with a valid goalId
+  // (positive opportunity windows like sink_ready / sing_window / usurp_window carry goalId: null
+  // so they shake the relevant minister portrait without overriding the national goal pill.)
+  const primaryWarning = alerts.find((a) => Boolean(a.goalId)) || null;
+  if (primaryWarning) {
     return {
-      goalId: primaryAlert.goalId,
+      goalId: primaryWarning.goalId,
       layer: 'warning',
       baselineGoalId,
-      primaryAlert,
+      primaryAlert: primaryWarning,
       alerts,
     };
   }
@@ -1371,30 +2215,53 @@ export function inferNationalGoal(st, worldCtx = {}, countryMeta = null, opts = 
   return inferGoalFromCtx(ctx, alertBundle);
 }
 
-function canSwitchSecretProject(ctx, goal, allowHighProgressInFiscal = false) {
-  const cur = ctx.policies.secretProject || 'none';
-  if (!cur || cur === 'none') return true;
-  if (ctx.secretProgress < SECRET_PROTECT_PROGRESS) return true;
-  if (allowHighProgressInFiscal && goal.goalId === 'crisis_fiscal_rescue') return true;
-  return false;
-}
-
 function gainsNegativeSynergy(briefModel, ids = null) {
   const gained = briefModel?.gainedSynergies;
   if (!Array.isArray(gained)) return false;
   return gained.some((s) => !s.positive && (!ids || ids.includes(s.id)));
 }
 
+function previewStrategicAction(ctx, actionId) {
+  if (!actionId) return { actionReady: null, actionReasonKey: null, cost: null };
+  if (ctx.geoState && ctx.playerIdx >= 0) {
+    const payload = actionId === 'sovereign_sink' ? { axis: 'economic' } : {};
+    const check = canExecuteStrategicAction(actionId, ctx.stateWithYear, ctx.geoState, payload, ctx.cardMods);
+    return {
+      actionReady: Boolean(check?.ok),
+      actionReasonKey: check?.ok ? null : (check?.reasonKey || null),
+      cost: check?.cost || null,
+    };
+  }
+  switch (actionId) {
+    case 'bloc_summit':
+      return { actionReady: null, actionReasonKey: null, cost: { treasury: 8, pc: 2, swiss: 0 } };
+    case 'mediate':
+      return { actionReady: null, actionReasonKey: null, cost: { treasury: 0, pc: 2, swiss: 0 } };
+    case 'military_strike':
+      return { actionReady: null, actionReasonKey: null, cost: { treasury: VASSAL_BAL.VASSAL_BASE_STRIKE_COST_TREASURY, pc: 2, swiss: 0 } };
+    case 'coup_vassal':
+      return { actionReady: null, actionReasonKey: null, cost: { treasury: 0, pc: 2, swiss: VASSAL_BAL.VASSAL_BASE_COUP_COST_SWISS } };
+    case 'sovereign_sink':
+      return { actionReady: ctx.sinkEligibleBase && ctx.treasury >= ctx.sinkTrigThr, actionReasonKey: null, cost: { treasury: 0, pc: 0, swiss: 0 } };
+    case 'issue_bond':
+      return { actionReady: ctx.year >= 2022 && ctx.cumulativeDebt < 195, actionReasonKey: null, cost: { treasury: 0, pc: 0, swiss: 0 } };
+    default:
+      return { actionReady: null, actionReasonKey: null, cost: null };
+  }
+}
+
 function createActionCollector(ctx) {
   const recommendations = [];
   const seen = new Set();
-  const stateWithYear = ctx.st.year === ctx.year ? ctx.st : { ...ctx.st, year: ctx.year };
+  const stateWithYear = ctx.stateWithYear;
+  const isDead = Boolean(ctx.st.dead);
 
   const addPolicy = (slot, optionId, { avoidNegativeSynergies = null, allowEraLocked = true } = {}) => {
     if (recommendations.length >= 2) return false;
+    if (!POLICY_SLOTS[slot]?.options?.[optionId]) return false;
     const key = `policy|${slot}|${optionId}`;
     if (seen.has(key)) return false;
-    const briefModel = buildPolicyBriefModel(stateWithYear, slot, optionId);
+    const briefModel = buildPolicyBriefModel(stateWithYear, slot, optionId, { cardMods: ctx.cardMods });
     if (SKIP_POLICY_STATUSES.has(briefModel.status)) return false;
     if (!allowEraLocked && briefModel.status === 'era_locked') return false;
     if (avoidNegativeSynergies && gainsNegativeSynergy(briefModel, avoidNegativeSynergies === true ? null : avoidNegativeSynergies)) {
@@ -1402,12 +2269,6 @@ function createActionCollector(ctx) {
     }
 
     const warnings = [];
-    if (slot === 'secretProject' && briefModel.resetProgressPct > 0) {
-      warnings.push({ kind: 'reset_secret', pct: briefModel.resetProgressPct });
-    }
-    if (slot === 'secretProject' && briefModel.logsNukeLedger) {
-      warnings.push({ kind: 'nuke_ledger' });
-    }
     if (slot === 'regimeTrack') {
       const years = briefModel.transitionPain?.years || POLICY_SLOTS.regimeTrack.transitionPainYears || 3;
       warnings.push({ kind: 'regime_pain', years });
@@ -1425,21 +2286,94 @@ function createActionCollector(ctx) {
     return true;
   };
 
-  const addTech = (trackId, { allowEraLocked = false } = {}) => {
+  const addOpenDraft = (pillar, { requireReady = false } = {}) => {
     if (recommendations.length >= 2) return false;
-    if (!TECH_TRACKS[trackId]) return false;
-    const key = `tech|${trackId}`;
+    const labelKey = DRAFT_CTA_KEYS[pillar];
+    if (!labelKey) return false;
+    const key = `open_draft|${pillar}`;
     if (seen.has(key)) return false;
-    const briefModel = buildTechBriefModel(stateWithYear, trackId);
-    if (briefModel.status === 'max') return false;
-    if (!allowEraLocked && briefModel.status === 'era_locked') return false;
+    const check = ctx.draftChecks[pillar] || canDraftPillar(stateWithYear, pillar, ctx.cardMods);
+    if (requireReady && !check.ok) return false;
+
+    const status = isDead ? 'dead' : 'ready';
+    const cost = check.cost ? { treasury: round1(check.cost.treasury), pc: num(check.cost.pc, 0) } : null;
+    const actionReasonKey = check.ok || !check.reason ? null : `draft.reason.${check.reason}`;
 
     seen.add(key);
     recommendations.push({
-      kind: 'tech',
-      trackId,
-      executable: briefModel.status === 'ready',
-      briefModel,
+      kind: 'open_draft',
+      pillar,
+      labelKey,
+      ctaKey: labelKey,
+      pillarLabelKey: `pillar.${pillar}`,
+      picked: check.picked,
+      cap: check.cap,
+      cost,
+      canDraft: Boolean(check.ok),
+      actionReady: Boolean(check.ok),
+      actionReasonKey,
+      executable: status === 'ready',
+      disabledReasonKey: isDead ? 'draft.reason.dead' : null,
+      disabledReasonParams: null,
+      briefModel: {
+        kind: 'open_draft',
+        pillar,
+        labelKey,
+        status,
+        treasuryCost: cost ? cost.treasury : 0,
+        pcCost: cost ? cost.pc : 0,
+        picked: check.picked,
+        cap: check.cap,
+        cdRemaining: Math.max(0, num(check.cdRemaining, 0)),
+        annualDeltas: [],
+        factionAffinities: [],
+        gainedSynergies: [],
+        lostSynergies: [],
+      },
+      warnings: [],
+    });
+    return true;
+  };
+
+  const addOpenStrategic = (tab, actionId = null) => {
+    if (recommendations.length >= 2) return false;
+    const labelKey = STRATEGIC_CTA_KEYS[tab];
+    if (!labelKey) return false;
+    const key = `open_strategic|${tab}`;
+    if (seen.has(key)) return false;
+
+    const status = isDead ? 'dead' : 'ready';
+    const preview = previewStrategicAction(ctx, actionId);
+    const treasuryCost = round1(num(preview.cost?.treasury, 0));
+    const pcCost = num(preview.cost?.pc, 0);
+    const swissCost = round1(num(preview.cost?.swiss, 0));
+
+    seen.add(key);
+    recommendations.push({
+      kind: 'open_strategic',
+      tab,
+      actionId: actionId || null,
+      labelKey,
+      ctaKey: labelKey,
+      actionReady: preview.actionReady,
+      actionReasonKey: preview.actionReasonKey,
+      executable: status === 'ready',
+      disabledReasonKey: isDead ? 'draft.reason.dead' : null,
+      disabledReasonParams: null,
+      briefModel: {
+        kind: 'open_strategic',
+        tab,
+        actionId: actionId || null,
+        labelKey,
+        status,
+        treasuryCost,
+        pcCost,
+        swissCost,
+        annualDeltas: [],
+        factionAffinities: [],
+        gainedSynergies: [],
+        lostSynergies: [],
+      },
       warnings: [],
     });
     return true;
@@ -1482,7 +2416,7 @@ function createActionCollector(ctx) {
     return true;
   };
 
-  return { recommendations, addPolicy, addTech, addSwiss };
+  return { recommendations, addPolicy, addOpenDraft, addOpenStrategic, addSwiss };
 }
 
 function synergyDeltaWeight(synergy, targetPositive) {
@@ -1593,8 +2527,12 @@ function buildRecommendationTradeoffs(rec) {
   }
 
   if (out.length < MAX_TRADEOFFS && negMetrics.length === 0) {
-    if (rec.kind === 'tech' && num(model.treasuryCost, 0) > 0) {
-      out.push({ kind: 'cost', amount: num(model.treasuryCost, 0), currency: 'treasury' });
+    if (rec.kind === 'open_draft' && rec.canDraft && num(model.treasuryCost, 0) > 0) {
+      out.push({ kind: 'cost', amount: round1(model.treasuryCost), currency: 'treasury' });
+    } else if (rec.kind === 'open_strategic' && num(model.treasuryCost, 0) > 0) {
+      out.push({ kind: 'cost', amount: round1(model.treasuryCost), currency: 'treasury' });
+    } else if (rec.kind === 'open_strategic' && num(model.swissCost, 0) > 0) {
+      out.push({ kind: 'cost', amount: round1(model.swissCost), currency: 'swiss' });
     } else if (rec.kind === 'swiss' && num(model.cost, 0) > 0) {
       out.push({ kind: 'cost', amount: num(model.cost, 0), currency: 'swiss' });
     }
@@ -1734,14 +2672,16 @@ function computeRecommendationRiskScore(rec) {
         }
       }
     }
-    if (rec.slot === 'secretProject') {
-      score += num(model.resetProgressPct, 0) / 20;
-      if (model.logsNukeLedger) score += 4.0;
-      score += num(model.projectDurationYears, 0) * 0.25;
-    }
     score += BOLD_POLICY_BIAS[rec.optionId] || 0;
-  } else if (rec.kind === 'tech') {
-    score += num(model.treasuryCost, 0) * 0.12 + num(model.nextLevel, 1) * 0.3;
+  } else if (rec.kind === 'open_draft') {
+    score += num(model.treasuryCost, 0) * 0.04 + num(model.pcCost, 0) * 0.15;
+    if (rec.pillar === 'secret') score += 0.9;
+  } else if (rec.kind === 'open_strategic') {
+    score += num(model.treasuryCost, 0) * 0.04 + num(model.pcCost, 0) * 0.15;
+    if (rec.actionId === 'issue_bond') score += 2.8;
+    else if (rec.actionId === 'military_strike') score += 2.4;
+    else if (rec.actionId === 'coup_vassal') score += 3.0;
+    else score += 0.4;
   } else if (rec.kind === 'swiss') {
     score += num(rec._leakAfter, 0) * 10;
     if (rec.factionId !== null) score += 0.8;
@@ -1776,31 +2716,35 @@ function enrichMinisterRecommendations(advisorRole, recommendations) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Strictly disjoint per-minister action pools:
+// - finance:   open_strategic('fiscal'), policy budgetFocus ∈ {balanced, industry, tax_haven}
+// - military:  open_strategic('military'), policy budgetFocus ∈ {military}
+// - tech:      open_draft('tech'), policy budgetFocus ∈ {tech_gamble}
+// - diplomacy: open_strategic('bloc'), open_draft('diplomacy'), policy diploStance ∈ {*}
+// - interior:  open_draft('domestic'), policy budgetFocus ∈ {welfare}, policy regimeTrack ∈ {*}
+// - broker:    open_draft('secret'), swiss (targeted/auto)
+// ---------------------------------------------------------------------------
+
 function buildFinanceAdvice(ctx, goal, alert) {
-  const { recommendations, addPolicy } = createActionCollector(ctx);
-  const taxHavenBad = ['fiscal_black_hole', 'offshore_empty_city'];
+  const { recommendations, addPolicy, addOpenStrategic } = createActionCollector(ctx);
+  const taxHavenBad = ['fiscal_black_hole'];
   const isNeutral = ctx.policies.diploStance === 'neutral';
   const worldVaultEligible = isNeutral
     && ctx.prestige >= WORLD_VAULT_MIN_PRESTIGE
     && ctx.cumulativeDebt < WORLD_VAULT_MAX_DEBT
-    && ctx.debtHighStreak === 0;
+    && ctx.debtHighStreak === 0
+    && !ctx.worldVaultOecdSevere;
   const keepTaxHaven = ctx.policies.budgetFocus === 'tax_haven'
+    && !ctx.worldVaultOecdDecay
     && (ctx.activeSynIds.has('world_vault') || worldVaultEligible);
   const keepTechGamble = ctx.policies.budgetFocus === 'tech_gamble'
-    && !ctx.activeSynIds.has('research_bubble')
     && (
-      ctx.activeSynIds.has('infinite_compute_dividend')
-      || ctx.activeSynIds.has('allied_rd_pact')
+      ctx.activeSynIds.has('allied_rd_pact')
       || (ctx.netFiscal >= 0 && ctx.treasury >= 60)
     );
   const keepWelfare = ctx.policies.budgetFocus === 'welfare'
     && (ctx.activeSynIds.has('cooperative_five_year') || ctx.happiness < 55);
-  const currentSecret = ctx.policies.secretProject || 'none';
-  const canAbortLow = currentSecret !== 'none' && ctx.secretProgress < SECRET_PROTECT_PROGRESS;
-  const canAbortExtreme = currentSecret !== 'none'
-    && goal.goalId === 'crisis_fiscal_rescue'
-    && ctx.debtRatio > DEBT_BANKRUPTCY_RATIO
-    && ctx.netFiscal < 0;
 
   let diagnosisKey = alert ? alert.diagnosisKey : 'advisor.base.finance.steady';
   let diagnosisParams = alert ? alert.diagnosisParams : {};
@@ -1808,43 +2752,61 @@ function buildFinanceAdvice(ctx, goal, alert) {
   if (alert) {
     switch (alert.alertKey) {
       case 'finance:debt_bankrupt':
-        if (isNeutral) addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        if (isNeutral && !ctx.worldVaultOecdDecay) {
+          addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        }
         addPolicy('budgetFocus', 'balanced');
-        if (!isNeutral) addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
-        if (canAbortLow) addPolicy('secretProject', 'none');
-        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
-        if (canAbortExtreme) addPolicy('secretProject', 'none');
+        if (!isNeutral && !ctx.worldVaultOecdDecay) {
+          addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        }
+        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry');
+        addOpenStrategic('fiscal', 'issue_bond');
         break;
       case 'finance:fiscal_black_hole':
         addPolicy('budgetFocus', 'balanced');
-        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
+        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry');
+        break;
+      case 'finance:sink_overflow':
+      case 'finance:sink_ready':
+        addOpenStrategic('fiscal', 'sovereign_sink');
+        break;
+      case 'finance:bond_hot':
+        addPolicy('budgetFocus', 'balanced');
+        if (isNeutral && worldVaultEligible) {
+          addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        }
+        addOpenStrategic('fiscal', 'issue_bond');
         break;
       case 'finance:debt_cliff':
       case 'finance:deficit_drain':
-        if (isNeutral) addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        if (isNeutral && !ctx.worldVaultOecdDecay) {
+          addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        }
         addPolicy('budgetFocus', 'balanced');
-        if (!isNeutral) addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
-        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
+        if (!isNeutral && !ctx.worldVaultOecdDecay) {
+          addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
+        }
+        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry');
+        if (alert.alertKey === 'finance:deficit_drain' && ctx.year >= 2022 && ctx.cumulativeDebt < 120) {
+          addOpenStrategic('fiscal', 'issue_bond');
+        }
         break;
       case 'finance:guns_crash_cliff':
         addPolicy('budgetFocus', 'balanced');
-        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
+        if (ctx.ecology >= 36) addPolicy('budgetFocus', 'industry');
         addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
         break;
       case 'finance:smog_cliff':
         addPolicy('budgetFocus', 'balanced');
         addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
         break;
+      case 'finance:tax_haven_decay':
+        if (ctx.ecology >= 40) addPolicy('budgetFocus', 'industry');
+        addPolicy('budgetFocus', 'balanced');
+        addOpenStrategic('fiscal', 'sovereign_sink');
+        break;
       default:
         break;
-    }
-  } else if (ctx.activeSynIds.has('research_bubble')) {
-    if (ctx.ecology >= 40) {
-      addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
-    }
-    addPolicy('budgetFocus', 'balanced');
-    if (recommendations.length > 0) {
-      diagnosisKey = 'advisor.base.finance.growth_push';
     }
   } else if (ctx.netFiscal < 0) {
     diagnosisKey = 'advisor.base.finance.deficit_watch';
@@ -1859,7 +2821,7 @@ function buildFinanceAdvice(ctx, goal, alert) {
         addPolicy('budgetFocus', 'tax_haven', { avoidNegativeSynergies: taxHavenBad });
       }
       if ((ctx.ecology >= 45 && ctx.economy < 65) || greenExportReady || communeCoopReady) {
-        addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] });
+        addPolicy('budgetFocus', 'industry');
       }
       if (ctx.policies.budgetFocus !== 'tax_haven' && ctx.policies.budgetFocus !== 'industry') {
         addPolicy('budgetFocus', 'balanced');
@@ -1879,12 +2841,12 @@ function buildFinanceAdvice(ctx, goal, alert) {
     || goal.baselineGoalId === 'base_resource_transition'
   ) {
     if (ctx.ecology >= 45 && ctx.economy < 65 && !keepTaxHaven && !keepTechGamble) {
-      if (addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] })) {
+      if (addPolicy('budgetFocus', 'industry')) {
         diagnosisKey = 'advisor.base.finance.growth_push';
       }
     }
   } else if (ctx.economy < 60 && ctx.ecology >= 45 && !keepTaxHaven && !keepTechGamble) {
-    if (addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] })) {
+    if (addPolicy('budgetFocus', 'industry')) {
       diagnosisKey = 'advisor.base.finance.growth_push';
     }
   }
@@ -1905,10 +2867,7 @@ function buildFinanceAdvice(ctx, goal, alert) {
       && !isHavenGoalWithVault
       && (num(ctx.techLevels.fusion, 0) >= 1 || num(ctx.techLevels.robotics, 0) >= 1)
       && ctx.ecology >= 40;
-    if (
-      (canCommuneIndustry || canGreenExport)
-      && addPolicy('budgetFocus', 'industry', { avoidNegativeSynergies: ['cyber_smog_bill'] })
-    ) {
+    if ((canCommuneIndustry || canGreenExport) && addPolicy('budgetFocus', 'industry')) {
       diagnosisKey = 'advisor.base.finance.growth_push';
     }
   }
@@ -1923,79 +2882,80 @@ function buildFinanceAdvice(ctx, goal, alert) {
 }
 
 function buildMilitaryAdvice(ctx, goal, alert) {
-  const { recommendations, addPolicy, addTech } = createActionCollector(ctx);
+  const { recommendations, addPolicy, addOpenStrategic } = createActionCollector(ctx);
   const canMilitaryBudget = ctx.economy >= MILITARY_ECON_FLOOR;
-  const isOverstretch = ctx.activeSynIds.has('guns_over_butter_crash')
-    || (ctx.policies.budgetFocus === 'military' && ctx.economy < MILITARY_ECON_FLOOR);
-  const canNuke = ctx.year >= 2020 && !ctx.hasNukes && canSwitchSecretProject(ctx, goal, false);
-  const roboticsLvl = num(ctx.techLevels.robotics, 0);
-  const roboticsMinYear = num(TECH_TRACKS.robotics?.minYear, 2026);
-  const roboticsSafe = roboticsLvl < 2 || hasEntry(ctx.st.flags, 'ubi') || ctx.atWar || ctx.warLosing;
-  const canRobotics = ctx.year >= roboticsMinYear && roboticsSafe;
+  const isEconOverstretch = ctx.policies.budgetFocus === 'military' && ctx.economy < MILITARY_ECON_FLOOR;
+  const hasBluewater = ctx.coastalPort && ctx.navy >= GEO_BAL.NAVY_BLUEWATER_THRESHOLD;
+  const hasLandTwoHop = !ctx.isIsland && ctx.army >= GEO_BAL.ARMY_TWO_HOP_THRESHOLD;
 
   let diagnosisKey = alert ? alert.diagnosisKey : 'advisor.base.military.steady';
   let diagnosisParams = alert ? alert.diagnosisParams : {};
   let holdKey = 'advisor.hold.military';
 
-  if (isOverstretch) {
+  if (alert) {
+    if (alert.alertKey.startsWith('military:vassal_revolt:')) {
+      addOpenStrategic('military', 'military_strike');
+    } else {
+      switch (alert.alertKey) {
+        case 'military:nuclear_crisis':
+          if (canMilitaryBudget && !ctx.bankrupt) addPolicy('budgetFocus', 'military');
+          if (!isEconOverstretch && !ctx.isVassalized) addOpenStrategic('military', 'military_strike');
+          break;
+        case 'military:war_active':
+          if (canMilitaryBudget) {
+            addPolicy('budgetFocus', 'military');
+            if (!ctx.isVassalized) addOpenStrategic('military', 'military_strike');
+          } else {
+            holdKey = 'advisor.hold.military_overstretch';
+          }
+          break;
+        case 'military:overstretch':
+        case 'military:war_fatigue':
+          holdKey = 'advisor.hold.military_overstretch';
+          addOpenStrategic('military', 'military_strike');
+          break;
+        case 'military:doomsday_high':
+          if (canMilitaryBudget && ctx.military < 55) addPolicy('budgetFocus', 'military');
+          if (!isEconOverstretch && !ctx.isVassalized) addOpenStrategic('military', 'military_strike');
+          break;
+        case 'military:defense_vacuum':
+          if (canMilitaryBudget) {
+            addPolicy('budgetFocus', 'military');
+          } else {
+            holdKey = 'advisor.hold.military_overstretch';
+          }
+          break;
+        default:
+          break;
+      }
+    }
+  } else if (isEconOverstretch) {
     holdKey = 'advisor.hold.military_overstretch';
-    if (!alert) diagnosisKey = 'advisor.base.military.overstretch';
-    if (canRobotics) addTech('robotics');
-    if (alert && (alert.alertKey === 'military:nuclear_crisis' || alert.alertKey === 'military:doomsday_high') && canNuke) {
-      addPolicy('secretProject', 'nuke');
-    }
-  } else if (alert) {
-    switch (alert.alertKey) {
-      case 'military:nuclear_crisis':
-        if (canNuke) addPolicy('secretProject', 'nuke');
-        if (canRobotics) addTech('robotics');
-        if (canMilitaryBudget && !ctx.bankrupt) addPolicy('budgetFocus', 'military');
-        break;
-      case 'military:war_active':
-        if (canMilitaryBudget) addPolicy('budgetFocus', 'military');
-        if (canRobotics) addTech('robotics');
-        if (canNuke && ctx.policies.diploStance !== 'ally_bloc') addPolicy('secretProject', 'nuke');
-        if (!canMilitaryBudget && recommendations.length === 0) {
-          holdKey = 'advisor.hold.military_overstretch';
-        }
-        break;
-      case 'military:doomsday_high':
-        if (canNuke) addPolicy('secretProject', 'nuke');
-        if (canMilitaryBudget && ctx.military < 55) addPolicy('budgetFocus', 'military');
-        if (canRobotics && roboticsLvl < 2) addTech('robotics');
-        break;
-      case 'military:defense_vacuum':
-        if (canMilitaryBudget) addPolicy('budgetFocus', 'military');
-        if (canRobotics) addTech('robotics');
-        if (canNuke && ctx.policies.diploStance !== 'ally_bloc') addPolicy('secretProject', 'nuke');
-        if (!canMilitaryBudget && recommendations.length === 0) {
-          holdKey = 'advisor.hold.military_overstretch';
-        }
-        break;
-      default:
-        break;
-    }
+    diagnosisKey = 'advisor.base.military.overstretch';
   } else if (
-    ctx.year >= roboticsMinYear
-    && roboticsSafe
-    && roboticsLvl < 2
-    && (goal.baselineGoalId === 'base_great_power' || goal.baselineGoalId === 'base_singularity_sprint')
+    !ctx.isVassalized
+    && !ctx.bankrupt
+    && canMilitaryBudget
+    && ctx.vassalCount < ctx.freeVassalSlots
+    && ctx.year >= ctx.actionCooldownUntil
+    && (hasBluewater || hasLandTwoHop)
   ) {
-    if (addTech('robotics')) diagnosisKey = 'advisor.base.military.deterrence';
+    const channel = hasBluewater ? 'navy' : 'army_hop2';
+    const channelKey = hasBluewater ? 'map.reach.navy' : 'map.reach.army_hop2';
+    const rating = round1(hasBluewater ? ctx.navy : ctx.army);
+    if (addOpenStrategic('military', 'military_strike')) {
+      diagnosisKey = 'advisor.diag.military.proj_ready';
+      diagnosisParams = { channel, channelKey, val: rating };
+    }
   } else if (
     goal.baselineGoalId === 'base_great_power'
     && ctx.military < 55
     && ctx.economy >= 50
     && !ctx.bankrupt
   ) {
-    if (addPolicy('budgetFocus', 'military')) diagnosisKey = 'advisor.base.military.deterrence';
-  } else if (
-    canNuke
-    && goal.baselineGoalId === 'base_great_power'
-    && ctx.policies.diploStance !== 'ally_bloc'
-    && ctx.doomsdayClock >= 45
-  ) {
-    if (addPolicy('secretProject', 'nuke')) diagnosisKey = 'advisor.base.military.deterrence';
+    if (addPolicy('budgetFocus', 'military')) {
+      diagnosisKey = 'advisor.base.military.deterrence';
+    }
   }
 
   return {
@@ -2007,178 +2967,79 @@ function buildMilitaryAdvice(ctx, goal, alert) {
   };
 }
 
-function recommendEligibleTechWonder(ctx, addPolicy) {
-  if ((ctx.policies.secretProject || 'none') !== 'none') return false;
-  if (ctx.treasury < 55 || ctx.bankrupt) return false;
-  const interstellarLvl = num(ctx.techLevels.interstellar, 0);
-  const spaceLvl = num(ctx.techLevels.space, 0);
-  const aiLvl = num(ctx.techLevels.ai, 0);
-  const biotechLvl = num(ctx.techLevels.biotech, 0);
-  const starMinYear = Math.max(2060, num(POLICY_SLOTS.secretProject?.options?.star_ark?.minYear, 2060));
-  const spaceMinYear = Math.max(2034, num(POLICY_SLOTS.secretProject?.options?.space_elevator?.minYear, 2034));
-  const aiMinYear = Math.max(2026, num(POLICY_SLOTS.secretProject?.options?.ai_overlord?.minYear, 2026));
-  const immMinYear = Math.max(2026, num(POLICY_SLOTS.secretProject?.options?.immortality?.minYear, 2026));
-
-  if (ctx.year >= starMinYear && interstellarLvl >= 2 && !hasEntry(ctx.st.wonders, 'star_ark')) {
-    if (addPolicy('secretProject', 'star_ark', { allowEraLocked: false })) return true;
-  }
-  if (ctx.year >= spaceMinYear && spaceLvl >= 2 && !hasEntry(ctx.st.wonders, 'space_elevator')) {
-    if (addPolicy('secretProject', 'space_elevator', { allowEraLocked: false })) return true;
-  }
-  if (ctx.year >= aiMinYear && aiLvl >= 3 && !hasEntry(ctx.st.wonders, 'ai_overlord')) {
-    if (addPolicy('secretProject', 'ai_overlord', { allowEraLocked: false })) return true;
-  }
-  if (
-    ctx.year >= immMinYear
-    && biotechLvl >= 2
-    && ctx.policies.regimeTrack !== 'oligarchy'
-    && !hasEntry(ctx.st.wonders, 'immortality')
-  ) {
-    if (
-      addPolicy('secretProject', 'immortality', {
-        allowEraLocked: false,
-        avoidNegativeSynergies: ['immortal_class_riot'],
-      })
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function buildTechAdvice(ctx, goal, alert) {
-  const { recommendations, addPolicy, addTech } = createActionCollector(ctx);
-  const canSecret = canSwitchSecretProject(ctx, goal, false);
+  const { recommendations, addPolicy, addOpenDraft } = createActionCollector(ctx);
   const canTechGamble = !ctx.bankrupt && !(ctx.treasury <= 22 && ctx.netFiscal < 0);
-  const spaceLvl = num(ctx.techLevels.space, 0);
-  const interstellarLvl = num(ctx.techLevels.interstellar, 0);
-  const fusionLvl = num(ctx.techLevels.fusion, 0);
-  const aiLvl = num(ctx.techLevels.ai, 0);
+  const techDraft = ctx.draftChecks.tech;
 
   let diagnosisKey = alert ? alert.diagnosisKey : 'advisor.base.tech.steady';
   let diagnosisParams = alert ? alert.diagnosisParams : {};
 
   if (alert) {
-    switch (alert.alertKey) {
-      case 'tech:sea_level_critical':
-        if (spaceLvl < 2) addTech('space');
-        if (canSecret) addPolicy('secretProject', 'space_elevator');
-        if (ctx.year >= 2060 && interstellarLvl < 2) addTech('interstellar');
-        if (ctx.year >= 2060 && canSecret) addPolicy('secretProject', 'star_ark');
-        if (canTechGamble) addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
-        break;
-      case 'tech:sea_level_early':
-        if (spaceLvl < 2) addTech('space');
-        if (canSecret) addPolicy('secretProject', 'space_elevator');
-        addTech('fusion');
-        if (canTechGamble && ctx.treasury > 30) {
-          addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
-        }
-        break;
-      case 'tech:ecology_cliff':
-        if (ctx.year >= 2026) {
-          addTech('fusion');
-          addTech('biotech');
-        } else if (canTechGamble && ctx.treasury > 35 && ctx.tech < 65) {
-          addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
-        }
-        break;
-      case 'tech:silicon_job_steal':
-        if (ctx.year >= 2026) {
-          recommendEligibleTechWonder(ctx, addPolicy);
-          addTech('biotech');
-          addTech('fusion');
-          if (ctx.year >= 2060 && interstellarLvl < 2) addTech('interstellar');
-          if (spaceLvl < 2) addTech('space');
-          addTech('ai');
-          addTech('space');
-          if (ctx.year >= 2060) addTech('interstellar');
-        }
-        break;
-      default:
-        break;
+    if (alert.alertKey.startsWith('tech:sing_window:')) {
+      addOpenDraft('tech');
+      if (canTechGamble && ctx.treasury > 30) addPolicy('budgetFocus', 'tech_gamble');
+    } else {
+      switch (alert.alertKey) {
+        case 'tech:sea_level_critical':
+          addOpenDraft('tech');
+          if (canTechGamble) addPolicy('budgetFocus', 'tech_gamble');
+          break;
+        case 'tech:sea_level_early':
+          addOpenDraft('tech');
+          if (canTechGamble && ctx.treasury > 30) addPolicy('budgetFocus', 'tech_gamble');
+          break;
+        case 'tech:ecology_cliff':
+          addOpenDraft('tech');
+          if (canTechGamble && ctx.treasury > 35 && ctx.tech < 65) addPolicy('budgetFocus', 'tech_gamble');
+          break;
+        case 'tech:sing_need_sci':
+          addOpenDraft('tech');
+          if (canTechGamble && ctx.treasury > 30) addPolicy('budgetFocus', 'tech_gamble');
+          break;
+        case 'tech:silicon_job_steal':
+          addOpenDraft('tech');
+          break;
+        default:
+          break;
+      }
+    }
+  } else if (ctx.activeProject && ctx.projectCardId) {
+    diagnosisKey = 'advisor.diag.tech.project_active';
+    diagnosisParams = {
+      name: ctx.projectCardId,
+      cardId: ctx.projectCardId,
+      cardKey: `card.${ctx.projectCardId}`,
+      wonderId: ctx.projectWonderId,
+      years: ctx.projectYearsLeft,
+    };
+    addOpenDraft('tech');
+  } else if (techDraft.ok) {
+    diagnosisKey = 'advisor.diag.tech.draft_ready';
+    diagnosisParams = { picked: techDraft.picked, cap: techDraft.cap };
+    addOpenDraft('tech', { requireReady: true });
+    if (
+      canTechGamble
+      && (
+        ctx.pandemicRecent
+        || (ctx.policies.diploStance === 'ally_bloc' && ctx.treasury >= 35)
+        || (ctx.year >= TIMELINE.ERA2_YEAR && goal.baselineGoalId === 'base_singularity_sprint' && ctx.treasury > 35)
+      )
+    ) {
+      addPolicy('budgetFocus', 'tech_gamble');
     }
   } else if (ctx.pandemicRecent) {
-    diagnosisKey = 'advisor.base.tech.research_push';
-    if (ctx.year >= 2026) addTech('biotech');
-    if (canTechGamble && ctx.treasury > 25) {
-      addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
+    if (canTechGamble && ctx.treasury > 25 && addPolicy('budgetFocus', 'tech_gamble')) {
+      diagnosisKey = 'advisor.base.tech.research_push';
     }
   } else if (
-    ctx.year >= 2026
+    ctx.year >= TIMELINE.ERA2_YEAR
     && (goal.baselineGoalId === 'base_singularity_sprint' || goal.baselineGoalId === 'base_great_power')
+    && canTechGamble
+    && ctx.treasury >= 35
   ) {
-    recommendEligibleTechWonder(ctx, addPolicy);
-    const agiReqs = SINGULARITY_WONDERS.agi_dominance.requiredTechLevels;
-    const superReqs = SINGULARITY_WONDERS.superhuman_legion.requiredTechLevels;
-    if (ctx.agiOpen) {
-      if (aiLvl < agiReqs.ai) addTech('ai');
-      if (fusionLvl < agiReqs.fusion) addTech('fusion');
-      if (fusionLvl >= 2 && canTechGamble && ctx.treasury > 30) {
-        addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
-      }
-    } else if (ctx.superhumanOpen) {
-      if (num(ctx.techLevels.biotech, 0) < superReqs.biotech) addTech('biotech');
-      addTech('fusion');
-      addTech('ai');
-    }
-    if (canSecret && recommendations.length < 2) {
-      if (ctx.policies.regimeTrack === 'technocracy' && spaceLvl >= 2) {
-        addPolicy('secretProject', 'space_elevator');
-      } else if (ctx.policies.regimeTrack === 'commune' && ctx.liberty >= 35 && aiLvl >= 3) {
-        addPolicy('secretProject', 'ai_overlord');
-      } else if (ctx.year >= 2060 && interstellarLvl >= 2) {
-        addPolicy('secretProject', 'star_ark');
-      } else if (spaceLvl >= 2) {
-        addPolicy('secretProject', 'space_elevator');
-      } else if (
-        num(ctx.techLevels.biotech, 0) >= 2
-        && ctx.policies.regimeTrack !== 'oligarchy'
-      ) {
-        addPolicy('secretProject', 'immortality', { avoidNegativeSynergies: ['immortal_class_riot'] });
-      }
-    }
-    if (recommendations.length < 2) {
-      const fallbackTracks = [];
-      if (ctx.year >= 2060 && interstellarLvl < 2) fallbackTracks.push('interstellar');
-      if (spaceLvl < 2) fallbackTracks.push('space');
-      if (num(ctx.techLevels.biotech, 0) < 2 && ctx.policies.regimeTrack !== 'oligarchy') {
-        fallbackTracks.push('biotech');
-      }
-      fallbackTracks.push('ai', 'fusion', 'biotech', 'space');
-      if (ctx.year >= 2060) fallbackTracks.push('interstellar');
-      for (const trackId of fallbackTracks) {
-        if (TECH_MINISTER_TRACKS.includes(trackId)) addTech(trackId);
-      }
-    }
-    if (recommendations.length < 2 && ctx.policies.diploStance === 'ally_bloc' && canTechGamble && ctx.treasury >= 35) {
-      addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
-    }
-    if (recommendations.length > 0) {
+    if (addPolicy('budgetFocus', 'tech_gamble')) {
       diagnosisKey = 'advisor.base.tech.singularity_push';
-    }
-  } else if (ctx.year >= 2026) {
-    recommendEligibleTechWonder(ctx, addPolicy);
-    const ordered = [];
-    if (ctx.ecology < 55 || goal.baselineGoalId === 'base_resource_transition') ordered.push('fusion');
-    if (ctx.happiness < 55) ordered.push('biotech');
-    if (fusionLvl < 2 && ctx.policies.budgetFocus === 'tech_gamble') ordered.push('fusion');
-    if (fusionLvl < 1 && ctx.policies.budgetFocus === 'industry') ordered.push('fusion');
-    if (ctx.year >= 2060 && interstellarLvl < 2) ordered.push('interstellar');
-    if (spaceLvl < 2) ordered.push('space');
-    if (num(ctx.techLevels.biotech, 0) < 2 && ctx.policies.regimeTrack !== 'oligarchy') {
-      ordered.push('biotech');
-    }
-    ordered.push('ai', 'fusion', 'space', 'biotech');
-    if (ctx.year >= 2060) ordered.push('interstellar');
-    for (const trackId of ordered) {
-      if (TECH_MINISTER_TRACKS.includes(trackId)) addTech(trackId);
-    }
-    if (recommendations.length < 2 && ctx.policies.diploStance === 'ally_bloc' && canTechGamble && ctx.treasury >= 35) {
-      addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] });
-    }
-    if (recommendations.length > 0) {
-      diagnosisKey = 'advisor.base.tech.research_push';
     }
   } else if (
     canTechGamble
@@ -2191,7 +3052,7 @@ function buildTechAdvice(ctx, goal, alert) {
       || ctx.policies.diploStance === 'ally_bloc'
     )
   ) {
-    if (addPolicy('budgetFocus', 'tech_gamble', { avoidNegativeSynergies: ['research_bubble'] })) {
+    if (addPolicy('budgetFocus', 'tech_gamble')) {
       diagnosisKey = 'advisor.base.tech.research_push';
     }
   }
@@ -2206,59 +3067,82 @@ function buildTechAdvice(ctx, goal, alert) {
 }
 
 function buildDiplomacyAdvice(ctx, goal, alert) {
-  const { recommendations, addPolicy } = createActionCollector(ctx);
-  const allyBad = ['nuke_ledger_leak_sanctions'];
+  const { recommendations, addPolicy, addOpenDraft, addOpenStrategic } = createActionCollector(ctx);
+  const diploDraft = ctx.draftChecks.diplomacy;
 
   let diagnosisKey = alert ? alert.diagnosisKey : 'advisor.base.diplomacy.steady';
   let diagnosisParams = alert ? alert.diagnosisParams : {};
 
   if (alert) {
-    switch (alert.alertKey) {
-      case 'diplomacy:nuke_sanctions':
-        addPolicy('diploStance', 'neutral');
-        addPolicy('diploStance', 'wolf_diplomacy');
-        break;
-      case 'diplomacy:offshore_empty_city':
-        addPolicy('diploStance', 'neutral');
-        addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad });
-        break;
-      case 'diplomacy:war_stance_exposure':
-      case 'diplomacy:sanctioned':
-        addPolicy('diploStance', 'neutral');
-        addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad });
-        break;
-      case 'diplomacy:prestige_cliff':
-        addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad });
-        addPolicy('diploStance', 'neutral');
-        break;
-      default:
-        break;
+    if (alert.alertKey.startsWith('diplomacy:summit_integrate:')) {
+      addOpenStrategic('bloc', 'bloc_summit');
+      if (diploDraft.ok) addOpenDraft('diplomacy', { requireReady: true });
+    } else if (alert.alertKey.startsWith('diplomacy:usurp_window:')) {
+      addOpenStrategic('bloc', 'bloc_summit');
+      if (diploDraft.ok) addOpenDraft('diplomacy', { requireReady: true });
+    } else {
+      switch (alert.alertKey) {
+        case 'diplomacy:war_stance_exposure':
+        case 'diplomacy:sanctioned':
+          addPolicy('diploStance', 'neutral');
+          addPolicy('diploStance', 'ally_bloc');
+          break;
+        case 'diplomacy:prestige_cliff':
+          addPolicy('diploStance', 'ally_bloc');
+          addPolicy('diploStance', 'neutral');
+          break;
+        default:
+          break;
+      }
     }
+  } else if (
+    ctx.activeConflicts > 0
+    && ctx.prestige >= 45
+    && !ctx.isVassalized
+    && ctx.year >= ctx.actionCooldownUntil
+  ) {
+    diagnosisKey = 'advisor.diag.diplomacy.mediate_ready';
+    diagnosisParams = { conflicts: ctx.activeConflicts };
+    addOpenStrategic('bloc', 'mediate');
+    if (diploDraft.ok) addOpenDraft('diplomacy', { requireReady: true });
   } else if (ctx.atWar || ctx.globalWorldWar) {
     if (ctx.military < 55) {
-      addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad });
+      addPolicy('diploStance', 'ally_bloc');
       addPolicy('diploStance', 'neutral');
     } else if (ctx.policies.diploStance === 'isolation') {
       addPolicy('diploStance', 'neutral');
-      addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad });
+      addPolicy('diploStance', 'ally_bloc');
     }
     if (recommendations.length > 0) diagnosisKey = 'advisor.base.diplomacy.align_shift';
+    else if (diploDraft.ok && addOpenDraft('diplomacy', { requireReady: true })) {
+      diagnosisKey = 'advisor.diag.diplomacy.draft_ready';
+      diagnosisParams = { picked: diploDraft.picked, cap: diploDraft.cap };
+    }
   } else if (ctx.policies.budgetFocus === 'tax_haven' && ctx.policies.diploStance !== 'neutral') {
     if (addPolicy('diploStance', 'neutral')) diagnosisKey = 'advisor.base.diplomacy.align_shift';
+    if (diploDraft.ok) addOpenDraft('diplomacy', { requireReady: true });
   } else if (ctx.policies.budgetFocus === 'tech_gamble' && ctx.policies.diploStance !== 'ally_bloc') {
-    if (addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad })) {
-      diagnosisKey = 'advisor.base.diplomacy.align_shift';
+    if (addPolicy('diploStance', 'ally_bloc')) diagnosisKey = 'advisor.base.diplomacy.align_shift';
+    if (diploDraft.ok) addOpenDraft('diplomacy', { requireReady: true });
+  } else if (diploDraft.ok) {
+    diagnosisKey = 'advisor.diag.diplomacy.draft_ready';
+    diagnosisParams = { picked: diploDraft.picked, cap: diploDraft.cap };
+    addOpenDraft('diplomacy', { requireReady: true });
+    if (ctx.year >= 2024 && ctx.military < 30 && ctx.policies.diploStance !== 'ally_bloc') {
+      addPolicy('diploStance', 'ally_bloc');
+    } else if (
+      ctx.policies.diploStance === 'isolation'
+      && (ctx.economy < 60 || (goal.baselineGoalId === 'base_great_power' && ctx.prestige < 60))
+    ) {
+      addPolicy('diploStance', 'neutral');
     }
   } else if (ctx.year >= 2024 && ctx.military < 30 && ctx.policies.diploStance !== 'ally_bloc') {
-    if (addPolicy('diploStance', 'ally_bloc', { avoidNegativeSynergies: allyBad })) {
-      diagnosisKey = 'advisor.base.diplomacy.align_shift';
-    }
+    if (addPolicy('diploStance', 'ally_bloc')) diagnosisKey = 'advisor.base.diplomacy.align_shift';
   } else if (
     ctx.policies.diploStance === 'isolation'
     && (ctx.economy < 60 || (goal.baselineGoalId === 'base_great_power' && ctx.prestige < 60))
   ) {
-    addPolicy('diploStance', 'neutral');
-    if (recommendations.length > 0) diagnosisKey = 'advisor.base.diplomacy.align_shift';
+    if (addPolicy('diploStance', 'neutral')) diagnosisKey = 'advisor.base.diplomacy.align_shift';
   }
 
   return {
@@ -2271,78 +3155,84 @@ function buildDiplomacyAdvice(ctx, goal, alert) {
 }
 
 function buildInteriorAdvice(ctx, goal, alert) {
-  const { recommendations, addPolicy } = createActionCollector(ctx);
-  const hasLibertyRedline = ctx.liberty < LIBERTY_REDLINE || ctx.undergroundRevolt;
+  const { recommendations, addPolicy, addOpenDraft } = createActionCollector(ctx);
+  const domesticDraft = ctx.draftChecks.domestic;
+  const hasLibertyRedline = (!ctx.libertyGraceActive && ctx.liberty < LIBERTY_REDLINE)
+    || ctx.lowLibertyStreak >= 1
+    || ctx.undergroundRevolt;
   const hasSchizophrenia = ctx.policies.regimeTrack === 'strongman' && ctx.liberty > 68;
   const regimeAllowed = ctx.stability >= REGIME_STABILITY_FLOOR || hasLibertyRedline || hasSchizophrenia;
-  const regimeBad = ['fiscal_black_hole', 'regime_schizophrenia', 'immortal_class_riot'];
+  const regimeBad = ['fiscal_black_hole'];
 
   let diagnosisKey = alert ? alert.diagnosisKey : 'advisor.base.interior.steady';
   let diagnosisParams = alert ? alert.diagnosisParams : {};
 
   if (alert) {
-    switch (alert.alertKey) {
-      case 'interior:stability_critical':
-        addPolicy('budgetFocus', 'welfare');
-        if (regimeAllowed) {
-          if (hasLibertyRedline) {
-            addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-          } else if (hasSchizophrenia) {
-            addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-            addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
-          } else {
-            addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
-            addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-          }
-        }
-        break;
-      case 'interior:liberty_redline':
-        addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-        if (ctx.stability < 45 || ctx.happiness < 45) {
-          addPolicy('budgetFocus', 'welfare');
-        }
-        break;
-      case 'interior:immortal_riot':
-        if (ctx.stability < REGIME_STABILITY_FLOOR) {
-          addPolicy('budgetFocus', 'welfare');
+    if (alert.alertKey.startsWith('interior:stability_critical')) {
+      addPolicy('budgetFocus', 'welfare');
+      if (regimeAllowed) {
+        if (hasLibertyRedline) {
+          addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
+        } else if (hasSchizophrenia) {
+          addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
+          addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
         } else {
-          addPolicy('regimeTrack', 'technocracy', { avoidNegativeSynergies: regimeBad });
+          addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
           addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
         }
-        break;
-      case 'interior:regime_schizophrenia':
-        addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-        addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
-        break;
-      case 'interior:stability_cliff':
-        addPolicy('budgetFocus', 'welfare');
-        if (ctx.stability >= REGIME_STABILITY_FLOOR) {
-          if (ctx.liberty < 40) {
-            addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-          } else {
-            addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
+      }
+      if (domesticDraft.ok) addOpenDraft('domestic', { requireReady: true });
+    } else if (alert.alertKey.startsWith('interior:ultimatum:')) {
+      addPolicy('budgetFocus', 'welfare');
+      addOpenDraft('domestic');
+    } else {
+      switch (alert.alertKey) {
+        case 'interior:liberty_redline':
+          addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
+          if (ctx.stability < 45 || ctx.happiness < 45) {
+            addPolicy('budgetFocus', 'welfare');
           }
-        }
-        break;
-      case 'interior:liberty_approaching':
-        if (ctx.stability >= REGIME_STABILITY_FLOOR) {
+          addOpenDraft('domestic');
+          break;
+        case 'interior:regime_schizophrenia':
           addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
-        }
-        if (ctx.happiness < 55) addPolicy('budgetFocus', 'welfare');
-        break;
-      case 'interior:happiness_cliff':
-        addPolicy('budgetFocus', 'welfare');
-        if (
-          ctx.stability >= REGIME_STABILITY_FLOOR
-          && !ctx.bankrupt
-          && ctx.economy >= 45
-          && ctx.policies.budgetFocus !== 'tax_haven'
-        ) {
-          addPolicy('regimeTrack', 'commune', { avoidNegativeSynergies: regimeBad });
-        }
-        break;
-      default:
-        break;
+          addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
+          break;
+        case 'interior:stability_cliff':
+          addPolicy('budgetFocus', 'welfare');
+          if (ctx.stability >= REGIME_STABILITY_FLOOR) {
+            if (ctx.liberty < 40) {
+              addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
+            } else {
+              addPolicy('regimeTrack', 'monarchy', { avoidNegativeSynergies: regimeBad });
+            }
+          } else {
+            addOpenDraft('domestic');
+          }
+          break;
+        case 'interior:liberty_approaching':
+          if (ctx.stability >= REGIME_STABILITY_FLOOR) {
+            addPolicy('regimeTrack', 'parliament', { avoidNegativeSynergies: regimeBad });
+          }
+          if (ctx.happiness < 55) addPolicy('budgetFocus', 'welfare');
+          addOpenDraft('domestic');
+          break;
+        case 'interior:happiness_cliff':
+          addPolicy('budgetFocus', 'welfare');
+          if (
+            ctx.stability >= REGIME_STABILITY_FLOOR
+            && !ctx.bankrupt
+            && ctx.economy >= 45
+            && ctx.policies.budgetFocus !== 'tax_haven'
+          ) {
+            addPolicy('regimeTrack', 'commune', { avoidNegativeSynergies: regimeBad });
+          } else {
+            addOpenDraft('domestic');
+          }
+          break;
+        default:
+          break;
+      }
     }
   } else if (
     goal.baselineGoalId === 'base_singularity_sprint'
@@ -2369,6 +3259,10 @@ function buildInteriorAdvice(ctx, goal, alert) {
     if (addPolicy('budgetFocus', 'welfare')) {
       diagnosisKey = 'advisor.base.interior.welfare_push';
     }
+  } else if (domesticDraft.ok) {
+    diagnosisKey = 'advisor.diag.interior.draft_ready';
+    diagnosisParams = { picked: domesticDraft.picked, cap: domesticDraft.cap };
+    addOpenDraft('domestic', { requireReady: true });
   }
 
   return {
@@ -2381,7 +3275,8 @@ function buildInteriorAdvice(ctx, goal, alert) {
 }
 
 function buildBrokerAdvice(ctx, alert) {
-  const { recommendations, addSwiss } = createActionCollector(ctx);
+  const { recommendations, addSwiss, addOpenDraft } = createActionCollector(ctx);
+  const secretDraft = ctx.draftChecks.secret;
   const leakPct = Math.round(ctx.leakProb * 100);
   const mustRestrain = (ctx.leakProb >= BROKER_RESTRAINT_LEAK_PROB || ctx.scandalRecent)
     && ctx.activeUltimatums.length === 0;
@@ -2416,9 +3311,17 @@ function buildBrokerAdvice(ctx, alert) {
       } else if (ctx.stability < 45) {
         addSwiss(null);
       }
+    } else if (alert.alertKey === 'broker:anti_coup_low') {
+      addOpenDraft('secret');
     }
   } else {
     const lowest = findLowestUnsuppressedFaction(ctx.st, ctx.factions);
+    const canCoupSlush = ctx.swissCooldownRemaining === 0
+      && ctx.swissFund >= VASSAL_BAL.VASSAL_BASE_COUP_COST_SWISS
+      && ctx.leakProb < 0.20
+      && !ctx.isVassalized
+      && ctx.year >= ctx.actionCooldownUntil;
+
     if (lowest && lowest.val < 36 && ctx.swissFund >= SWISS_ACTION_AMOUNT && ctx.leakProb < 0.20) {
       if (ctx.swissCooldownRemaining > 0) {
         holdKey = 'advisor.swiss_cooldown';
@@ -2433,6 +3336,18 @@ function buildBrokerAdvice(ctx, alert) {
           val: round1(lowest.val),
         };
       }
+    } else if (canCoupSlush && ctx.swissJustCleared) {
+      diagnosisKey = 'advisor.diag.broker.coup_ready';
+      diagnosisParams = { swiss: round1(ctx.swissFund) };
+      addOpenDraft('secret');
+    } else if (secretDraft.ok) {
+      diagnosisKey = 'advisor.diag.broker.draft_ready';
+      diagnosisParams = { picked: secretDraft.picked, cap: secretDraft.cap };
+      addOpenDraft('secret', { requireReady: true });
+    } else if (canCoupSlush && ctx.swissFund >= 12 && ctx.year >= ANTI_COUP_MIN_YEAR) {
+      diagnosisKey = 'advisor.diag.broker.coup_ready';
+      diagnosisParams = { swiss: round1(ctx.swissFund) };
+      addOpenDraft('secret');
     }
   }
 
@@ -2528,16 +3443,20 @@ export function buildAllCabinetAdvice(st, worldCtx = {}, opts = {}) {
 
 /**
  * Deterministic 2-game-year alert shake state machine.
- * Mutates shakeMap in place per Spec 7.4 and returns current shaking flag per role.
+ * Mutates shakeMap in place and returns current shaking flag per role.
+ * Respects `opts.reducedMotion` by tracking alert lifecycle while suppressing shake flags.
+ *
  * @param {Record<string, { alertKey: string, startYear: number, acknowledged: boolean }>} shakeMap
  * @param {Record<string, object>} adviceByRole
  * @param {number} currentYear
+ * @param {{ reducedMotion?: boolean }} [opts]
  * @returns {Record<string, boolean>}
  */
-export function syncAdvisorShakeState(shakeMap, adviceByRole, currentYear) {
+export function syncAdvisorShakeState(shakeMap, adviceByRole, currentYear, opts = {}) {
   const map = shakeMap && typeof shakeMap === 'object' ? shakeMap : {};
   const byRole = adviceByRole && typeof adviceByRole === 'object' ? adviceByRole : {};
-  const year = num(currentYear, 2000);
+  const year = num(currentYear, TIMELINE.START_YEAR);
+  const reducedMotion = Boolean(opts?.reducedMotion);
   const flags = {};
 
   for (const role of ADVISOR_ROLES) {
@@ -2555,7 +3474,7 @@ export function syncAdvisorShakeState(shakeMap, adviceByRole, currentYear) {
     const prev = map[role];
     if (!prev || typeof prev !== 'object' || prev.alertKey !== alertKey) {
       map[role] = { alertKey, startYear: year, acknowledged: false };
-      flags[role] = true;
+      flags[role] = !reducedMotion;
       continue;
     }
 
@@ -2566,11 +3485,11 @@ export function syncAdvisorShakeState(shakeMap, adviceByRole, currentYear) {
 
     if (!Number.isFinite(prev.startYear) || year < prev.startYear) {
       prev.startYear = year;
-      flags[role] = true;
+      flags[role] = !reducedMotion;
       continue;
     }
 
-    flags[role] = (year - prev.startYear) < SHAKE_DURATION_YEARS;
+    flags[role] = !reducedMotion && (year - prev.startYear) < SHAKE_DURATION_YEARS;
   }
 
   return flags;
