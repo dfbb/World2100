@@ -289,12 +289,23 @@ function resolveEventKeyFromDict(eventsDict, key) {
   return typeof cur === 'string' ? cur : null;
 }
 
-export const LOCALE_BUNDLE_VERSION = '20261206c';
+export const LOCALE_BUNDLE_VERSION = '20261206d';
 
 async function importOptionalLocale(pathSuffix, exportName, langCode) {
   try {
     const mod = await import(`./locales/${langCode}/${pathSuffix}.js?v=${LOCALE_BUNDLE_VERSION}`);
-    return mod[exportName] || mod.default || {};
+    if (mod[exportName]) return mod[exportName];
+    if (mod.default && typeof mod.default === 'object') return mod.default;
+    if (pathSuffix === 'cards' && mod.cards && typeof mod.cards === 'object') {
+      return {
+        cards: mod.cards,
+        lanes: mod.lanes || {},
+        blocs: mod.blocs || {},
+        sinkWonders: mod.sinkWonders || {},
+        customBlocNames: Array.isArray(mod.customBlocNames) ? mod.customBlocNames : [],
+      };
+    }
+    return {};
   } catch {
     if (!WARNED_LOCALES.has(langCode) && langCode !== 'en' && langCode !== 'zh-CN') {
       WARNED_LOCALES.add(langCode);
@@ -309,7 +320,7 @@ async function loadLocaleBundle(rawCode) {
   if (INFLIGHT_LOADS.has(code)) return INFLIGHT_LOADS.get(code);
 
   const promise = (async () => {
-    const [ui, events, endings, review, eventSkeletons, culturePacks, resourcePacks] = await Promise.all([
+    const [ui, events, endings, review, eventSkeletons, culturePacks, resourcePacks, cards] = await Promise.all([
       importOptionalLocale('ui', 'UI_COPY', code),
       importOptionalLocale('events', 'EVENT_COPY', code),
       importOptionalLocale('endings', 'ENDING_COPY', code),
@@ -317,10 +328,11 @@ async function loadLocaleBundle(rawCode) {
       importOptionalLocale('event_skeletons', 'EVENT_SKELETONS', code),
       importOptionalLocale('culture_packs', 'CULTURE_PACKS', code),
       importOptionalLocale('resource_packs', 'RESOURCE_PACKS', code),
+      importOptionalLocale('cards', 'CARD_COPY', code),
     ]);
     const flat = { ...ui, ...review };
     flattenEndingsIntoDict(endings, flat);
-    const bundle = { code, ui, events, endings, review, eventSkeletons, culturePacks, resourcePacks, flat };
+    const bundle = { code, ui, events, endings, review, eventSkeletons, culturePacks, resourcePacks, cards, flat };
     LOCALE_CACHE.set(code, bundle);
     INFLIGHT_LOADS.delete(code);
     return bundle;
@@ -627,6 +639,158 @@ export function tEnding(id, vars) {
       : (Array.isArray(base.keywords) ? [...base.keywords] : []),
   };
   return vars ? interpolateDeep(merged, vars) : merged;
+}
+
+function pickLocalizedField(top, base, field, fallback = '') {
+  const tVal = top?.[field];
+  if (typeof tVal === 'string' && tVal.length > 0) return tVal;
+  const bVal = base?.[field];
+  if (typeof bVal === 'string' && bVal.length > 0) return bVal;
+  return fallback;
+}
+
+/**
+ * Retrieve localized 4-pillar draft card copy with English fallback.
+ * @param {string} id
+ * @returns {{ name: string, tagline: string, upside: string, tradeoff: string, synergy_hint: string }}
+ */
+export function tCard(id) {
+  const activeBundle = LOCALE_CACHE.get(currentLang);
+  const enBundle = LOCALE_CACHE.get('en');
+  const key = id === undefined || id === null ? '' : String(id);
+  const base = (key && enBundle?.cards?.cards?.[key]) || null;
+  const top = (key && activeBundle?.cards?.cards?.[key]) || null;
+  return {
+    name: pickLocalizedField(top, base, 'name', key),
+    tagline: pickLocalizedField(top, base, 'tagline', ''),
+    upside: pickLocalizedField(top, base, 'upside', ''),
+    tradeoff: pickLocalizedField(top, base, 'tradeoff', ''),
+    synergy_hint: pickLocalizedField(top, base, 'synergy_hint', ''),
+  };
+}
+
+/**
+ * Retrieve localized synergy lane copy with English fallback.
+ * @param {string} lane
+ * @returns {{ name: string, desc: string }}
+ */
+export function tLane(lane) {
+  const activeBundle = LOCALE_CACHE.get(currentLang);
+  const enBundle = LOCALE_CACHE.get('en');
+  const key = lane === undefined || lane === null ? '' : String(lane);
+  const base = (key && enBundle?.cards?.lanes?.[key]) || null;
+  const top = (key && activeBundle?.cards?.lanes?.[key]) || null;
+  return {
+    name: pickLocalizedField(top, base, 'name', key),
+    desc: pickLocalizedField(top, base, 'desc', ''),
+  };
+}
+
+/**
+ * Retrieve the 12 localized satirical custom bloc names with per-slot English fallback.
+ * @returns {string[]}
+ */
+export function tCustomBlocNames() {
+  const activeBundle = LOCALE_CACHE.get(currentLang);
+  const enBundle = LOCALE_CACHE.get('en');
+  const baseList = Array.isArray(enBundle?.cards?.customBlocNames) ? enBundle.cards.customBlocNames : [];
+  const topList = Array.isArray(activeBundle?.cards?.customBlocNames) ? activeBundle.cards.customBlocNames : [];
+  const len = Math.max(baseList.length, topList.length);
+  const out = [];
+  for (let i = 0; i < len; i += 1) {
+    const tItem = topList[i];
+    const bItem = baseList[i];
+    if (typeof tItem === 'string' && tItem.length > 0) {
+      out.push(tItem);
+    } else if (typeof bItem === 'string' && bItem.length > 0) {
+      out.push(bItem);
+    }
+  }
+  return out;
+}
+
+function resolveCustomBlocIndex(id, explicitIndex, count) {
+  if (count <= 0) return -1;
+  if (Number.isInteger(explicitIndex)) {
+    return ((explicitIndex % count) + count) % count;
+  }
+  const seqMatch = /_(\d+)$/.exec(id);
+  if (seqMatch) {
+    const seq = Number.parseInt(seqMatch[1], 10);
+    if (Number.isFinite(seq) && seq >= 1) {
+      return (seq - 1) % count;
+    }
+  }
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return hash % count;
+}
+
+/**
+ * Retrieve localized power-bloc name & doctrine with English fallback.
+ * Supports dynamic custom blocs (e.g. `custom_bra_1`, optional `customNameIndex`, or bloc record object)
+ * backed by `tCustomBlocNames()`.
+ * @param {string | { id?: string, customNameIndex?: number|null }} blocId
+ * @param {number | { customNameIndex?: number|null }} [extra]
+ * @returns {{ name: string, doctrine: string }}
+ */
+export function tBloc(blocId, extra) {
+  const activeBundle = LOCALE_CACHE.get(currentLang);
+  const enBundle = LOCALE_CACHE.get('en');
+  let key = '';
+  let explicitIndex = null;
+  if (blocId && typeof blocId === 'object') {
+    key = blocId.id === undefined || blocId.id === null ? '' : String(blocId.id);
+    if (Number.isInteger(blocId.customNameIndex)) explicitIndex = blocId.customNameIndex;
+  } else {
+    key = blocId === undefined || blocId === null ? '' : String(blocId);
+  }
+  if (Number.isInteger(extra)) {
+    explicitIndex = extra;
+  } else if (extra && typeof extra === 'object' && Number.isInteger(extra.customNameIndex)) {
+    explicitIndex = extra.customNameIndex;
+  }
+
+  const base = (key && enBundle?.cards?.blocs?.[key]) || null;
+  const top = (key && activeBundle?.cards?.blocs?.[key]) || null;
+  if (base || top) {
+    return {
+      name: pickLocalizedField(top, base, 'name', key),
+      doctrine: pickLocalizedField(top, base, 'doctrine', ''),
+    };
+  }
+
+  if (key.startsWith('custom_') || Number.isInteger(explicitIndex)) {
+    const names = tCustomBlocNames();
+    const idx = resolveCustomBlocIndex(key, explicitIndex, names.length);
+    const customName = idx >= 0 ? names[idx] : key;
+    const rawDoc = t('map.bloc.custom_doctrine');
+    return {
+      name: customName || key,
+      doctrine: rawDoc && rawDoc !== 'map.bloc.custom_doctrine' ? rawDoc : '',
+    };
+  }
+
+  return { name: key, doctrine: '' };
+}
+
+/**
+ * Retrieve localized sovereign-sink wonder copy with English fallback.
+ * @param {string} wonderId
+ * @returns {{ name: string, desc: string }}
+ */
+export function tSinkWonder(wonderId) {
+  const activeBundle = LOCALE_CACHE.get(currentLang);
+  const enBundle = LOCALE_CACHE.get('en');
+  const key = wonderId === undefined || wonderId === null ? '' : String(wonderId);
+  const base = (key && enBundle?.cards?.sinkWonders?.[key]) || null;
+  const top = (key && activeBundle?.cards?.sinkWonders?.[key]) || null;
+  return {
+    name: pickLocalizedField(top, base, 'name', key),
+    desc: pickLocalizedField(top, base, 'desc', ''),
+  };
 }
 
 function getDisplayNamesFor(langCode) {

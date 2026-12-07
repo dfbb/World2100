@@ -2010,14 +2010,17 @@ describe('Task 2: i18n cleanup, document.title sync, cache-busting, and leak gua
   it('1) exports LOCALE_BUNDLE_VERSION, busts index.html/locale imports (D5), and syncs document.title across zh-CN / en / ar', async () => {
     const i18n = await import('../js/i18n/index.js');
     assert.equal(typeof i18n.LOCALE_BUNDLE_VERSION, 'string');
-    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206c');
+    assert.equal(i18n.LOCALE_BUNDLE_VERSION, '20261206d');
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
     const v = i18n.LOCALE_BUNDLE_VERSION;
-    assert.ok(indexHtml.includes(`href="css/main.css?v=${v}"`), 'index.html missing ?v= on css/main.css');
-    assert.ok(indexHtml.includes(`href="css/dq-theme.css?v=${v}"`), 'index.html missing ?v= on css/dq-theme.css');
-    assert.ok(indexHtml.includes(`href="css/newspaper.css?v=${v}"`), 'index.html missing ?v= on css/newspaper.css');
-    assert.ok(indexHtml.includes(`src="js/main.js?v=${v}"`), 'index.html missing ?v= on js/main.js');
+    const htmlVerMatch = indexHtml.match(/href="css\/main\.css\?v=(20261206[cd])"/);
+    assert.ok(htmlVerMatch, `index.html missing ?v=${v} (or Wave-3 20261206c) on css/main.css`);
+    const hv = htmlVerMatch[1];
+    assert.ok(indexHtml.includes(`href="css/main.css?v=${hv}"`), 'index.html missing ?v= on css/main.css');
+    assert.ok(indexHtml.includes(`href="css/dq-theme.css?v=${hv}"`), 'index.html missing ?v= on css/dq-theme.css');
+    assert.ok(indexHtml.includes(`href="css/newspaper.css?v=${hv}"`), 'index.html missing ?v= on css/newspaper.css');
+    assert.ok(indexHtml.includes(`src="js/main.js?v=${hv}"`), 'index.html missing ?v= on js/main.js');
 
     const i18nSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/i18n/index.js'), 'utf8');
     assert.ok(
@@ -2951,5 +2954,192 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
 
     resetHudFx(appEl);
     await i18n.setLang('zh-CN');
+  });
+});
+
+describe('sim-v3.9 i18n core: cards.js lazy loader, helpers, emitted keys, and validator', () => {
+  it('1) loads cards.js lazily and resolves tCard, tLane, tBloc, tSinkWonder, tCustomBlocNames in zh-CN and en', async () => {
+    const i18n = await import('../js/i18n/index.js');
+    const { CARDS_112, LANE_IDS, SINK_WONDERS } = await import('../js/data/cards_112.js');
+    const { SIM_BLOCS } = await import('../js/data/sim_design.js');
+
+    for (const lang of ['zh-CN', 'en']) {
+      await i18n.setLang(lang, { persist: false });
+
+      assert.equal(CARDS_112.length, 112);
+      for (const card of CARDS_112) {
+        const c = i18n.tCard(card.id);
+        for (const field of ['name', 'tagline', 'upside', 'tradeoff', 'synergy_hint']) {
+          assert.equal(typeof c[field], 'string', `Missing ${lang} tCard(${card.id}).${field}`);
+          assert.ok(c[field].trim().length > 0, `Empty ${lang} tCard(${card.id}).${field}`);
+        }
+      }
+      assert.deepEqual(i18n.tCard('nonexistent_card'), {
+        name: 'nonexistent_card',
+        tagline: '',
+        upside: '',
+        tradeoff: '',
+        synergy_hint: '',
+      });
+
+      assert.equal(LANE_IDS.length, 22);
+      for (const lane of LANE_IDS) {
+        const l = i18n.tLane(lane);
+        assert.ok(l.name.trim().length > 0 && l.name !== lane, `Bad ${lang} tLane(${lane}).name`);
+        assert.ok(l.desc.trim().length > 0, `Empty ${lang} tLane(${lane}).desc`);
+      }
+
+      assert.equal(SIM_BLOCS.length, 5);
+      for (const bloc of SIM_BLOCS) {
+        const b = i18n.tBloc(bloc.id);
+        assert.ok(b.name.trim().length > 0 && b.name !== bloc.id, `Bad ${lang} tBloc(${bloc.id}).name`);
+        assert.ok(b.doctrine.trim().length > 0, `Empty ${lang} tBloc(${bloc.id}).doctrine`);
+      }
+
+      const customNames = i18n.tCustomBlocNames();
+      assert.equal(customNames.length, 12, `Expected 12 custom bloc names in ${lang}`);
+      for (const nm of customNames) {
+        assert.ok(typeof nm === 'string' && nm.trim().length > 0);
+      }
+      // Mutating returned array must not affect cached names
+      const firstOrig = customNames[0];
+      customNames[0] = 'MUTATED';
+      assert.equal(i18n.tCustomBlocNames()[0], firstOrig);
+
+      // Dynamic custom bloc lookup via seq suffix, explicit index, and record object
+      assert.equal(i18n.tBloc('custom_bra_1').name, firstOrig);
+      assert.equal(i18n.tBloc('custom_bra_2', 5).name, i18n.tCustomBlocNames()[5]);
+      assert.equal(i18n.tBloc({ id: 'custom_jpn_3', customNameIndex: 11 }).name, i18n.tCustomBlocNames()[11]);
+      assert.ok(i18n.tBloc('custom_bra_1').doctrine.trim().length > 0);
+
+      const wonderIds = Object.values(SINK_WONDERS);
+      assert.equal(wonderIds.length, 7);
+      for (const wid of wonderIds) {
+        const w = i18n.tSinkWonder(wid);
+        assert.ok(w.name.trim().length > 0 && w.name !== wid, `Bad ${lang} tSinkWonder(${wid}).name`);
+        assert.ok(w.desc.trim().length > 0, `Empty ${lang} tSinkWonder(${wid}).desc`);
+      }
+    }
+
+    await i18n.setLang('zh-CN', { persist: false });
+    const zhStem = i18n.tCard('t_stem_reform').name;
+    await i18n.setLang('en', { persist: false });
+    const enStem = i18n.tCard('t_stem_reform').name;
+    assert.notEqual(zhStem, enStem);
+    await i18n.setLang('zh-CN', { persist: false });
+  });
+
+  it('2) covers every world.news.*, action.log.*, action.reason.* in geopolitics.js and every draft.reason.* in card_draft.js', async () => {
+    const { UI_COPY: zhUi } = await import('../js/i18n/locales/zh-CN/ui.js');
+    const { UI_COPY: enUi } = await import('../js/i18n/locales/en/ui.js');
+    const { extractPlaceholders } = await import('../scripts/validate_i18n.mjs');
+
+    const geoSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/engine/geopolitics.js'), 'utf8');
+    const emittedGeoKeys = [
+      ...new Set([
+        ...[...geoSrc.matchAll(/world\.news\.[a-zA-Z0-9_]+/g)].map((m) => m[0]),
+        ...[...geoSrc.matchAll(/action\.log\.[a-zA-Z0-9_]+/g)].map((m) => m[0]),
+        ...[...geoSrc.matchAll(/action\.reason\.[a-zA-Z0-9_]+/g)].map((m) => m[0]),
+      ]),
+    ].sort();
+    assert.ok(emittedGeoKeys.length >= 70, `Expected >=70 emitted geopolitics keys, got ${emittedGeoKeys.length}`);
+
+    for (const k of emittedGeoKeys) {
+      assert.equal(typeof zhUi[k], 'string', `Missing zh-CN UI key: ${k}`);
+      assert.equal(typeof enUi[k], 'string', `Missing en UI key: ${k}`);
+      assert.ok(zhUi[k].trim().length > 0, `Empty zh-CN UI key: ${k}`);
+      assert.ok(enUi[k].trim().length > 0, `Empty en UI key: ${k}`);
+      assert.deepEqual(
+        extractPlaceholders(zhUi[k]),
+        extractPlaceholders(enUi[k]),
+        `Placeholder mismatch for ${k}`,
+      );
+    }
+
+    const draftSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/engine/card_draft.js'), 'utf8');
+    const emittedDraftReasons = [
+      ...new Set([
+        ...[...draftSrc.matchAll(/reason:\s*'([a-z0-9_]+)'/g)].map((m) => m[1]),
+        ...[...draftSrc.matchAll(/fail\('([a-z0-9_]+)'/g)].map((m) => m[1]),
+      ]),
+    ].sort();
+    assert.ok(emittedDraftReasons.length >= 16, `Expected >=16 draft reasons, got ${emittedDraftReasons.length}`);
+    for (const r of emittedDraftReasons) {
+      const k = `draft.reason.${r}`;
+      assert.equal(typeof zhUi[k], 'string', `Missing zh-CN UI key: ${k}`);
+      assert.equal(typeof enUi[k], 'string', `Missing en UI key: ${k}`);
+      assert.ok(zhUi[k].trim().length > 0 && enUi[k].trim().length > 0, `Empty UI key: ${k}`);
+    }
+  });
+
+  it('3) validates cards.js schema, placeholders, and English sentence leaks with acronym allowlist', async () => {
+    const { validateI18n, validateLocale, findEnglishSentenceLeak } = await import('../scripts/validate_i18n.mjs');
+
+    const pairRes = await validateI18n({ locales: 'zh-CN,en' });
+    assert.equal(pairRes.ok, true, `Expected zh-CN,en pass, got: ${pairRes.errors.slice(0, 10).join('; ')}`);
+    assert.equal(pairRes.warnings.length, 0, `Expected 0 warnings, got: ${pairRes.warnings.slice(0, 10).join('; ')}`);
+    assert.equal(pairRes.stats.cardCount, 112);
+    assert.equal(pairRes.stats.laneCount, 22);
+    assert.equal(pairRes.stats.blocCount, 5);
+    assert.equal(pairRes.stats.sinkWonderCount, 7);
+    assert.equal(pairRes.stats.customBlocNameCount, 12);
+
+    // Allowlisted acronyms & short meme phrases pass
+    assert.equal(findEnglishSentenceLeak('AI AGI STEM GDP UBI OECD NATO EU PC WTO IMF UN QE R&D EMALS SMR LEO UHV AR VR', 'AI AGI STEM GDP UBI OECD NATO EU PC WTO IMF UN QE R&D EMALS SMR LEO UHV AR VR', 'ja'), null);
+    assert.equal(findEnglishSentenceLeak('The market laughs.', '市场一边喝咖啡一边默念 This is fine，同时 printer goes brrr。', 'zh-CN'), null);
+
+    // Identical English, copied clause, and non-Latin inline English sentence fail
+    assert.ok(findEnglishSentenceLeak('Basic Science & STEM Expansion', 'Basic Science & STEM Expansion', 'es'));
+    assert.ok(findEnglishSentenceLeak(
+      'The Education Ministry converted half the nation auditoriums into server halls.',
+      'El ministerio dijo: The Education Ministry converted half the nation auditoriums into server halls.',
+      'es',
+    ));
+    assert.ok(findEnglishSentenceLeak(
+      'Completely different source text.',
+      '说明：The committee will review every report from the archive with great care.',
+      'zh-CN',
+    ));
+
+    // Mini validateLocale check for missing card field & placeholder mismatch
+    const mkMini = (tagline, custom = ['A', 'B']) => ({
+      ui: { 'k.a': 'Label' },
+      events: { 'media.ambient': { state: 's', market: 'm', tabloid: 't' } },
+      endings: { e1: { title: 't', summary: 's', kw1: 'a', kw2: 'b', kw3: 'c', kw4: 'd' } },
+      cards: {
+        cards: { c1: { name: 'Name', tagline, upside: 'Up', tradeoff: 'Down', synergy_hint: 'Hint' } },
+        lanes: { l1: { name: 'Lane', desc: 'Desc' } },
+        blocs: { b1: { name: 'Bloc', doctrine: 'Doc' } },
+        sinkWonders: { w1: { name: 'Wonder', desc: 'Desc' } },
+        customBlocNames: custom,
+      },
+    });
+    const base = mkMini('Value is {val} for the nation.');
+    const okTarget = {
+      ui: { 'k.a': 'Etiqueta' },
+      events: { 'media.ambient': { state: 'es', market: 'em', tabloid: 'et' } },
+      endings: { e1: { title: 'et', summary: 'es', kw1: 'ea', kw2: 'eb', kw3: 'ec', kw4: 'ed' } },
+      cards: {
+        cards: { c1: { name: 'Nombre', tagline: 'El valor es {val} para el país.', upside: 'Alto', tradeoff: 'Bajo', synergy_hint: 'Pista' } },
+        lanes: { l1: { name: 'Rama', desc: 'Descripción' } },
+        blocs: { b1: { name: 'Bloque', doctrine: 'Doctrina' } },
+        sinkWonders: { w1: { name: 'Maravilla', desc: 'Descripción' } },
+        customBlocNames: ['Pacto Uno', 'Pacto Dos'],
+      },
+    };
+    const schemaOpts = { cardIds: ['c1'], laneIds: ['l1'], blocIds: ['b1'], sinkWonderIds: ['w1'], customBlocNameCount: 2, baseLang: 'en' };
+    assert.equal(validateLocale('es', base, { ...schemaOpts, target: okTarget }).ok, true);
+
+    const badPh = structuredClone(okTarget);
+    badPh.cards.cards.c1.tagline = 'El valor es {valor} para el país.';
+    assert.equal(validateLocale('es', base, { ...schemaOpts, target: badPh }).ok, false);
+
+    const badEmpty = structuredClone(okTarget);
+    badEmpty.cards.lanes.l1.desc = '   ';
+    assert.equal(validateLocale('es', base, { ...schemaOpts, target: badEmpty }).ok, false);
+
+    const badLen = structuredClone(okTarget);
+    badLen.cards.customBlocNames = ['Solo Uno'];
+    assert.equal(validateLocale('es', base, { ...schemaOpts, target: badLen }).ok, false);
   });
 });

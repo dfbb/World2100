@@ -778,5 +778,19 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     assert.equal(repoM3.ok, true, `Expected --stage m3 13/13 pass, got: ${repoM3.errors.slice(0, 5).join('; ')}`);
     assert.equal(repoM3.warnings.length, 0);
     assert.equal(repoM3.stats.langsChecked.length, 13);
+    assert.equal(repoM3.stats.cardCount, 112);
+    assert.equal(repoM3.stats.laneCount, 22);
+    assert.equal(repoM3.stats.blocCount, 5);
+    assert.equal(repoM3.stats.sinkWonderCount, 7);
+    assert.equal(repoM3.stats.customBlocNameCount, 12);
+  });
+
+  it('supports CLI --locales filter flag and reports cards.js stats cleanly', () => {
+    const out = execFileSync(process.execPath, ['scripts/validate_i18n.mjs', '--locales', 'zh-CN,en'], {
+      cwd: ROOT_DIR,
+      encoding: 'utf8',
+    });
+    assert.ok(out.includes('PASS'));
+    assert.ok(out.includes('112 cards / 22 lanes / 5 blocs / 7 sinkWonders / 12 customBlocNames'));
   });
 });

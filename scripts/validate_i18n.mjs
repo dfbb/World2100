@@ -16,7 +16,18 @@ import {
   EVENT_ILLUSTRATION_KEYS,
 } from '../js/data/events/index.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
+import { CARDS_112, LANE_IDS, SINK_WONDERS } from '../js/data/cards_112.js';
+import { SIM_BLOCS } from '../js/data/sim_design.js';
 import { SUPPORTED_LANGS, countryName } from '../js/i18n/index.js';
+
+export const CARD_FIELDS = Object.freeze(['name', 'tagline', 'upside', 'tradeoff', 'synergy_hint']);
+export const LANE_FIELDS = Object.freeze(['name', 'desc']);
+export const BLOC_FIELDS = Object.freeze(['name', 'doctrine']);
+export const SINK_WONDER_FIELDS = Object.freeze(['name', 'desc']);
+export const CUSTOM_BLOC_NAME_COUNT = 12;
+const DEFAULT_CARD_IDS = Object.freeze(CARDS_112.map((c) => c.id));
+const DEFAULT_BLOC_IDS = Object.freeze(SIM_BLOCS.map((b) => b.id));
+const DEFAULT_SINK_WONDER_IDS = Object.freeze(Object.values(SINK_WONDERS));
 
 export const CULTURE_PACK_SLOTS = Object.freeze([
   'metroHub', 'civicLandmark', 'flagshipIndustry', 'exportGood', 'foodRitual',
@@ -176,6 +187,7 @@ const NON_LATIN_LANGS = new Set(['zh-CN', 'zh-TW', 'ja', 'ko', 'hi', 'ar', 'ru']
 
 const DEFAULT_ALLOWLIST = new Set([
   'AI', 'GDP', 'GNP', 'PC', 'UN', 'EU', 'NATO', 'BRICS', 'AGI', 'ISO',
+  'STEM', 'UBI', 'QE', 'EMALS', 'SMR', 'LEO', 'UHV',
   'IMF', 'WTO', 'WHO', 'UNESCO', 'OECD', 'OPEC', 'G7', 'G20', 'APEC', 'ASEAN',
   'CO2', 'CEO', 'IPO', 'IT', 'VR', 'AR', 'XR', 'DNA', 'RNA', 'USB',
   'SaaS', 'App', 'Wi-Fi', 'WiFi', '5G', '6G', 'Lv', 'S$', 'USD', 'EUR',
@@ -183,6 +195,71 @@ const DEFAULT_ALLOWLIST = new Set([
   'GPU', 'LLM', 'KPI', 'ROI', 'PR', 'HR', 'NGO', 'R&D', 'IQ', 'EQ',
   'TV', 'VIP', 'UFO', 'OK', 'No', 'VS', 'EXTRA', 'World2100', 'Dr',
 ]);
+
+const ENGLISH_STOPWORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'for', 'with', 'that', 'this', 'these', 'those',
+  'from', 'your', 'our', 'their', 'into', 'onto', 'will', 'would', 'could', 'should',
+  'can', 'may', 'are', 'is', 'was', 'were', 'be', 'been', 'have', 'has', 'had', 'not',
+  'while', 'when', 'where', 'who', 'which', 'what', 'every', 'plus', 'than', 'under',
+  'over', 'about', 'after', 'before', 'never', 'always', 'they', 'them', 'you', 'we',
+  'it', 'its', 'to', 'of', 'in', 'on', 'at', 'by', 'as', 'per', 'yr', 'yrs',
+]);
+
+function isAllowlistedCardToken(tok, extraAllowlist) {
+  if (!tok) return true;
+  if (DEFAULT_ALLOWLIST.has(tok) || extraAllowlist.has(tok)) return true;
+  const upper = tok.toUpperCase();
+  if (DEFAULT_ALLOWLIST.has(upper) || extraAllowlist.has(upper)) return true;
+  return false;
+}
+
+export function findEnglishSentenceLeak(baseEnStr, targetStr, targetLang, extraAllowlist = new Set()) {
+  if (!targetLang || targetLang === 'en') return null;
+  if (typeof targetStr !== 'string' || targetStr.trim().length === 0) return null;
+
+  const trimmedTarget = targetStr.trim();
+  const trimmedBase = typeof baseEnStr === 'string' ? baseEnStr.trim() : '';
+
+  if (trimmedBase && trimmedTarget === trimmedBase) {
+    const residual = stripAllowlistedTokens(trimmedTarget, extraAllowlist);
+    if (residual && residual.length >= 3) {
+      return 'identical to en';
+    }
+  }
+
+  if (trimmedBase) {
+    const normTarget = trimmedTarget.replace(/\s+/g, ' ').toLowerCase();
+    const clauses = trimmedBase.split(/[.!?—;\n]+/);
+    for (const rawClause of clauses) {
+      const clause = rawClause.replace(/\{[^}]*\}/g, ' ').replace(/\s+/g, ' ').trim();
+      if (clause.length < 40) continue;
+      const nonAllowWords = (clause.match(/[A-Za-z][A-Za-z0-9&'-]*/g) || [])
+        .filter((w) => !isAllowlistedCardToken(w, extraAllowlist));
+      if (nonAllowWords.length >= 6 && normTarget.includes(clause.toLowerCase())) {
+        return `copied en clause "${clause.slice(0, 60)}"`;
+      }
+    }
+  }
+
+  if (NON_LATIN_LANGS.has(targetLang)) {
+    const stripped = trimmedTarget.replace(/\{[^}]*\}/g, ' ');
+    const runs = stripped.match(/[A-Za-z][A-Za-z0-9&',/\-\s]{16,}[A-Za-z]/g) || [];
+    for (const run of runs) {
+      const words = (run.match(/[A-Za-z][A-Za-z0-9&'-]*/g) || [])
+        .filter((w) => w.length >= 1 && !isAllowlistedCardToken(w, extraAllowlist));
+      if (words.length < 6) continue;
+      let stopHits = 0;
+      for (const w of words) {
+        if (ENGLISH_STOPWORDS.has(w.toLowerCase())) stopHits += 1;
+      }
+      if (stopHits >= 2) {
+        return `untranslated English run "${run.replace(/\s+/g, ' ').trim().slice(0, 60)}"`;
+      }
+    }
+  }
+
+  return null;
+}
 
 // Strictly case-sensitive internal camelCase identifier & locale residual guards (Spec §6.5)
 const BANNED_INTERNAL_IDENTIFIERS_RE = /\b(?:secretLedger|nukeStatus|budgetFocus|diploStance|regimeTrack|secretProject|powerScore|prosperityScore)\b/g;
@@ -304,6 +381,18 @@ function buildRequiredUiKeys(moodKeys) {
 
 function stripAllowlistedTokens(str, extraAllowlist) {
   let cleaned = String(str ?? '').replace(/\{[^}]+\}/g, ' ');
+  for (const tok of DEFAULT_ALLOWLIST) {
+    if (/[&$-]/.test(tok)) {
+      const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleaned = cleaned.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'g'), ' ');
+    }
+  }
+  for (const tok of extraAllowlist) {
+    if (/[&$-]/.test(tok)) {
+      const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleaned = cleaned.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'g'), ' ');
+    }
+  }
   const tokens = cleaned.split(/(\s+|[.,!?;:'"()[\]/\\–—\-+%$€£¥×·@#&*+=<>|~`]+)/);
   cleaned = tokens
     .map((tok) => {
@@ -779,6 +868,198 @@ function validatePackSection(ctx, kind, basePacks, targetPacks, requiredIds, req
   return requiredIds.length;
 }
 
+function validateCardStringPair(ctx, baseStr, targetStr, label) {
+  const { baseLang, lang, missingKeys, emptyKeys, placeholderMismatches, errors, extraAllowlist } = ctx;
+  if (!ctx.skipBasePackAudit) {
+    if (baseStr === undefined) {
+      errors.push(`Missing ${baseLang} cards key: ${label}`);
+    } else if (typeof baseStr !== 'string' || baseStr.trim().length === 0) {
+      emptyKeys.push(`base.${label}`);
+      errors.push(`Empty or missing string at ${baseLang}.${label}`);
+    } else {
+      checkCopyLeakGuards(ctx, baseLang, baseStr, 'cards', label);
+    }
+  }
+
+  if (targetStr === undefined) {
+    missingKeys.push(label);
+    errors.push(`Missing ${lang} cards key: ${label}`);
+    return;
+  }
+  if (typeof targetStr !== 'string' || targetStr.trim().length === 0) {
+    emptyKeys.push(label);
+    errors.push(`Empty or missing string at ${lang}.${label}`);
+    return;
+  }
+
+  checkCopyLeakGuards(ctx, lang, targetStr, 'cards', label);
+
+  if (typeof baseStr !== 'string' || baseStr.trim().length === 0) return;
+
+  const enStr = baseLang === 'en' ? baseStr : (lang === 'en' ? targetStr : baseStr);
+  const nonEnStr = baseLang === 'en' ? targetStr : (lang === 'en' ? baseStr : targetStr);
+  const nonEnLang = baseLang === 'en' ? lang : (lang === 'en' ? baseLang : lang);
+
+  const expected = extractPlaceholders(enStr);
+  const actual = extractBraceTokens(nonEnStr);
+  const enBraces = extractBraceTokens(enStr);
+  if (!sameArray(expected, enBraces)) {
+    placeholderMismatches.push({ key: label, expected, actual: enBraces });
+    errors.push(`Malformed placeholder in en.${label}: [${enBraces.join(', ')}]`);
+  } else if (!sameArray(expected, actual)) {
+    placeholderMismatches.push({ key: label, expected, actual });
+    errors.push(`Placeholder mismatch at ${label}: en=[${expected.join(', ')}] vs ${nonEnLang}=[${actual.join(', ')}]`);
+  }
+
+  if (nonEnLang !== 'en') {
+    const leak = findEnglishSentenceLeak(enStr, nonEnStr, nonEnLang, extraAllowlist);
+    if (leak) {
+      errors.push(`Untranslated English leak at ${nonEnLang}.${label} (${leak})`);
+    }
+  }
+}
+
+function validateCardMapBucket(ctx, bucketName, baseBucket, targetBucket, requiredIds, requiredFields) {
+  if (!baseBucket || typeof baseBucket !== 'object' || Array.isArray(baseBucket)) {
+    if (!ctx.skipBasePackAudit) {
+      ctx.errors.push(`Missing ${ctx.baseLang} cards.${bucketName}`);
+    }
+  }
+  if (!targetBucket || typeof targetBucket !== 'object' || Array.isArray(targetBucket)) {
+    ctx.missingKeys.push(`cards.${bucketName}`);
+    ctx.errors.push(`Missing ${ctx.lang} cards.${bucketName}`);
+    return 0;
+  }
+
+  const reqIdSet = new Set(requiredIds);
+  const reqFieldSet = new Set(requiredFields);
+
+  if (baseBucket && typeof baseBucket === 'object' && !Array.isArray(baseBucket) && !ctx.skipBasePackAudit) {
+    for (const k of Object.keys(baseBucket)) {
+      if (!reqIdSet.has(k)) {
+        ctx.errors.push(`Extra ${ctx.baseLang} cards.${bucketName} entry not in schema: ${k}`);
+      }
+    }
+  }
+  for (const k of Object.keys(targetBucket)) {
+    if (!reqIdSet.has(k)) {
+      ctx.errors.push(`Extra ${ctx.lang} cards.${bucketName} entry not in schema: ${k}`);
+    }
+  }
+
+  for (const id of requiredIds) {
+    const bEntry = baseBucket && Object.hasOwn(baseBucket, id) ? baseBucket[id] : undefined;
+    const tEntry = Object.hasOwn(targetBucket, id) ? targetBucket[id] : undefined;
+    if (!bEntry || typeof bEntry !== 'object' || Array.isArray(bEntry)) {
+      if (!ctx.skipBasePackAudit) {
+        ctx.errors.push(`Missing ${ctx.baseLang} cards.${bucketName}.${id}`);
+      }
+    }
+    if (!tEntry || typeof tEntry !== 'object' || Array.isArray(tEntry)) {
+      ctx.missingKeys.push(`cards.${bucketName}.${id}`);
+      ctx.errors.push(`Missing ${ctx.lang} cards.${bucketName}.${id}`);
+      continue;
+    }
+
+    if (bEntry && typeof bEntry === 'object' && !ctx.skipBasePackAudit) {
+      for (const f of Object.keys(bEntry)) {
+        if (!reqFieldSet.has(f)) {
+          ctx.errors.push(`Extra ${ctx.baseLang} field cards.${bucketName}.${id}.${f}`);
+        }
+      }
+    }
+    for (const f of Object.keys(tEntry)) {
+      if (!reqFieldSet.has(f)) {
+        ctx.errors.push(`Extra ${ctx.lang} field cards.${bucketName}.${id}.${f}`);
+      }
+    }
+
+    for (const field of requiredFields) {
+      const bVal = bEntry && Object.hasOwn(bEntry, field) ? bEntry[field] : undefined;
+      const tVal = Object.hasOwn(tEntry, field) ? tEntry[field] : undefined;
+      validateCardStringPair(ctx, bVal, tVal, `cards.${bucketName}.${id}.${field}`);
+    }
+  }
+
+  return requiredIds.length;
+}
+
+function validateCardsSection(ctx, baseCards, targetCards, opts = {}) {
+  const zero = { cardCount: 0, laneCount: 0, blocCount: 0, sinkWonderCount: 0, customBlocNameCount: 0 };
+  if (!baseCards || typeof baseCards !== 'object') {
+    ctx.missingKeys.push('cards');
+    ctx.errors.push(`Missing cards bundle for ${ctx.baseLang}`);
+    return zero;
+  }
+  if (!targetCards || typeof targetCards !== 'object') {
+    ctx.missingKeys.push('cards');
+    ctx.errors.push(`Missing cards bundle for ${ctx.lang}`);
+    return zero;
+  }
+
+  const cardIds = opts.cardIds ?? DEFAULT_CARD_IDS;
+  const laneIds = opts.laneIds ?? LANE_IDS;
+  const blocIds = opts.blocIds ?? DEFAULT_BLOC_IDS;
+  const sinkWonderIds = opts.sinkWonderIds ?? DEFAULT_SINK_WONDER_IDS;
+  const customCount = opts.customBlocNameCount ?? CUSTOM_BLOC_NAME_COUNT;
+
+  const cardCount = validateCardMapBucket(ctx, 'cards', baseCards.cards, targetCards.cards, cardIds, CARD_FIELDS);
+  const laneCount = validateCardMapBucket(ctx, 'lanes', baseCards.lanes, targetCards.lanes, laneIds, LANE_FIELDS);
+  const blocCount = validateCardMapBucket(ctx, 'blocs', baseCards.blocs, targetCards.blocs, blocIds, BLOC_FIELDS);
+  const sinkWonderCount = validateCardMapBucket(
+    ctx,
+    'sinkWonders',
+    baseCards.sinkWonders,
+    targetCards.sinkWonders,
+    sinkWonderIds,
+    SINK_WONDER_FIELDS,
+  );
+
+  const bCustom = baseCards.customBlocNames;
+  const tCustom = targetCards.customBlocNames;
+  if (!ctx.skipBasePackAudit) {
+    if (!Array.isArray(bCustom)) {
+      ctx.errors.push(`Missing or non-array ${ctx.baseLang} cards.customBlocNames`);
+    } else if (bCustom.length !== customCount) {
+      ctx.errors.push(`Expected ${customCount} entries in ${ctx.baseLang}.cards.customBlocNames, got ${bCustom.length}`);
+    }
+  }
+  let customBlocNameCount = 0;
+  if (!Array.isArray(tCustom)) {
+    ctx.missingKeys.push('cards.customBlocNames');
+    ctx.errors.push(`Missing or non-array ${ctx.lang} cards.customBlocNames`);
+  } else {
+    if (tCustom.length !== customCount) {
+      ctx.errors.push(`Expected ${customCount} entries in ${ctx.lang}.cards.customBlocNames, got ${tCustom.length}`);
+    }
+    const enCustomSet = new Set(
+      (ctx.baseLang === 'en' ? bCustom : (ctx.lang === 'en' ? tCustom : []))
+        ?.filter((s) => typeof s === 'string')
+        .map((s) => s.trim()) || [],
+    );
+    for (let i = 0; i < customCount; i += 1) {
+      const bVal = Array.isArray(bCustom) ? bCustom[i] : undefined;
+      const tVal = tCustom[i];
+      const label = `cards.customBlocNames[${i}]`;
+      validateCardStringPair(ctx, bVal, tVal, label);
+      const nonEnVal = ctx.baseLang === 'en' ? tVal : (ctx.lang === 'en' ? bVal : tVal);
+      const nonEnLang = ctx.baseLang === 'en' ? ctx.lang : (ctx.lang === 'en' ? ctx.baseLang : ctx.lang);
+      if (
+        nonEnLang !== 'en'
+        && typeof nonEnVal === 'string'
+        && nonEnVal.trim().length > 0
+        && nonEnVal.trim() !== (ctx.baseLang === 'en' ? String(bVal ?? '').trim() : String(tVal ?? '').trim())
+        && enCustomSet.has(nonEnVal.trim())
+      ) {
+        ctx.errors.push(`Untranslated English leak at ${nonEnLang}.${label} (matches an en customBlocNames entry)`);
+      }
+    }
+    customBlocNameCount = customCount;
+  }
+
+  return { cardCount, laneCount, blocCount, sinkWonderCount, customBlocNameCount };
+}
+
 function checkAllowedSkeletonTokens(ctx, str, label, langCode, allowedTokens) {
   if (!allowedTokens || typeof str !== 'string') return;
   const tokens = extractBraceTokens(str);
@@ -1132,6 +1413,13 @@ export function validateLocale(lang, baseline, opts = {}) {
     }
   }
 
+  const shouldValidateCards = Boolean(
+    opts.requireCards || baseBundle.cards !== undefined || targetBundle.cards !== undefined,
+  );
+  const cardStats = shouldValidateCards
+    ? validateCardsSection(ctx, baseBundle.cards, targetBundle.cards, opts)
+    : { cardCount: 0, laneCount: 0, blocCount: 0, sinkWonderCount: 0, customBlocNameCount: 0 };
+
   // Attach non-enumerable internals for validateI18n without polluting public result keys
   const result = {
     ok: missingKeys.length === 0 && emptyKeys.length === 0 && placeholderMismatches.length === 0 && errors.length === 0,
@@ -1149,6 +1437,7 @@ export function validateLocale(lang, baseline, opts = {}) {
     _skeletonCount: { value: skeletonCount, enumerable: false },
     _culturePackCount: { value: culturePackCount, enumerable: false },
     _resourcePackCount: { value: resourcePackCount, enumerable: false },
+    _cardStats: { value: cardStats, enumerable: false },
   });
   return result;
 }
@@ -1165,6 +1454,7 @@ async function loadLocaleFromDisk(langCode, localesDir) {
     ['culturePacks', 'culture_packs', 'CULTURE_PACKS'],
     ['resourcePacks', 'resource_packs', 'RESOURCE_PACKS'],
     ['eventSkeletons', 'event_skeletons', 'EVENT_SKELETONS'],
+    ['cards', 'cards', 'CARD_COPY'],
   ];
   const missingFiles = [];
   for (const [, fileName] of files) {
@@ -1181,7 +1471,21 @@ async function loadLocaleFromDisk(langCode, localesDir) {
   for (const [bundleKey, fileName, exportName] of files) {
     const filePath = path.join(dir, `${fileName}.js`);
     const mod = await import(`${pathToFileURL(filePath).href}?v=${cacheBust}`);
-    bundle[bundleKey] = mod[exportName] || mod.default || null;
+    if (mod[exportName]) {
+      bundle[bundleKey] = mod[exportName];
+    } else if (mod.default && typeof mod.default === 'object') {
+      bundle[bundleKey] = mod.default;
+    } else if (bundleKey === 'cards' && mod.cards && typeof mod.cards === 'object') {
+      bundle[bundleKey] = {
+        cards: mod.cards,
+        lanes: mod.lanes || {},
+        blocs: mod.blocs || {},
+        sinkWonders: mod.sinkWonders || {},
+        customBlocNames: Array.isArray(mod.customBlocNames) ? mod.customBlocNames : [],
+      };
+    } else {
+      bundle[bundleKey] = null;
+    }
   }
   return bundle;
 }
@@ -1212,7 +1516,7 @@ function parseLangsInput(rawLangs) {
  * @returns {Promise<{ ok: boolean, stage: string, errors: string[], warnings: string[], stats: object }>}
  */
 export async function validateI18n(opts = {}) {
-  const stage = String(opts.stage || 'm1').toLowerCase();
+  const stage = String(opts.stage || 'm3').toLowerCase();
   const localesDir = opts.localesDir ?? DEFAULT_LOCALES_DIR;
   const moodSrcPath = opts.moodSrcPath ?? DEFAULT_MOOD_PATH;
   const reviewSrcPath = opts.reviewSrcPath ?? DEFAULT_REVIEW_ENGINE_PATH;
@@ -1223,7 +1527,10 @@ export async function validateI18n(opts = {}) {
   const resourceTags = opts.resourceTags ?? RESOURCE_TAGS;
   const endings = opts.endings ?? ENDINGS;
   const countries = opts.countries ?? COUNTRIES_193;
-  const explicitLangs = parseLangsInput(opts.langs);
+  const hasInMemoryLocales = Boolean(opts.locales && typeof opts.locales === 'object' && !Array.isArray(opts.locales));
+  const explicitLangs = parseLangsInput(
+    opts.langs ?? (!hasInMemoryLocales ? opts.locales : null),
+  );
 
   const errors = [];
   const warnings = [];
@@ -1235,7 +1542,7 @@ export async function validateI18n(opts = {}) {
   if (explicitLangs) {
     for (const code of explicitLangs) {
       if (!SUPPORTED_CODE_SET.has(code)) {
-        errors.push(`Unsupported language code in --langs: "${code}"`);
+        errors.push(`Unsupported language code in --langs/--locales: "${code}"`);
       }
     }
     targetLangs = explicitLangs;
@@ -1247,7 +1554,7 @@ export async function validateI18n(opts = {}) {
 
   const langsToLoad = [...new Set(['zh-CN', 'en', ...targetLangs])];
   const loadedLocales = {};
-  if (opts.locales && typeof opts.locales === 'object') {
+  if (hasInMemoryLocales) {
     Object.assign(loadedLocales, opts.locales);
   } else {
     for (const code of langsToLoad) {
@@ -1270,13 +1577,21 @@ export async function validateI18n(opts = {}) {
   const zh = loadedLocales['zh-CN'];
   const en = loadedLocales.en;
 
-  const requireReview = Boolean(opts.requireReview ?? (!opts.locales || zh?.review !== undefined || en?.review !== undefined));
+  const requireReview = Boolean(opts.requireReview ?? (!hasInMemoryLocales || zh?.review !== undefined || en?.review !== undefined));
   const requireExpansion = Boolean(
     opts.requireExpansion ?? (
-      !opts.locales
+      !hasInMemoryLocales
       || hasExpansionData(zh)
       || hasExpansionData(en)
       || targetLangs.some((c) => hasExpansionData(loadedLocales[c]))
+    ),
+  );
+  const requireCards = Boolean(
+    opts.requireCards ?? (
+      !hasInMemoryLocales
+      || zh?.cards !== undefined
+      || en?.cards !== undefined
+      || targetLangs.some((c) => loadedLocales[c]?.cards !== undefined)
     ),
   );
   let uiKeyCount = 0;
@@ -1284,6 +1599,7 @@ export async function validateI18n(opts = {}) {
   let skeletonCount = 0;
   let culturePackCount = 0;
   let resourcePackCount = 0;
+  let cardStats = { cardCount: 0, laneCount: 0, blocCount: 0, sinkWonderCount: 0, customBlocNameCount: 0 };
   if (zh && en) {
     const baseRes = validateLocale('en', zh, {
       target: en,
@@ -1298,6 +1614,12 @@ export async function validateI18n(opts = {}) {
       enforceFullSchema: true,
       requireReview,
       requireExpansion,
+      requireCards,
+      cardIds: opts.cardIds,
+      laneIds: opts.laneIds,
+      blocIds: opts.blocIds,
+      sinkWonderIds: opts.sinkWonderIds,
+      customBlocNameCount: opts.customBlocNameCount,
       skipExpansionRender: true,
     });
     uiKeyCount = baseRes._uiKeyCount;
@@ -1305,6 +1627,7 @@ export async function validateI18n(opts = {}) {
     skeletonCount = baseRes._skeletonCount;
     culturePackCount = baseRes._culturePackCount;
     resourcePackCount = baseRes._resourcePackCount;
+    cardStats = baseRes._cardStats;
     errors.push(...baseRes._errors);
     warnings.push(...baseRes.lengthWarnings, ...baseRes.untranslatedWarnings);
   } else {
@@ -1330,6 +1653,12 @@ export async function validateI18n(opts = {}) {
         enforceFullSchema: true,
         requireReview,
         requireExpansion,
+        requireCards,
+        cardIds: opts.cardIds,
+        laneIds: opts.laneIds,
+        blocIds: opts.blocIds,
+        sinkWonderIds: opts.sinkWonderIds,
+        customBlocNameCount: opts.customBlocNameCount,
         skipBasePackAudit: true,
         skipExpansionRender: true,
       });
@@ -1376,6 +1705,11 @@ export async function validateI18n(opts = {}) {
       skeletonCount,
       culturePackCount,
       resourcePackCount,
+      cardCount: cardStats.cardCount,
+      laneCount: cardStats.laneCount,
+      blocCount: cardStats.blocCount,
+      sinkWonderCount: cardStats.sinkWonderCount,
+      customBlocNameCount: cardStats.customBlocNameCount,
       endingCount: Array.isArray(endings) ? endings.length : 0,
       countryCount: Array.isArray(countries) ? countries.length : 0,
       warningCount: warnings.length,
@@ -1384,7 +1718,7 @@ export async function validateI18n(opts = {}) {
 }
 
 function parseCliArgs(argv) {
-  let stage = 'm1';
+  let stage = 'm3';
   let langs = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -1394,12 +1728,14 @@ function parseCliArgs(argv) {
       i += 1;
     } else if (arg.startsWith('--stage=')) {
       stage = arg.slice('--stage='.length);
-    } else if (arg === '--langs') {
-      if (i + 1 >= argv.length) return { error: 'Missing value for --langs' };
+    } else if (arg === '--langs' || arg === '--locales') {
+      if (i + 1 >= argv.length) return { error: `Missing value for ${arg}` };
       langs = argv[i + 1];
       i += 1;
     } else if (arg.startsWith('--langs=')) {
       langs = arg.slice('--langs='.length);
+    } else if (arg.startsWith('--locales=')) {
+      langs = arg.slice('--locales='.length);
     } else {
       return { error: `Unknown argument: ${arg}` };
     }
@@ -1416,7 +1752,7 @@ export async function main(argv = process.argv.slice(2)) {
   const res = await validateI18n({ stage: parsed.stage, langs: parsed.langs });
   if (res.ok) {
     console.log(
-      `[validate_i18n:${res.stage}] PASS — langs=[${res.stats.langsChecked.join(', ')}], ${res.stats.uiKeyCount} UI keys, ${res.stats.reviewKeyCount} review keys, ${res.stats.eventCount} authored + ${res.stats.generatedEventCount} generated = ${res.stats.expandedEventCount} expanded events (${res.stats.skeletonCount} skeletons, ${res.stats.culturePackCount} culture / ${res.stats.resourcePackCount} resource packs), ${res.stats.endingCount} endings, ${res.stats.countryLangsChecked}x${res.stats.countryCount} country names, ${res.warnings.length} warning(s).`,
+      `[validate_i18n:${res.stage}] PASS — langs=[${res.stats.langsChecked.join(', ')}], ${res.stats.uiKeyCount} UI keys, ${res.stats.reviewKeyCount} review keys, ${res.stats.cardCount} cards / ${res.stats.laneCount} lanes / ${res.stats.blocCount} blocs / ${res.stats.sinkWonderCount} sinkWonders / ${res.stats.customBlocNameCount} customBlocNames, ${res.stats.eventCount} authored + ${res.stats.generatedEventCount} generated = ${res.stats.expandedEventCount} expanded events (${res.stats.skeletonCount} skeletons, ${res.stats.culturePackCount} culture / ${res.stats.resourcePackCount} resource packs), ${res.stats.endingCount} endings, ${res.stats.countryLangsChecked}x${res.stats.countryCount} country names, ${res.warnings.length} warning(s).`,
     );
     return 0;
   }
