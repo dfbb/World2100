@@ -13,6 +13,7 @@ import { SYNERGY_RULES } from '../js/data/causal_graph.js';
 import { ALL_EVENTS, EVENT_ILLUSTRATION_KEYS, EVENTS_BY_ID, LEGACY_EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
 import { createCountryState } from '../js/engine/sim.js';
 import { MOOD_KEYS, computeOfficialMoods } from '../js/engine/mood.js';
+import { createOverlayHud } from '../js/ui/overlay_hud.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1724,7 +1725,6 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
         policySwitches += 1;
         return { ok: false, reason: 'insufficient_pc' };
       },
-      onUpgradeTech: () => ({ ok: false, reason: 'era_locked' }),
       onSpendSwiss: () => ({ ok: false, reason: 'insufficient_swiss_fund' }),
     };
 
@@ -1950,11 +1950,6 @@ describe('Task 6 center column layout, dual chronicles, inline world map, and li
     };
 
     const actions = {
-      onUpgradeTech: (trackId) => {
-        st.techLevels[trackId] = 5;
-        renderApp(appEl, modalRoot, fxRoot, vm, actions);
-        return { ok: true, level: 5 };
-      },
       onAppeaseFaction: (fid) => {
         st.factions[fid] = 36;
         delete st.activeUltimatums[fid];
@@ -2351,22 +2346,17 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     };
     let allowPolicySwitch = true;
     const actions = {
-      onAutoPauseAcquire: (reason, opts) => {
+      onOverlayOpen: (reason, opts) => {
         lockEvents.push(`acquire:${reason}${opts?.silent ? ':silent' : ''}`);
         return true;
       },
-      onAutoPauseRelease: (reason, opts) => {
+      onOverlayClose: (reason, opts) => {
         lockEvents.push(`release:${reason}${opts?.silent ? ':silent' : ''}`);
         return true;
       },
       onSwitchPolicy: (slot, val) => {
         if (!allowPolicySwitch) return { ok: false, reason: 'insufficient_pc' };
         st.policies[slot] = val;
-        renderApp(appEl, modalRoot, fxRoot, vm, actions);
-        return { ok: true };
-      },
-      onUpgradeTech: (trackId) => {
-        st.techLevels[trackId] = (st.techLevels[trackId] || 0) + 1;
         renderApp(appEl, modalRoot, fxRoot, vm, actions);
         return { ok: true };
       },
@@ -2501,9 +2491,14 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
       selfStack: [],
       yearClock: { year: 2008, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
     };
+    const overlay = createOverlayHud({
+      acquire: (r) => { callLog.push(`acquire:${r}`); return true; },
+      release: (r) => { callLog.push(`release:${r}`); return true; },
+      clear: () => {},
+    });
     const actions = {
-      onAutoPauseAcquire: (r) => { callLog.push(`acquire:${r}`); return true; },
-      onAutoPauseRelease: (r) => { callLog.push(`release:${r}`); return true; },
+      onOverlayOpen: (r, opts) => overlay.open(r, opts),
+      onOverlayClose: (r, opts) => overlay.close(r, opts),
       onTogglePause: () => {
         callLog.push(`toggle-pause:policyHidden=${appEl.querySelector('.quick-policy-popover').hidden}:advHidden=${appEl.querySelector('[data-hud="advisor-popover"]').hidden}`);
       },
@@ -2604,19 +2599,13 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
       yearClock: { year: 2032, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
     };
     const actions = {
-      onAutoPauseAcquire: (r) => { lockCalls.push(`acq:${r}`); return true; },
-      onAutoPauseRelease: (r) => { lockCalls.push(`rel:${r}`); return true; },
+      onOverlayOpen: (r) => { lockCalls.push(`acq:${r}`); return true; },
+      onOverlayClose: (r) => { lockCalls.push(`rel:${r}`); return true; },
       onSwitchPolicy: (slot, val) => {
         execCalls.push(['policy', slot, val]);
         if (failNextPolicy) return { ok: false, reason: 'insufficient_pc' };
         st.policies[slot] = val;
         if (slot === 'secretProject') st.secretProgress = 0;
-        renderApp(appEl, modalRoot, fxRoot, vm, actions);
-        return { ok: true };
-      },
-      onUpgradeTech: (trackId) => {
-        execCalls.push(['tech', trackId]);
-        st.techLevels[trackId] = (st.techLevels[trackId] || 0) + 1;
         renderApp(appEl, modalRoot, fxRoot, vm, actions);
         return { ok: true };
       },
@@ -2702,7 +2691,8 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
     renderApp(appEl, modalRoot, fxRoot, vm, actions);
     const brokerCard = appEl.querySelector('.official-card[data-role="broker"]');
     brokerCard.dispatchEvent({ type: 'click', target: brokerCard, bubbles: true });
-    const liveAdvice = buildAllCabinetAdvice(st, world.getWorldCtx(st.iso3), { world });
+    const { getWorldCtx } = await import('../js/engine/world_sim.js');
+    const liveAdvice = buildAllCabinetAdvice(st, getWorldCtx(world, st.iso3), { world });
     const brokerAdv = liveAdvice.byRole.broker;
     const expectedBrokerDiag = i18n.t(brokerAdv.diagnosisKey, {
       ...brokerAdv.diagnosisParams,
@@ -2834,8 +2824,8 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
       ...overrides,
     });
     const actions = {
-      onAutoPauseAcquire: () => true,
-      onAutoPauseRelease: (reason, opts) => {
+      onOverlayOpen: () => true,
+      onOverlayClose: (reason, opts) => {
         silentReleases.push({ reason, silent: Boolean(opts?.silent) });
         return true; // simulates controller resuming from paused -> running
       },
@@ -2935,8 +2925,8 @@ describe('Task 5: Quick Policy auto-pause, interactive six-minister advisory pop
       yearClock: { year: 2005, running: true, paused: false, autoPaused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0.1, startedAt: null, durationMs: 2500 },
     };
     const crossActions = {
-      onAutoPauseAcquire: () => true,
-      onAutoPauseRelease: () => true,
+      onOverlayOpen: () => true,
+      onOverlayClose: () => true,
       onSwitchPolicy: (slot, val) => {
         crossSt.policies[slot] = val;
         return { ok: true };
@@ -3240,7 +3230,6 @@ describe('Wave 4 · Task 10: 4-pillar card draft modal, strategic drawer, left H
     const { buildLegalTargetList, buildStrategicDrawerHtml, syncStrategicDrawerOverlay, teardownStrategicDrawerOverlay } = await import('../js/ui/strategic_drawer.js');
     const { formatWorldLogItem } = await import('../js/ui/render.js');
     const { createWorldState } = await import('../js/engine/world_sim.js');
-    const { isSameBlocOrVassal, getWorldGeo } = await import('../js/engine/geopolitics.js');
     await i18n.initI18n('en');
 
     const world = createWorldState('USA', makeRng(705));
@@ -3253,14 +3242,30 @@ describe('Wave 4 · Task 10: 4-pillar card draft modal, strategic drawer, left H
     st.navy = 75;
     st.army = 75;
 
-    const geo = getWorldGeo();
-    const usaIdx = geo.idxByIso3.USA;
-    const strikeTargets = buildLegalTargetList('military_strike', st, world.geoState, { lang: 'en' });
+    const usaBloc = world.nations.USA.blocId;
+    const strikeTargets = buildLegalTargetList('military_strike', st, world, { lang: 'en' });
     assert.ok(strikeTargets.length > 0, 'USA with blue-water navy must have legal strike targets');
     for (const tg of strikeTargets) {
-      assert.equal(isSameBlocOrVassal(world.geoState, usaIdx, tg.idx), false, `Intra-bloc target leaked: ${tg.iso3}`);
+      const tn = world.nations[tg.iso3];
+      const sameBloc = Boolean(usaBloc && tn.blocId === usaBloc);
+      const isVassalPair = tn.overlordIso3 === 'USA' || world.nations.USA.overlordIso3 === tg.iso3;
+      assert.equal(sameBloc || isVassalPair, false, `Intra-bloc target leaked: ${tg.iso3}`);
       assert.ok(tg.reachKeys.length >= 1);
     }
+
+    // PMF-2: land_hops card widens drawer army reach (fixes old mods.land_hops_bonus typo)
+    const baseDeu = createCountryState('DEU', makeRng(1102));
+    const deuWorld = createWorldState('DEU', makeRng(1102));
+    baseDeu.year = 2048;
+    deuWorld.year = 2048;
+    baseDeu.army = 75;
+    baseDeu.navy = 75;
+    const deuBaseCount = buildLegalTargetList('military_strike', baseDeu, deuWorld, { lang: 'en' })
+      .filter((t) => t.modeOptions.includes('army')).length;
+    baseDeu.ownedCards = ['p_heartland_empire'];
+    const deuBoostCount = buildLegalTargetList('military_strike', baseDeu, deuWorld, { lang: 'en' })
+      .filter((t) => t.modeOptions.includes('army')).length;
+    assert.ok(deuBoostCount > deuBaseCount, `expected land_hops card to expand drawer army reach (${deuBaseCount} -> ${deuBoostCount})`);
 
     const milHtml = buildStrategicDrawerHtml({ screen: 'game', st, world, strategicDrawer: { open: true, tab: 'military' } });
     assert.ok(milHtml.includes('data-coup-pay-toggle="1"'));
@@ -3331,6 +3336,41 @@ describe('Wave 4 · Task 10: 4-pillar card draft modal, strategic drawer, left H
     assert.ok(hazardDis.includes('Venezuela'));
     assert.equal(hazardDis.includes('world.news.dissolved'), false);
 
+    await i18n.setLang('zh-CN');
+  });
+
+  it('T20: derives era and nuclear winter via resolveEraTheme across all 12 year x winter combos without literal thresholds', async () => {
+    const renderSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/render.js'), 'utf8');
+    const mapSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/world_map.js'), 'utf8');
+    assert.equal(/nuclearWinter >= 20|< 2026 \? 1/.test(renderSrc), false, 'render.js must not hardcode era/nuclear thresholds');
+    assert.equal(/nuclearWinter >= 20/.test(mapSrc), false, 'world_map.js must not hardcode nuclear winter threshold');
+
+    const i18n = await import('../js/i18n/index.js');
+    await i18n.initI18n('en');
+    const { renderScreenHtml } = await import('../js/ui/render.js');
+    const { createWorldState } = await import('../js/engine/world_sim.js');
+    for (const year of [2000, 2026, 2059, 2060]) {
+      const expectedEraNum = year < 2026 ? 1 : (year < 2060 ? 2 : 3);
+      for (const winter of [0, 19, 20]) {
+        const world = createWorldState('SGP', makeRng(2001));
+        const st = createCountryState('SGP', makeRng(2002));
+        st.year = year;
+        world.year = year;
+        world.nuclearWinter = winter;
+        const html = renderScreenHtml('game', {
+          st,
+          world,
+          peers: [],
+          speed: 1,
+          paused: false,
+          selfStack: [],
+          yearClock: { year, running: true, paused: false, waiting: false, stepping: false, ended: false, speed: 1, baseProgress: 0, startedAt: null, durationMs: 2500 },
+        });
+        const { escapeHtml } = await import('../js/data/contracts.js');
+        const expectedEraKey = winter >= 20 ? 'era.nuclear' : `era.${expectedEraNum}`;
+        assert.ok(html.includes(escapeHtml(i18n.t(expectedEraKey))), `missing ${expectedEraKey} for year=${year}, winter=${winter}`);
+      }
+    }
     await i18n.setLang('zh-CN');
   });
 });

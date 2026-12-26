@@ -32,7 +32,13 @@ import {
   computeEventWeight,
   isNuclearOrCollapseEvent,
 } from '../js/engine/event_runner.js';
-import { chooseAutoOption, autoMaintainPolicies } from '../js/engine/auto_agent.js';
+import {
+  chooseAutoOption,
+  autoDraftCard,
+  autoStrategicAction,
+  autoMaintainPolicies,
+} from '../js/engine/auto_agent.js';
+import { AGENT_PROFILES, CORE_BUILD_IDS } from '../js/data/agent_profiles.js';
 import { EVENT_COPY as EVENT_COPY_ZH } from '../js/i18n/locales/zh-CN/events.js';
 import { EVENT_COPY as EVENT_COPY_EN } from '../js/i18n/locales/en/events.js';
 
@@ -657,5 +663,87 @@ describe('event_runner.js Review Focus #4 — EVENT_DELTA_SCALE & gentle structu
     assert.equal(st.tech, 94);
     assert.equal(st.activeProject.yearsLeft, 2);
     assert.ok(st.historyLog.some((e) => e.kind === 'wonder_translated' && e.wonderId === 'ai_overlord'));
+  });
+});
+
+describe('auto_agent profile dispatch and string-strategy regression (T17)', () => {
+  it('preserves balanced string strategy behavior deterministically', () => {
+    const world = createWorldState('DEU', makeRng(1701));
+    const st = createCountryState('DEU', makeRng(1702));
+    st.year = 2030;
+    world.year = 2030;
+    st.treasury = 120;
+    st.pc = 10;
+    const rng = makeRng(1703);
+    autoMaintainPolicies(st, world, 'balanced', rng);
+    const snap = {
+      budgetFocus: st.policies.budgetFocus,
+      diploStance: st.policies.diploStance,
+      lastDraftYear: st.lastDraftYear,
+      ownedCards: [...st.ownedCards],
+      activeProjectCard: st.activeProject?.cardId ?? null,
+      treasury: st.treasury,
+      pc: st.pc,
+    };
+    const ev = {
+      id: 't17_ev',
+      options: [
+        { key: 'a', effects: { economy: 2, stability: 1 } },
+        { key: 'b', effects: { military: 4, liberty: -2 } },
+      ],
+    };
+    const picked = chooseAutoOption(st, world, ev, 'balanced', rng);
+    // Locked pre-T17 characterization snapshot
+    assert.deepEqual(snap, {
+      budgetFocus: 'balanced',
+      diploStance: 'neutral',
+      lastDraftYear: 2030,
+      ownedCards: ['t_sovereign_cloud'],
+      activeProjectCard: null,
+      treasury: 108,
+      pc: 9,
+    });
+    assert.equal(picked?.key, 'a');
+  });
+
+  it('drives all 11 CORE_BUILD_IDS profile objects for 10 years without error and drafts cards', () => {
+    const byId = Object.fromEntries(AGENT_PROFILES.map((p) => [p.id, p]));
+    for (const id of CORE_BUILD_IDS) {
+      const profile = byId[id];
+      const world = createWorldState('USA', makeRng(1710));
+      const st = createCountryState('USA', makeRng(1711));
+      st.year = 2030;
+      world.year = 2030;
+      st.treasury = 220;
+      st.pc = 15;
+      const rng = makeRng(1712);
+      for (let y = 2030; y < 2040; y += 1) {
+        st.year = y;
+        world.year = y;
+        autoMaintainPolicies(st, world, profile, rng);
+        stepCountryYear(st, { year: y + 1, world, rng });
+      }
+      assert.ok(
+        st.ownedCards.length >= 1 || st.activeProject !== null,
+        `profile ${id} failed to draft any card over 10 years`,
+      );
+      if (id === 'science_singularity') {
+        assert.equal(st.policies.budgetFocus, 'tech_gamble');
+      }
+      if (id === 'dom_navy' || id === 'dom_army') {
+        assert.equal(st.policies.diploStance, 'expansion');
+      }
+      const ev = {
+        id: 't17_prof_ev',
+        options: [
+          { key: 'sci', strategyTag: 'science', effects: { tech: 2 } },
+          { key: 'dom', strategyTag: 'domination', effects: { military: 2 } },
+        ],
+      };
+      const picked = chooseAutoOption(st, world, ev, profile, rng);
+      assert.ok(picked && (picked.key === 'sci' || picked.key === 'dom'));
+      assert.doesNotThrow(() => autoDraftCard(st, world, profile, rng));
+      assert.doesNotThrow(() => autoStrategicAction(st, world, profile, rng));
+    }
   });
 });

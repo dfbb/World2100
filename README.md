@@ -54,7 +54,7 @@ npm install
 ### 常用校验与测试命令
 
 ```bash
-# 运行全部单元测试（17 个测试文件，182 条用例）
+# 运行全部单元测试（28 个测试文件，428 条用例）
 npm test
 
 # M1 双语（zh-CN / en）事件、双选项平衡与文案基线校验
@@ -103,14 +103,15 @@ npm run sim:headless
 ```text
 World2100/
 ├── index.html                  # 单页入口（含内联 SVG favicon）
+├── GLOSSARY.md                 # 核心领域术语表（World / Session / Peer / Overlay 等）
 ├── css/                        # 纯逻辑 RTL 兼容三栏与像素相框样式（main / dq-theme / newspaper）
 ├── js/
-│   ├── main.js                 # GameController 主循环、40ms/年步进动画、时钟防重入与接管控制
-│   ├── rng.js                  # 确定性伪随机数生成器
-│   ├── data/                   # 193 国数据、历史序列、派系/科技/因果/结局、506 手写事件与 255 骨架展开引擎
-│   ├── engine/                 # 核心纯逻辑引擎（sim / world_sim / peers / mood / event_runner / chronicle_review / auto_agent）
+│   ├── main.js                 # GameController 主循环、计时与暂停锁、屏幕切换、存储、反思提示与 DOM 启动（领域推进委托给 session.js）
+│   ├── rng.js                  # 确定性伪随机数生成器（含状态捕获/恢复）
+│   ├── data/                   # 193 国数据、历史序列、共享零 I/O 契约（contracts）、代理画像（agent_profiles）、派系/科技/因果/结局元数据、506 手写事件与 255 骨架展开引擎
+│   ├── engine/                 # 核心纯逻辑引擎（session / sim / world_sim / geopolitics / victory / card_draft / peers / mood / event_runner / chronicle_review / auto_agent）
 │   ├── i18n/                   # 懒插值 LRU-256 国际化运行时与 13 语种模块化语言包（locales/<lang>/，12M）
-│   ├── ui/                     # 三栏界面、图集与 manifest 映射、报纸、心情视图、地图、海报与 fx_bridge
+│   ├── ui/                     # 三栏界面、Overlay 互斥协调（overlay_hud）、图集与 manifest 映射、内阁顾问、报纸、心情视图、地图、海报与 fx_bridge
 │   └── vendor/pixelfx/         # 精简提取的 6 组像素特效核心子集（18 个文件）
 ├── assets/
 │   ├── flags/                  # 193 枚本地化 SVG 国旗
@@ -119,8 +120,8 @@ World2100/
 │   ├── officials/              # 24 张 480×640（3:4）炭灰底 16-bit 像素官员立绘 PNG（2.8M）
 │   └── atlases/                # 5 对精灵图集 PNG + JSON 坐标清单
 ├── scripts/                    # 离线抓数、生图、打包、审计、校验与压测脚本
-├── tests/                      # 17 个 Node 原生单元测试套件（182 条用例）
-└── docs/                       # 调研数据与完整设计规格/实施计划
+├── tests/                      # 28 个 Node 原生单元测试套件（428 条用例，含 S6 架构守卫与 loop-parity）
+└── docs/                       # 调研数据、架构决策记录（docs/adr/）与完整设计规格/实施计划
 ```
 
 ## 设计文档与合规原则

@@ -6,11 +6,19 @@ import { fileURLToPath } from 'node:url';
 
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
-import { BOTTOM_50_POP_ISO3, evaluateEnding } from '../js/data/endings.js';
+import { BOTTOM_50_POP_ISO3 } from '../js/data/endings.js';
 import { initI18n, setLang, t, SUPPORTED_LANGS } from '../js/i18n/index.js';
 import { createCountryState, addInertia, stepCountryYear } from '../js/engine/sim.js';
-import { createWorldState, stepWorldYear, refreshRankings, claimSingularityBonus } from '../js/engine/world_sim.js';
+import { createWorldState, stepWorldYear, refreshRankings, claimSingularityBonus, snapshotWorld } from '../js/engine/world_sim.js';
 import * as worldSim from '../js/engine/world_sim.js';
+import {
+  createSession,
+  beginYear,
+  resolveYearChoice,
+  yearRngSeed,
+  AUTO_AGENT_SALT,
+} from '../js/engine/session.js';
+import { autoMaintainPolicies, chooseAutoOption } from '../js/engine/auto_agent.js';
 import { createPeers } from '../js/engine/peers.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../js/engine/mood.js';
 
@@ -47,6 +55,7 @@ import {
 import { buildPosterCanvas } from '../js/ui/poster.js';
 import { renderScreenHtml, renderApp, showPeerArchiveModal } from '../js/ui/render.js';
 import { resetHudFx } from '../js/ui/hud_fx.js';
+import { createOverlayHud } from '../js/ui/overlay_hud.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -490,7 +499,7 @@ describe('UI components: mood_view, scene_banner, nation_wheel, world_map, poste
     const world = createWorldState('SGP', makeRng(31));
     const st = createCountryState('SGP', makeRng(32));
     for (let y = 2001; y <= 2035; y++) {
-      stepCountryYear(st, world.getWorldCtx('SGP'));
+      stepCountryYear(st, worldSim.getWorldCtx(world, 'SGP'));
       stepWorldYear(world, st, [], makeRng(33));
     }
 
@@ -562,7 +571,7 @@ describe('UI components: mood_view, scene_banner, nation_wheel, world_map, poste
     assert.equal(st.inertiaQueue[0].deltas.economy, 4);
     assert.ok(st.historyLog.some((e) => e.kind === 'inertia' && e.originYear === 2000));
 
-    const ending = evaluateEnding(st, world.getWorldCtx('SGP'));
+    const ending = worldSim.evaluateEndingFor(world, st);
     const endHtml = renderScreenHtml('end', { st, world, peers, ending, selfStack: [] });
     assert.ok(endHtml.includes('nation-wheel-svg'));
     assert.ok(endHtml.includes('end-emboss'));
@@ -635,7 +644,7 @@ describe('Round 1 regression fixes: 2100 peer takeover, snapshot isolation, rank
     assert.equal(ctrl.st.dead, false);
 
     // Restored worldCtx must use canonical BOTTOM_50_POP_ISO3 (not 15M pop threshold)
-    const ctx = ctrl.world.getWorldCtx(ctrl.st.iso3);
+    const ctx = worldSim.getWorldCtx(ctrl.world, ctrl.st.iso3);
     const nonBottomSmall = COUNTRIES_193.find((c) => c.init2000.pop < 15_000_000 && !BOTTOM_50_POP_ISO3.has(c.iso3));
     assert.ok(nonBottomSmall);
     assert.equal(ctx.isBottom50Pop(nonBottomSmall.iso3), false, 'Must use canonical BOTTOM_50_POP_ISO3, not 15M threshold');
@@ -1542,18 +1551,19 @@ describe('Task 3: world.worldLog milestones and GameController yearClock / runTo
     assert.notEqual(ctrl.world.nations[p2.iso3].status, 'fallen', 'sim-v3.9 never annexes peers');
     assert.equal(ctrl.world.worldLog.some((e) => e.kind === 'war_annex'), false);
 
-    // Explicit war_nuke dedup check
-    const nukeTestPeer = { iso3: 'TEST', dead: true, deathReason: 'nuked', state: { iso3: 'TEST', dead: true, deathReason: 'nuked', historyLog: [], regimeChanges: [] } };
-    const prevPeers = ctrl.peers;
-    ctrl.peers = [nukeTestPeer];
-    worldSim.pushWorldLogEntry(ctrl.world, { year: 2045, kind: 'war_nuke', victor: 'USA', target: 'TEST', winter: 25, involvesPeer: true });
-    ctrl._collectPeerWorldLogs(new Map([['TEST', { historyLen: 0, regimeLen: 0, powerRank: 50, singularityTrack: null, dead: false }]]), 2045);
+    // Explicit war_nuke dedup check via public advanceOneYear seam
+    const nukeYear = Number(ctrl.st.year) + 1;
+    ctrl.world.nations[p2.iso3].status = 'nuked';
+    worldSim.pushWorldLogEntry(ctrl.world, { year: nukeYear, kind: 'war_nuke', victor: 'USA', target: p2.iso3, winter: 25, involvesPeer: true });
+    if (ctrl.pendingReflectYear !== null) ctrl.submitReflection('');
+    if (ctrl.pendingEvent) ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+    ctrl.pause();
+    ctrl.advanceOneYear();
     assert.equal(
-      ctrl.world.worldLog.some((e) => e.year === 2045 && e.kind === 'peer_death' && e.iso3 === 'TEST'),
+      ctrl.world.worldLog.some((e) => e.year === nukeYear && e.kind === 'peer_death' && e.iso3 === p2.iso3),
       false,
       'Peer killed by war_nuke in same year must NOT double-log peer_death',
     );
-    ctrl.peers = prevPeers;
 
     // Complete century and test experiencePeer / exitExperience snapshot isolation on worldLog
     while (ctrl.screen === 'game' && ctrl.st.year < 2100) {
@@ -2159,7 +2169,7 @@ describe('Task 1: GameController shared auto-pause reason lock', () => {
     assertLockCleared('exitExperience');
   });
 
-  it('9. integrates openWorldMapWithPause with lock overlap, keeps duck-type fallback for stubs, and honors { silent: true }', async () => {
+  it('9. integrates openWorldMapWithPause with lock overlap, uses overlay adapter for stubs, and honors { silent: true }', async () => {
     await initI18n('en');
     const { ctrl, timers, vms } = setupController();
 
@@ -2197,41 +2207,29 @@ describe('Task 1: GameController shared auto-pause reason lock', () => {
     assert.equal(ctrl.paused, false);
     assert.equal(timers.activeCount(), 1);
 
-    // Duck-type fallback for legacy stub controllers without acquireAutoPause/releaseAutoPause
-    const calls = [];
-    const runningStub = {
+    // Overlay adapter stub: open/close invoked cleanly including throw-path cleanup
+    const overlayCalls = [];
+    const overlayStub = {
       world: {},
       st: { iso3: 'SGP' },
-      screen: 'game',
-      paused: false,
-      awaitChoice: false,
-      _stepTimerId: null,
-      pause() { this.paused = true; calls.push('pause'); },
-      resume() { this.paused = false; calls.push('resume'); },
-      stopLoop() { calls.push('stopLoop'); },
+      overlay: {
+        open(id) { overlayCalls.push(['open', id]); return true; },
+        close(id) { overlayCalls.push(['close', id]); return true; },
+      },
     };
     let closeStubMap = null;
-    openWorldMapWithPause(runningStub, null, (_w, _iso, opts) => { closeStubMap = opts.onClose; });
-    assert.deepEqual(calls, ['pause']);
+    openWorldMapWithPause(overlayStub, null, (_w, _iso, opts) => { closeStubMap = opts.onClose; });
+    assert.deepEqual(overlayCalls, [['open', 'world-map']]);
     closeStubMap();
-    assert.deepEqual(calls, ['pause', 'resume']);
+    assert.deepEqual(overlayCalls, [['open', 'world-map'], ['close', 'world-map']]);
 
-    const pausedStepCalls = [];
-    const pausedStepStub = {
-      world: {},
-      st: { iso3: 'SGP' },
-      screen: 'game',
-      paused: true,
-      awaitChoice: false,
-      _stepTimerId: 99,
-      pause() { pausedStepCalls.push('pause'); },
-      resume() { pausedStepCalls.push('resume'); },
-      stopLoop() { this._stepTimerId = null; pausedStepCalls.push('stopLoop'); },
-    };
-    openWorldMapWithPause(pausedStepStub, null, (_w, _iso, opts) => { closeStubMap = opts.onClose; });
-    assert.deepEqual(pausedStepCalls, ['stopLoop']);
-    closeStubMap();
-    assert.deepEqual(pausedStepCalls, ['stopLoop']);
+    overlayCalls.length = 0;
+    assert.throws(() => {
+      openWorldMapWithPause(overlayStub, null, () => {
+        throw new Error('map boom');
+      });
+    }, /map boom/);
+    assert.deepEqual(overlayCalls, [['open', 'world-map'], ['close', 'world-map']]);
 
     // { silent: true } suppresses _onRender for acquire (running & paused-stepping) and release
     const rendersBeforeSilent = vms.length;
@@ -2312,26 +2310,22 @@ describe('Task 1: GameController shared auto-pause reason lock', () => {
     assert.equal(mapRun.ctrl.paused, false);
     assert.equal(mapRun.timers.activeCount(), 1);
 
-    // Case D: duck-type fallback restores resume() when openModal throws synchronously
+    // Case D: overlay adapter stub closes world-map when openModal throws synchronously
     const stubCalls = [];
-    const duckStub = {
+    const overlayStub = {
       world: {},
       st: { iso3: 'SGP' },
-      screen: 'game',
-      paused: false,
-      awaitChoice: false,
-      _stepTimerId: null,
-      pause() { this.paused = true; stubCalls.push('pause'); },
-      resume() { this.paused = false; stubCalls.push('resume'); },
-      stopLoop() { stubCalls.push('stopLoop'); },
+      overlay: {
+        open(id) { stubCalls.push(['open', id]); return true; },
+        close(id) { stubCalls.push(['close', id]); return true; },
+      },
     };
     assert.throws(() => {
-      openWorldMapWithPause(duckStub, null, () => {
+      openWorldMapWithPause(overlayStub, null, () => {
         throw new Error('stub modal boom');
       });
     }, /stub modal boom/);
-    assert.deepEqual(stubCalls, ['pause', 'resume']);
-    assert.equal(duckStub.paused, false);
+    assert.deepEqual(stubCalls, [['open', 'world-map'], ['close', 'world-map']]);
   });
 });
 
@@ -2546,24 +2540,27 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
       assert.deepEqual(eras, [{ prevEra: 1, nextEra: 2, year: 2026 }]);
 
       // Clear any pending event so we can advance 2033 -> 2034 (still Era 2)
-      ctrl.awaitChoice = false;
-      ctrl.pendingEvent = null;
+      if (ctrl.pendingReflectYear !== null) ctrl.submitReflection('');
+      if (ctrl.pendingEvent) ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+      ctrl.stopLoop();
       ctrl.st.year = 2033;
       ctrl.world.year = 2033;
       ctrl.advanceOneYear();
       assert.equal(eras.length, 1, '2034 is still Era 2; must not trigger era_bell');
 
       // Advance 2059 -> 2060 (Era 2 -> 3)
-      ctrl.awaitChoice = false;
-      ctrl.pendingEvent = null;
+      if (ctrl.pendingReflectYear !== null) ctrl.submitReflection('');
+      if (ctrl.pendingEvent) ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+      ctrl.stopLoop();
       ctrl.st.year = 2059;
       ctrl.world.year = 2059;
       ctrl.advanceOneYear();
       assert.deepEqual(eras[1], { prevEra: 2, nextEra: 3, year: 2060 });
 
       // Force ultimatum crisis via factionLowYears streak
-      ctrl.awaitChoice = false;
-      ctrl.pendingEvent = null;
+      if (ctrl.pendingReflectYear !== null) ctrl.submitReflection('');
+      if (ctrl.pendingEvent) ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+      ctrl.stopLoop();
       ctrl.st.factions.workers = 10;
       ctrl.st.factionLowYears.workers = 5;
       ctrl.st.year = 2061;
@@ -2742,7 +2739,7 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
       ctrl.st.policies.diploStance = 'open_trade';
       ctrl.st.stability = 35;
       ctrl.st.treasury = 12;
-      const advice = buildAllCabinetAdvice(ctrl.st, ctrl.world.getWorldCtx('USA'), { world: ctrl.world });
+      const advice = buildAllCabinetAdvice(ctrl.st, worldSim.getWorldCtx(ctrl.world, 'USA'), { world: ctrl.world });
       const brokerRec = advice.byRole.broker.recommendations[0];
       assert.ok(brokerRec);
       assert.equal(brokerRec.executable, false);
@@ -2822,12 +2819,13 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
     ctrl.st.lastDraftYearByPillar.diplomacy = 2030;
     ctrl.st.treasury = 120;
     ctrl.st.pc = 10;
-    const top1Id = ctrl.world.blocOrder[0];
-    const top1Bloc = ctrl.world.blocs[top1Id];
-    const fraIdx = ctrl.world.geoState.nations.findIndex((n) => n.iso3 === 'FRA');
-    ctrl.world.geoState.nations[fraIdx].blocId = top1Id;
-    ctrl.world.geoState.nations[fraIdx].overlordIdx = -1;
-    ctrl.st.blocId = top1Id;
+    const playerBlocId = ctrl.st.blocId;
+    assert.ok(playerBlocId && ctrl.world.blocs[playerBlocId], 'FRA must start in an active bloc');
+    const top1Bloc = ctrl.world.blocs[playerBlocId];
+    const prevRank = top1Bloc.rank;
+    const prevLeaderIdx = top1Bloc.leaderIdx;
+    top1Bloc.rank = 1;
+    top1Bloc.leaderIdx = prevLeaderIdx === 0 ? 1 : 0;
     const prevCohesion = top1Bloc.cohesion;
     const bfPick = ctrl.pickDraftCard('p_bloc_founder', { free: true });
     assert.equal(bfPick.ok, true);
@@ -2841,6 +2839,8 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
     assert.equal(ctrl.pendingBlocFounder, null);
     assert.equal(ctrl.paused, false);
     assert.ok(top1Bloc.cohesion >= prevCohesion);
+    top1Bloc.rank = prevRank;
+    top1Bloc.leaderIdx = prevLeaderIdx;
 
     // 6) openStrategicDrawer / executeStrategicAction / closeStrategicDrawer with shared auto-pause lock
     const drawerOpen = ctrl.openStrategicDrawer('fiscal');
@@ -2860,5 +2860,133 @@ describe('Wave 2 UI Wiring: ZzFX SFX, Composite Endings, Inline Synergy/Tech Bad
     assert.equal(drawerClose.resumed, true);
     assert.equal(ctrl.strategicDrawer, null);
     assert.equal(ctrl.paused, false);
+  });
+
+  it('T19: overlay_hud mutual exclusion acquire-before-release, reset semantics, and GameController PMF-5 invariants', async () => {
+    const calls = [];
+    const hud = createOverlayHud({
+      acquire: (id, opts) => { calls.push(['acq', id, Boolean(opts?.silent)]); return true; },
+      release: (id, opts) => { calls.push(['rel', id, Boolean(opts?.silent)]); return id === 'advisor-popover'; },
+      clear: () => { calls.push(['clear']); },
+    });
+    assert.equal(hud.open('policy-popover'), true);
+    assert.equal(hud.isOpen('policy-popover'), true);
+    calls.length = 0;
+    assert.equal(hud.open('advisor-popover'), true);
+    assert.deepEqual(calls, [
+      ['acq', 'advisor-popover', false],
+      ['rel', 'policy-popover', true],
+    ]);
+    assert.equal(hud.isOpen('policy-popover'), false);
+    assert.equal(hud.isOpen('advisor-popover'), true);
+
+    assert.equal(hud.close('advisor-popover'), true);
+    assert.equal(hud.isOpen('advisor-popover'), false);
+
+    hud.open('draft-modal');
+    calls.length = 0;
+    assert.equal(hud.open('bloc-founder'), true);
+    assert.deepEqual(calls, [
+      ['acq', 'bloc-founder', false],
+      ['rel', 'draft-modal', true],
+    ]);
+    assert.equal(hud.isOpen('draft-modal'), false);
+    assert.equal(hud.isOpen('bloc-founder'), true);
+
+    calls.length = 0;
+    hud.reset();
+    assert.deepEqual(calls, [['clear']]);
+    assert.equal(hud.isOpen('bloc-founder'), false);
+
+    // GameController PMF-5: setSpeed / stepToChoice / experiencePeer / exitExperience clear all overlays + fields
+    const timers = createFakeTimers();
+    const ctrl = new GameController({ rngSeed: 1901, timerApi: timers.api, storage: createMemoryStorage() });
+    ctrl.startGame('BRA');
+    ctrl.openDraftModal('tech');
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), true);
+    assert.equal(ctrl.getViewModel().overlayOpen('draft-modal'), true);
+    ctrl.setSpeed(2);
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), false);
+    assert.equal(ctrl.draftModal, null);
+    assert.equal(ctrl.pendingBlocFounder, null);
+    assert.equal(ctrl.strategicDrawer, null);
+
+    ctrl.openStrategicDrawer('fiscal');
+    assert.equal(ctrl.overlay.isOpen('strategic-drawer'), true);
+    ctrl.stepToChoice({ instant: true });
+    assert.equal(ctrl.overlay.isOpen('strategic-drawer'), false);
+    assert.equal(ctrl.strategicDrawer, null);
+    assert.equal(ctrl.draftModal, null);
+    assert.equal(ctrl.pendingBlocFounder, null);
+
+    if (ctrl.pendingReflectYear !== null) ctrl.submitReflection('');
+    if (ctrl.pendingEvent) ctrl.resolveEventChoice(ctrl.pendingEvent.options?.[0]?.key);
+    ctrl.toggleAuto();
+    while (ctrl.screen === 'game' && ctrl.st.year < 2040) ctrl.advanceOneYear();
+    const peer = ctrl.peers.find((p) => !p.dead && p.snapshots?.has(2035));
+    assert.ok(peer);
+    const take = ctrl.experiencePeer(peer.iso3, 2035);
+    assert.equal(take.canTakeover, true);
+    ctrl.openDraftModal('tech');
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), true);
+    ctrl.exitExperience();
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), false);
+    assert.equal(ctrl.draftModal, null);
+    assert.equal(ctrl.pendingBlocFounder, null);
+    assert.equal(ctrl.strategicDrawer, null);
+
+    // CR-MF-1: resume() clears overlay open flags AND modal fields together
+    ctrl.startGame('BRA');
+    ctrl.openDraftModal('tech');
+    ctrl.openStrategicDrawer('fiscal');
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), true);
+    assert.equal(ctrl.overlay.isOpen('strategic-drawer'), true);
+    ctrl.resume();
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), false);
+    assert.equal(ctrl.overlay.isOpen('strategic-drawer'), false);
+    assert.equal(ctrl.draftModal, null);
+    assert.equal(ctrl.pendingBlocFounder, null);
+    assert.equal(ctrl.strategicDrawer, null);
+
+    // CR-MF-1: openDossier() also clears modal fields alongside overlay.reset()
+    ctrl.openDraftModal('tech');
+    ctrl.openDossier('USA');
+    assert.equal(ctrl.overlay.isOpen('draft-modal'), false);
+    assert.equal(ctrl.draftModal, null);
+    assert.equal(ctrl.pendingBlocFounder, null);
+    assert.equal(ctrl.strategicDrawer, null);
+  });
+
+  it('matches Session directly across 3 seeds via GameController autoMode + stepToChoice({ instant: true }) (loop-parity)', () => {
+    for (const seed of [1001, 2002, 3003]) {
+      const timers = createFakeTimers();
+      const ctrl = new GameController({ rngSeed: seed, timerApi: timers.api, storage: null });
+      ctrl.startGame('BRA');
+      ctrl.toggleAuto();
+      while (ctrl.screen === 'game') {
+        ctrl.stepToChoice({ instant: true });
+      }
+
+      const session = createSession({
+        playerIso3: 'BRA',
+        seed,
+        withPeers: true,
+        enableEvents: true,
+        classroomMode: false,
+      });
+      while (session.phase !== 'ended') {
+        const targetYear = Number(session.st.year) + 1;
+        const autoRng = makeRng((yearRngSeed(session, targetYear) ^ AUTO_AGENT_SALT) >>> 0);
+        autoMaintainPolicies(session.st, session.world, 'balanced', autoRng);
+        const turn = beginYear(session);
+        if (turn.phase === 'choice') {
+          const picked = chooseAutoOption(session.st, session.world, turn.pending, 'balanced', autoRng);
+          resolveYearChoice(session, picked?.key);
+        }
+      }
+
+      assert.deepEqual(snapshotWorld(session.world), snapshotWorld(ctrl.world), `world mismatch for seed ${seed}`);
+      assert.deepEqual(session.st, ctrl.st, `player state mismatch for seed ${seed}`);
+    }
   });
 });

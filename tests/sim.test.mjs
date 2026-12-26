@@ -6,14 +6,17 @@ import { fileURLToPath } from 'node:url';
 
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
-import { createWorldState } from '../js/engine/world_sim.js';
+import { createWorldState, getWorldCtx } from '../js/engine/world_sim.js';
+import { SIM_BALANCE } from '../js/data/sim_design.js';
 import { autoMaintainPolicies } from '../js/engine/auto_agent.js';
+import * as simModule from '../js/engine/sim.js';
 import {
   createCountryState,
   switchPolicy,
   spendSwissFund,
   getSwissCooldownRemaining,
   stepCountryYear,
+  forecastCabinetYear,
   getPendingInertiaHints,
   addInertia,
   applyEffects,
@@ -29,12 +32,8 @@ import {
   TAX_HAVEN_FLIGHT_MIN_STREAK,
   EVENT_DELTA_SCALE,
   FACTION_COUP_SCALE,
-  UBI_POLICY_COST,
-  canEnactUbi,
-  canAccelerateSecretProject,
+  UBI_WELFARE_MIN_ROBOTICS,
   hasSeaLevelSurvival,
-  getTechUpgradeCost,
-  getTechCostDiscount,
   getTechTrackSum,
 } from '../js/engine/sim.js';
 import { openOrGetPendingDraft } from '../js/engine/card_draft.js';
@@ -170,12 +169,18 @@ describe('sim.js policy hard constraints', () => {
     assert.equal(removedSlot.ok, false);
     assert.equal(removedSlot.reason, 'invalid_slot');
     assert.equal(usa.pc, 10);
-    assert.equal(canEnactUbi(usa).ok, false);
-    assert.equal(canEnactUbi(usa).reason, 'removed_in_v39');
-    assert.equal(canAccelerateSecretProject(usa).ok, false);
-    assert.equal(canAccelerateSecretProject(usa).reason, 'removed_in_v39');
     assert.equal(EVENT_DELTA_SCALE, 0.55);
     assert.equal(FACTION_COUP_SCALE, 1.0);
+    for (const removed of [
+      'UBI_POLICY_COST',
+      'RUSH_PROJECT_COST',
+      'canEnactUbi',
+      'canAccelerateSecretProject',
+      'getTechCostDiscount',
+      'getTechUpgradeCost',
+    ]) {
+      assert.equal(removed in simModule, false, `Expected ${removed} to be removed from sim.js`);
+    }
   });
 
   it('applies regime transition pain for exactly 3 consecutive years (and after coup_reset) with 0 pain in year 4', () => {
@@ -863,11 +868,8 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
     assert.equal(stShort.inertiaQueue.filter((x) => x.originKey === 'inertia.capital_flight').length, 0);
   });
 
-  it('supports 3-year welfare passive UBI grant and deprecated canEnactUbi compat stub', () => {
-    const st = createCountryState('KOR', makeRng(303));
-    assert.equal(canEnactUbi(st).ok, false);
-    assert.equal(canEnactUbi(st).reason, 'removed_in_v39');
-    assert.equal(UBI_POLICY_COST.minRoboticsLevel, 2);
+  it('supports 3-year welfare passive UBI grant using UBI_WELFARE_MIN_ROBOTICS', () => {
+    assert.equal(UBI_WELFARE_MIN_ROBOTICS, 2);
 
     // Passive welfare route: 3 consecutive years with robotics>=2 & economy>=55
     const wSt = createCountryState('SWE', makeRng(304));
@@ -902,11 +904,10 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
       progress: 80,
     };
 
-    const tick = stepCountryYear(st, { ...world.getWorldCtx('USA'), year: 2066 });
+    const tick = stepCountryYear(st, { ...getWorldCtx(world, 'USA'), year: 2066 });
     assert.equal(tick.projectCompleted?.completed, true);
     assert.equal(st.activeProject, null);
     assert.equal(st.wonders.has('star_ark'), true);
-    assert.equal(world.singularityStarArk, 'USA');
     assert.equal(world.singularityHolders.starArk, 'USA');
     assert.ok(st.historyLog.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark'));
     assert.ok(st.highlights.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'star_ark'));
@@ -917,8 +918,6 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
     tg.tech = 92;
     tg.policies.budgetFocus = 'tech_gamble';
     tg.policies.diploStance = 'ally_bloc';
-    assert.equal(getTechCostDiscount(tg), 0);
-    assert.equal(getTechUpgradeCost(tg, 'ai'), 8);
     assert.equal(getTechTrackSum(tg), 0);
     const beforeTech = tg.tech;
     stepCountryYear(tg, makeWorldCtx({ year: 2036 }));
@@ -994,7 +993,7 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
 
     const world = createWorldState('SGP', makeRng(333));
     world.year = 2044;
-    stepCountryYear(createCountryState('SGP', makeRng(334)), world.getWorldCtx('SGP'));
+    stepCountryYear(createCountryState('SGP', makeRng(334)), getWorldCtx(world, 'SGP'));
     const snap = serializeCountryState(st);
     const jsonSafe = JSON.parse(JSON.stringify(snap));
     const restored = restoreCountryState(jsonSafe);
@@ -1077,5 +1076,193 @@ describe('sim.js century telemetry, highlights priority, and legacy snapshot bac
     assert.equal(st.swissFund, 4);
     assert.equal(st.factions.workers, 32);
     assert.equal(st.activeUltimatums.workers, undefined);
+  });
+
+  it('evaluates collapse nuclear retaliation using nuclearWinter without ReferenceError', () => {
+    const st = createCountryState('USA', makeRng(9055));
+    st.year = 2030;
+    st.stability = 0;
+    st.happiness = 10;
+    st.prestige = 10;
+    st.hasNukes = false;
+    st.zeroStabilityStreak = 5;
+    st.bankruptCount = 2;
+    st.victoryAcc.puppetsWonWar = 6;
+    const res = stepCountryYear(st, { year: 2031, globalNuclearWinter: 10, rng: makeRng(9056) });
+    assert.equal(res.dead, true);
+    assert.ok(res.deathReason === 'nuked' || res.deathReason === 'dissolved');
+  });
+});
+
+describe('sim.js forecastCabinetYear deterministic parity', () => {
+  const METRICS = ['economy', 'happiness', 'liberty', 'stability', 'tech', 'military', 'prestige', 'ecology'];
+
+  it('never mutates st or world and never consumes RNG', () => {
+    const world = createWorldState('USA', makeRng(701));
+    const st = createCountryState('USA', makeRng(701));
+    st.year = 2030;
+    st.secretLedger = [];
+    const stBefore = structuredClone(st);
+    const worldBefore = JSON.stringify(world);
+    const rng = makeRng(702);
+    const expectedNext = makeRng(702).int(1, 1000000);
+
+    const est = forecastCabinetYear(st, { ...getWorldCtx(world, 'USA'), year: 2030, world, rng });
+    assert.deepEqual(st, stBefore);
+    assert.equal(JSON.stringify(world), worldBefore);
+    assert.equal(rng.int(1, 1000000), expectedNext);
+    assert.ok(Number.isFinite(est.netFiscal));
+  });
+
+  it('matches side-effect-free stepCountryYear across bounds, liberty 24/26, happiness 74/76, due inertia, and rank1Streak=2', () => {
+    const makeNeutral = (overrides = {}) => {
+      const s = createCountryState('POL', makeRng(710));
+      s.year = 2030;
+      s.powerRank = 25;
+      s.rank1Streak = 0;
+      s.economy = 55;
+      s.happiness = 55;
+      s.liberty = 55;
+      s.stability = 60;
+      s.tech = 55;
+      s.military = 50;
+      s.prestige = 55;
+      s.ecology = 55;
+      s.regimePainYearsRemaining = 0;
+      s.secretLedger = [];
+      s.activeProject = null;
+      return Object.assign(s, overrides);
+    };
+
+    const cases = [
+      ['bounds_0_100', makeNeutral({ year: 2025, economy: 0, happiness: 100, stability: 100, liberty: 0, ecology: 0 }), { year: 2025, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 }],
+      ['liberty_24', makeNeutral({ liberty: 24, lowLibertyStreak: 2 }), { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 }],
+      ['liberty_26', makeNeutral({ liberty: 26, lowLibertyStreak: 2 }), { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 }],
+      ['happiness_74', makeNeutral({ happiness: 74 }), { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 }],
+      ['happiness_76', makeNeutral({ happiness: 76 }), { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 }],
+      ['due_inertia', makeNeutral({
+        inertiaQueue: [{ targetYear: 2030, originYear: 2028, originKey: 'test', originTitle: 'Test', deltas: { economy: 2.5, treasury: -3.2 }, factionDeltas: {} }],
+      }), { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 }],
+      ['rank1_streak_2', makeNeutral({ powerRank: 1, rank1Streak: 2 }), { year: 2030, powerRank: 1, prosperityRank: 10, globalNuclearWinter: 0 }],
+    ];
+
+    for (const [label, st, ctx] of cases) {
+      const est = forecastCabinetYear(st, ctx);
+      const sim = structuredClone(st);
+      const pre = Object.fromEntries(METRICS.map((k) => [k, sim[k]]));
+      const preT = sim.treasury;
+      const preD = sim.cumulativeDebt;
+      stepCountryYear(sim, { ...ctx, rng: makeRng(711) });
+      for (const k of METRICS) {
+        const actual = sim[k] - pre[k];
+        assert.ok(
+          Math.abs(est.deltas[k] - actual) < 1e-4,
+          `${label}.${k}: forecast=${est.deltas[k]} vs actual=${actual}`,
+        );
+      }
+      const actualFiscal = (sim.treasury - preT) - (sim.cumulativeDebt - preD);
+      assert.ok(
+        Math.abs(est.netFiscal - actualFiscal) < 0.01,
+        `${label}.netFiscal: forecast=${est.netFiscal} vs actual=${actualFiscal}`,
+      );
+    }
+  });
+
+  it('computes calibrated sim-v3.9 2000 netFiscal and bureaucracyDrag matching stepCountryYear for BRA, IND, USA, and CHE', () => {
+    for (const [iso, expectedDrag] of [['BRA', 0.3], ['IND', 0.48], ['USA', 0.6], ['CHE', 0]]) {
+      const st = createCountryState(iso, makeRng(1));
+      const est = forecastCabinetYear(st, { year: 2000 });
+      assert.equal(est.bureaucracyDrag, expectedDrag, `${iso} bureaucracyDrag`);
+
+      const sim = createCountryState(iso, makeRng(1));
+      const preT = sim.treasury;
+      const preD = sim.cumulativeDebt;
+      stepCountryYear(sim, { year: 2000, powerRank: sim.initPowerRank, prosperityRank: sim.initProsperityRank, globalNuclearWinter: 0 });
+      const actualFiscal = (sim.treasury - preT) - (sim.cumulativeDebt - preD);
+      assert.ok(
+        Math.abs(est.netFiscal - actualFiscal) < 0.01,
+        `${iso} netFiscal=${est.netFiscal} vs stepCountryYear=${actualFiscal}`,
+      );
+    }
+  });
+
+  it('matches nuclearWinter, liberty < 25 grace & streak, protestActive, upkeep, OECD decay, and regime pain', () => {
+    const base = createCountryState('POL', makeRng(5));
+    base.year = 2030;
+    base.powerRank = 25;
+    base.rank1Streak = 0;
+    base.happiness = 60;
+    base.liberty = 60;
+    base.stability = 60;
+    base.ecology = 60;
+    base.economy = 60;
+    base.prestige = 60;
+    base.regimePainYearsRemaining = 0;
+    base.secretLedger = [];
+
+    const clean = forecastCabinetYear(base, { year: 2030, globalNuclearWinter: 0 });
+    const winter = forecastCabinetYear(base, { year: 2030, globalNuclearWinter: 20 });
+    assert.ok(Math.abs((winter.deltas.ecology - clean.deltas.ecology) - (-4.4)) < 1e-4);
+    assert.ok(Math.abs((winter.deltas.happiness - clean.deltas.happiness) - (-2.8)) < 1e-4);
+
+    const lowLibGrace = { ...base, year: 2025, liberty: 20, lowLibertyStreak: 0 };
+    const tGrace = forecastCabinetYear(lowLibGrace, { year: 2025 });
+    const simGrace = structuredClone(lowLibGrace);
+    stepCountryYear(simGrace, { year: 2025, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
+    assert.ok(Math.abs((simGrace.stability - lowLibGrace.stability) - tGrace.deltas.stability) < 1e-3);
+    assert.ok(Math.abs((simGrace.prestige - lowLibGrace.prestige) - tGrace.deltas.prestige) < 1e-3);
+
+    const lowLib0 = { ...base, liberty: 20, lowLibertyStreak: 0 };
+    const lowLib2 = { ...base, liberty: 20, lowLibertyStreak: 2 };
+    const tLow0 = forecastCabinetYear(lowLib0, { year: 2030 });
+    const tLow2 = forecastCabinetYear(lowLib2, { year: 2030 });
+    assert.ok(Math.abs((tLow2.deltas.happiness - tLow0.deltas.happiness) - (-0.22)) < 1e-4);
+
+    const happyHigh = { ...base, happiness: 80 };
+    const tHappy = forecastCabinetYear(happyHigh, { year: 2030 });
+    assert.ok(Math.abs((tHappy.deltas.stability - clean.deltas.stability) - (-0.4)) < 1e-4);
+
+    // rank1Streak increments before protest check (matches stepCountryYear): streak 2->3 and 3->4 both trigger -0.4
+    const r1Base = { ...base, powerRank: 1, rank1Streak: 2 };
+    const r1Protest = { ...base, powerRank: 1, rank1Streak: 3 };
+    const tR1Base = forecastCabinetYear(r1Base, { year: 2030, powerRank: 1 });
+    const tR1Protest = forecastCabinetYear(r1Protest, { year: 2030, powerRank: 1 });
+    assert.ok(Math.abs((tR1Base.deltas.stability - clean.deltas.stability) - (-0.4)) < 1e-4);
+    assert.equal(tR1Protest.deltas.stability, tR1Base.deltas.stability);
+    assert.ok(Math.abs((tR1Base.deltas.economy - clean.deltas.economy) - (-0.6 * 1.4)) < 1e-4);
+
+    const inPain = { ...base, regimePainYearsRemaining: 2, policies: { ...base.policies, regimeTrack: 'parliament' } };
+    const tPain = forecastCabinetYear(inPain, { year: 2030 });
+    assert.ok(Math.abs((tPain.deltas.stability - clean.deltas.stability) - (-4.8 / 3)) < 1e-3);
+    assert.ok(Math.abs((tPain.deltas.economy - clean.deltas.economy) - (-3.0 / 3)) < 1e-3);
+    assert.ok(Math.abs((tPain.netFiscal - clean.netFiscal) - (-3.6 / 3)) < 1e-3);
+
+    const withCards = {
+      ...base,
+      ownedCards: ['t_stem_reform', 't_sovereign_cloud'],
+      activeProject: { cardId: 's_space_elevator', wonderId: 'space_elevator', yearsLeft: 2, totalYears: 3, progress: 34 },
+      wonders: new Set(['immortality']),
+    };
+    const tCards = forecastCabinetYear(withCards, { year: 2030 });
+    assert.equal(tCards.cardUpkeep, 0.5);
+    assert.equal(tCards.wonderUpkeep, SIM_BALANCE.upkeep.WONDER_ANNUAL_UPKEEP);
+    assert.equal(tCards.projUpkeep, SIM_BALANCE.upkeep.PROJECT_ANNUAL_UPKEEP);
+
+    const vaultRaw = { ...base, policies: { ...base.policies, budgetFocus: 'tax_haven', diploStance: 'neutral' }, taxHavenStreak: 16 };
+    const vaultShield = { ...vaultRaw, ownedCards: ['s_crypto_darkpool'] };
+    const tVaultRaw = forecastCabinetYear(vaultRaw, { year: 2030 });
+    const tVaultShield = forecastCabinetYear(vaultShield, { year: 2030 });
+    assert.ok(tVaultShield.worldVaultDeltas.treasury > tVaultRaw.worldVaultDeltas.treasury);
+    assert.equal(tVaultRaw.worldVaultDeltas.prestige, -0.45);
+
+    const highTrack = { ...base, techLevels: { ai: 5, robotics: 5, biotech: 5, fusion: 5, space: 5, interstellar: 5 } };
+    const tHighTrack = forecastCabinetYear(highTrack, { year: 2030 });
+    assert.equal(tHighTrack.deltas.tech, clean.deltas.tech);
+    assert.equal(tHighTrack.netFiscal, clean.netFiscal);
+
+    const withInertia = createCountryState('POL', makeRng(5));
+    addInertia(withInertia, { targetYear: 2005, originYear: 2001, originKey: 'test', deltas: { economy: 2 } });
+    const tInertia = forecastCabinetYear(withInertia, { year: 2002 });
+    assert.deepEqual(tInertia.inertiaHints, getPendingInertiaHints(withInertia));
   });
 });

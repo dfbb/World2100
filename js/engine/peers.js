@@ -2,7 +2,7 @@
  * Peer-nation manager (3-4 full sim.js peer states):
  * - 2000-2026 history lock matching world_history.js with zero GDP/Pop/LE deviation
  * - Annual sim-v3.9 card drafting & strategic geopolitical actions via auto_agent.js
- * - Bidirectional sync of army/navy/intel/vassals/bloc/wonders into world.nations & world.geoState
+ * - Bidirectional sync of army/navy/intel/vassals/bloc/wonders into world.nations
  * - ZERO annexation death (never maps to 'annexed')
  * - 5-year lossless serialized CountryState snapshots (from 2026) plus pre-death (deathYear - 1) preservation
  * Strictly logic-only: zero DOM dependencies and zero hardcoded prose.
@@ -10,6 +10,7 @@
 
 import { makeRng } from '../rng.js';
 import { COUNTRIES_193 } from '../data/countries_193.js';
+import { clamp } from '../data/contracts.js';
 import { histVal } from '../data/world_history.js';
 import { SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
 import {
@@ -27,12 +28,6 @@ import {
 import { autoMaintainPolicies } from './auto_agent.js';
 
 const PEER_STRATEGIES = Object.freeze(['tech', 'balanced', 'military', 'tax_haven', 'diplomatic', 'utopia']);
-
-function clamp(val, min, max) {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return min;
-  return Math.max(min, Math.min(max, num));
-}
 
 function mapWorldStatusToDeathReason(status) {
   if (status === 'nuked' || status === 'submerged' || status === 'dissolved') return status;

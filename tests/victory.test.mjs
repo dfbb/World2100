@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ENDINGS } from '../js/data/endings.js';
+import { ENDINGS, BOTTOM_50_POP_ISO3 } from '../js/data/endings.js';
 import { SIM_BALANCE } from '../js/data/sim_design.js';
 import { VICTORY_AXES } from '../js/data/cards_112.js';
 import {
   checkPlayerSingularityUnlock,
   cloneVictoryAccumulator,
   createVictoryAccumulator,
+  evaluateEnding,
   evaluateVictory,
+  isBottom50Pop,
   recordAnnualVictoryLedger,
   scoreToGrade,
 } from '../js/engine/victory.js';
@@ -1073,4 +1075,122 @@ test('score fallback, margin overrides, lexicographical tie-break, and bit-exact
   assert.equal(snapRep.synBonus, 16.8);
   assert.equal(snapRep.legacyEndingId, 'star_pioneer');
   assert.deepEqual([...snapRep.subBadges], ['superhuman_island', 'agi_hegemon']);
+});
+
+function makeEndingBaseState(overrides = {}) {
+  return makeBaseState({
+    iso3: 'FRA',
+    initPop: 60_000_000,
+    pop: 62_000_000,
+    gdp: 3_000_000_000_000,
+    le: 80,
+    year: 2050,
+    treasury: 40,
+    cumulativeDebt: 20,
+    swissFund: 10,
+    economy: 55,
+    happiness: 55,
+    liberty: 60,
+    stability: 60,
+    tech: 55,
+    military: 50,
+    prestige: 55,
+    ecology: 55,
+    ...overrides,
+  });
+}
+
+test('bridges evaluateEnding to evaluateVictory, attaches victoryReport, and never emits annexed', () => {
+  assert.equal(BOTTOM_50_POP_ISO3.size, 50);
+
+  const annexedAttempt = evaluateEnding(makeEndingBaseState({ dead: true, deathReason: 'annexed' }), {});
+  assert.equal(annexedAttempt.id, 'dissolved');
+  assert.ok(annexedAttempt.victoryReport && typeof annexedAttempt.victoryReport === 'object');
+  assert.equal(annexedAttempt.victoryReport.legacyEndingId, 'dissolved');
+  assert.equal('shadow' in annexedAttempt.victoryReport.axisScores, false);
+
+  const miniHit = evaluateEnding(
+    makeEndingBaseState({ iso3: 'TUV', initPop: 9544, tech: 70 }),
+    { prosperityRanks: ['SGP', 'NOR', 'TUV', 'CHE', 'LUX'], powerRanks: ['USA', 'CHN'] },
+  );
+  assert.equal(miniHit.id, 'mini_juggernaut');
+  assert.ok(miniHit.victoryReport.overallScore >= 0 && miniHit.victoryReport.overallScore <= 100);
+
+  assert.equal(isBottom50Pop({ iso3: 'SGP', initPop: 4_027_887 }, {}), false);
+  const sgpRich = evaluateEnding(
+    makeEndingBaseState({ iso3: 'SGP', initPop: 4_027_887, happiness: 80 }),
+    { prosperityRank: 2, powerRank: 35 },
+  );
+  assert.notEqual(sgpRich.id, 'mini_juggernaut');
+  assert.equal(sgpRich.id, 'small_rich_paradise');
+
+  const largeNotMini = evaluateEnding(
+    makeEndingBaseState({ iso3: 'FRA', initPop: 60_000_000, happiness: 80 }),
+    { prosperityRank: 2, powerRank: 35 },
+  );
+  assert.notEqual(largeNotMini.id, 'mini_juggernaut');
+
+  const superIsland = evaluateEnding(
+    makeEndingBaseState({
+      iso3: 'ISL',
+      initPop: 281_205,
+      singularityTrack: 'superhuman',
+      singularityMult: 4,
+    }),
+    { powerRank: 18, prosperityRank: 12, singularityHolders: { agi: null, superhuman: 'ISL' } },
+  );
+  assert.equal(superIsland.id, 'superhuman_island');
+
+  const starWin = evaluateEnding(
+    makeEndingBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 165, stability: 75 }),
+    { powerRank: 1, singularityHolders: { agi: null, superhuman: null, starArk: 'FRA' } },
+  );
+  assert.equal(starWin.id, 'star_pioneer');
+  const starRunner = evaluateEnding(
+    makeEndingBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 165, stability: 75 }),
+    { powerRank: 1, singularityHolders: { agi: null, superhuman: null, starArk: 'USA' } },
+  );
+  assert.notEqual(starRunner.id, 'star_pioneer');
+  assert.equal(starRunner.id, 'century_superpower');
+
+  const nullEnding = evaluateEnding(null, null);
+  assert.equal(nullEnding.id, 'ordinary_century');
+  assert.deepEqual(nullEnding.subBadges, []);
+});
+
+test('reaches core collapse, singularity, hegemon, satire, and fallback endings cleanly with <= 2 subBadges', () => {
+  const scenarios = [
+    ['nuked', makeEndingBaseState({ dead: true, deathReason: 'nuked', wonders: new Set(['star_ark']) }), {}],
+    ['submerged', makeEndingBaseState({ dead: true, deathReason: 'submerged', iso3: 'TUV', initPop: 9544 }), {}],
+    ['dissolved', makeEndingBaseState({ dead: true, deathReason: 'dissolved' }), {}],
+    ['star_pioneer', makeEndingBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 150 }), { powerRank: 1, singularityHolders: { starArk: 'FRA' } }],
+    ['superhuman_island', makeEndingBaseState({ iso3: 'MLT', initPop: 390_000, singularityTrack: 'superhuman', singularityMult: 4 }), { powerRank: 15, singularityHolders: { superhuman: 'MLT' } }],
+    ['agi_hegemon', makeEndingBaseState({ iso3: 'USA', initPop: 282_000_000, singularityTrack: 'agi', singularityMult: 4 }), { powerRank: 2, singularityHolders: { agi: 'USA' } }],
+    ['cloud_republic', makeEndingBaseState({ iso3: 'TUV', initPop: 9544, seaLevelRisk: true, flags: new Set(['cloud_nation']) }), { prosperityRank: 40, powerRank: 150 }],
+    ['century_superpower', makeEndingBaseState({ stability: 70 }), { powerRank: 1, prosperityRank: 15 }],
+    ['iou_perpetual', makeEndingBaseState({ bankruptCount: 3, cumulativeDebt: 220 }), { powerRank: 70, prosperityRank: 90 }],
+    ['cyber_deity', makeEndingBaseState({ wonders: new Set(['ai_overlord']), happiness: 85, tech: 92, warsFought: 1 }), { powerRank: 12 }],
+    ['immortal_aristocracy', makeEndingBaseState({ wonders: new Set(['immortality']), le: 95, happiness: 60, tech: 92, warsFought: 1 }), { powerRank: 14 }],
+    ['orbital_ascension', makeEndingBaseState({ wonders: new Set(['space_elevator']), prestige: 80, tech: 92, warsFought: 1 }), { powerRank: 15 }],
+    ['fusion_utopia', makeEndingBaseState({ techLevels: { ai: 1, robotics: 1, biotech: 1, fusion: 4, space: 1, interstellar: 0 }, ecology: 75, economy: 75, tech: 98, warsFought: 1 }), { powerRank: 25 }],
+    ['commune_dreamer', makeEndingBaseState({ policies: { budgetFocus: 'welfare', diploStance: 'neutral', regimeTrack: 'commune' }, happiness: 68, warsFought: 1, victoryAcc: { years: 100, communeYears: 40 } }), { powerRank: 65, prosperityRank: 55 }],
+    ['ordinary_century', makeEndingBaseState({ warsFought: 1, bankruptCount: 0, stability: 55, happiness: 55, policies: { budgetFocus: 'balanced', diploStance: 'ally_bloc', regimeTrack: 'parliament' } }), { powerRank: 60, prosperityRank: 60 }],
+  ];
+
+  for (const [expectedId, st, world] of scenarios) {
+    const result = evaluateEnding(st, world);
+    assert.equal(result.id, expectedId, `scenario for ${expectedId} resolved to ${result.id}`);
+    assert.equal(result.titleKey, `ending.${expectedId}.title`);
+    assert.equal(result.summaryKey, `ending.${expectedId}.summary`);
+    assert.equal(result.keywords.length, 4);
+    assert.ok(result.victoryReport && typeof result.victoryReport === 'object');
+    assert.ok(Array.isArray(result.subBadges) && result.subBadges.length <= 2);
+    for (const badge of result.subBadges) {
+      assert.notEqual(badge.id, result.id);
+      assert.notEqual(badge.id, 'annexed');
+      assert.notEqual(badge.id, 'ordinary_century');
+      assert.notEqual(badge.tier, 'collapse');
+      assert.equal(badge.titleKey, `ending.${badge.id}.title`);
+    }
+  }
 });

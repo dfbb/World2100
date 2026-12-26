@@ -11,6 +11,8 @@ import {
   LANE_SYNERGIES,
 } from '../data/cards_112.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
+import { escapeHtml } from '../data/contracts.js';
+import { draftContextFor } from '../engine/world_sim.js';
 import {
   canDraftPillar,
   computeRerollCost,
@@ -44,15 +46,6 @@ const PILLAR_ICON_MAP = Object.freeze({
 
 const OVERLAY_STATES = new WeakMap();
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function formatNumCompact(val) {
   const n = Number(val ?? 0);
   if (!Number.isFinite(n)) return '0';
@@ -72,12 +65,7 @@ function resolveCardArtSrc(card) {
 }
 
 function resolvePlayerBlocId(st, world) {
-  const gs = world?.geoState;
-  if (gs && st?.iso3) {
-    const n = gs.nations?.find((item) => item?.iso3 === st.iso3);
-    if (n && n.blocId !== undefined) return n.blocId;
-  }
-  return st?.blocId ?? world?.nations?.[st?.iso3]?.blocId ?? null;
+  return draftContextFor(world, st).blocId;
 }
 
 function resolveCardReasonText(reason) {
@@ -452,7 +440,7 @@ export function buildBlocFounderModalHtml(vm) {
   const lang = getLang();
   const dir = getDir(lang);
   const blocId = pending.blocId || vm?.st?.blocId || '';
-  const blocObj = blocId ? vm?.world?.geoState?.blocs?.[blocId] : null;
+  const blocObj = blocId ? vm?.world?.blocs?.[blocId] : null;
   const blocLabel = blocId ? tBloc(blocObj || blocId).name : '';
   const cardName = pending.cardId ? tCard(pending.cardId).name : '';
 

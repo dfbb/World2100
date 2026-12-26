@@ -24,6 +24,7 @@ import {
   SINK_WONDERS,
 } from '../data/cards_112.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
+import { clamp, round2 } from '../data/contracts.js';
 
 const DRAFT = SIM_BALANCE.draft;
 const TIMELINE = SIM_BALANCE.timeline;
@@ -66,17 +67,6 @@ const PROGRESS_EPS = 1e-9;
 // Known catalog references derived from single-source-of-truth imports.
 const KNOWN_CARD_COUNT = CARDS_112.length;
 const KNOWN_SINK_WONDERS = new Set(Object.values(SINK_WONDERS));
-
-function clamp(value, min, max) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return min;
-  return Math.max(min, Math.min(max, num));
-}
-
-function round2(value) {
-  const rounded = Math.round(Number(value) * 100) / 100;
-  return rounded === 0 ? 0 : rounded;
-}
 
 function mapMetricKey(rawKey) {
   if (rawKey === 'swiss') return 'swissFund';
@@ -480,9 +470,12 @@ function applyCardEffects(st, card, year, opts = {}) {
       card.wonder_id === 'star_ark'
       && opts.world
       && typeof opts.world === 'object'
-      && opts.world.singularityStarArk == null
+      && opts.world.singularityHolders?.starArk == null
     ) {
-      opts.world.singularityStarArk = st.iso3 || opts.iso3 || 'PLAYER';
+      if (!opts.world.singularityHolders || typeof opts.world.singularityHolders !== 'object') {
+        opts.world.singularityHolders = { agi: null, superhuman: null, starArk: null };
+      }
+      opts.world.singularityHolders.starArk = st.iso3 || opts.iso3 || 'PLAYER';
       starArkClaimed = true;
     }
   }

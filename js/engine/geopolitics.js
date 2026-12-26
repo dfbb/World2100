@@ -13,6 +13,7 @@
  */
 
 import { COUNTRIES_193 } from '../data/countries_193.js';
+import { clamp, round2 } from '../data/contracts.js';
 import { SIM_BALANCE, SIM_BLOCS, SIM_BLOCS_BY_ID, GEO_LINKS } from '../data/sim_design.js';
 import { SINK_WONDERS } from '../data/cards_112.js';
 import { makeRng } from '../rng.js';
@@ -63,15 +64,18 @@ export const STRATEGIC_ACTION_IDS = Object.freeze([
 ]);
 
 let cachedWorldGeo = null;
+const WORLD_GEO_INTERNAL = new WeakMap();
 
-function clamp(v, lo, hi) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return lo;
-  return n < lo ? lo : (n > hi ? hi : n);
+/** Bind an internal geoState object to its owning public World without leaking a property. */
+export function bindWorldGeo(world, geoState) {
+  if (world && typeof world === 'object' && geoState && typeof geoState === 'object') {
+    WORLD_GEO_INTERNAL.set(world, geoState);
+  }
 }
 
-function round2(v) {
-  return Math.round(v * 100) / 100;
+/** Look up the internal geoState bound to a public World (engine-internal seam). */
+export function getBoundWorldGeo(world) {
+  return (world && typeof world === 'object') ? (WORLD_GEO_INTERNAL.get(world) ?? null) : null;
 }
 
 function round3(v) {
@@ -975,7 +979,7 @@ export function computeSphereGdp(geoState, idx) {
  * tech spillover, and naval/land trade-escort dividends.
  * Matches sim/geopolitics.py:576-597 and sim/engine.py:1081-1107.
  */
-export function computeVassalTributeAndOverext(geoState, idx, mods = {}, isProxyHeavy = false) {
+export function computeVassalTributeAndOverext(geoState, idx, mods = {}, isProxyHeavy = false, forces = null) {
   if (!isValidIdx(geoState, idx) || geoState.nations[idx].status !== 'active') {
     return {
       tribute: 0,
@@ -994,16 +998,17 @@ export function computeVassalTributeAndOverext(geoState, idx, mods = {}, isProxy
   const geo = getWorldGeo();
   const meta = geo.countries[idx];
   const n = geoState.nations[idx];
+  const effForces = forces && typeof forces === 'object' ? forces : n;
   const m = extractMods(mods);
   const rank = n.powerRank > 0 ? n.powerRank : meta.initPowerRank;
   const freeSlots = computeFreeVassalSlots(rank, m);
 
   const coastalPort = hasCoastalAccess(geoState, idx);
-  const navalDividend = (VS.NAVAL_TRADE_DIVIDEND > 0 && coastalPort && n.navy >= 45)
-    ? ((n.navy - 40) / 60) * VS.NAVAL_TRADE_DIVIDEND
+  const navalDividend = (VS.NAVAL_TRADE_DIVIDEND > 0 && coastalPort && effForces.navy >= 45)
+    ? ((effForces.navy - 40) / 60) * VS.NAVAL_TRADE_DIVIDEND
     : 0;
-  const landDividend = (VS.LAND_CORRIDOR_DIVIDEND > 0 && !meta.isIsland && n.army >= 48)
-    ? ((n.army - 42) / 58) * VS.LAND_CORRIDOR_DIVIDEND
+  const landDividend = (VS.LAND_CORRIDOR_DIVIDEND > 0 && !meta.isIsland && effForces.army >= 48)
+    ? ((effForces.army - 42) / 58) * VS.LAND_CORRIDOR_DIVIDEND
     : 0;
 
   const rawList = geoState.vassalsOf[idx] || [];

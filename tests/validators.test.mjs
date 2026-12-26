@@ -25,7 +25,7 @@ import {
   computeOptionVector,
   validateOptionBalance,
 } from '../scripts/validate_events.mjs';
-import { validateI18n } from '../scripts/validate_i18n.mjs';
+import { validateI18n, validateIndexHtmlParity } from '../scripts/validate_i18n.mjs';
 
 function makeLocalesClone() {
   return {
@@ -962,5 +962,26 @@ describe('validate_i18n.mjs', () => {
     } finally {
       fs.rmSync(tmpLocales, { recursive: true, force: true });
     }
+  });
+
+  it('validates index.html parity for bundle version, supported langs, and RTL set', () => {
+    const repoHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    assert.deepEqual(validateIndexHtmlParity(repoHtml), []);
+
+    const badVersion = repoHtml.replace('?v=20261206d', '?v=x');
+    const verErrors = validateIndexHtmlParity(badVersion);
+    assert.ok(verErrors.length > 0 && verErrors.some((e) => e.includes('?v=x')));
+
+    const missingOneVersion = repoHtml.replace('?v=20261206d', '');
+    const missingVerErrors = validateIndexHtmlParity(missingOneVersion);
+    assert.ok(missingVerErrors.some((e) => e.includes('expected 4') && e.includes('3')));
+
+    const missingKo = repoHtml.replace(", 'ko'", '');
+    const langErrors = validateIndexHtmlParity(missingKo);
+    assert.ok(langErrors.length > 0 && langErrors.some((e) => e.includes('ko')));
+
+    const badRtl = repoHtml.replace("resolved === 'ar'", "resolved === 'he'");
+    const rtlErrors = validateIndexHtmlParity(badRtl);
+    assert.ok(rtlErrors.length > 0 && rtlErrors.some((e) => /rtl/i.test(e)));
   });
 });

@@ -5,13 +5,12 @@
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { makeRng } from '../rng.js';
-import { createWorldState } from '../engine/world_sim.js';
+import { createWorldState, evaluateVictoryFor, evaluateEndingFor, isWorld, getWorldCtx } from '../engine/world_sim.js';
 import { POLICY_SLOTS, FACTION_PAIRS } from '../data/factions.js';
 import { SINGULARITY_WONDERS } from '../data/techs.js';
 import { PILLARS, CARDS_BY_ID, VICTORY_AXES } from '../data/cards_112.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
 import { evaluatePolicySynergies } from '../data/causal_graph.js';
-import { evaluateEnding } from '../data/endings.js';
 import { EVENTS_BY_ID } from '../data/events/index.js';
 import {
   METRIC_KEYS,
@@ -20,7 +19,6 @@ import {
 } from '../engine/sim.js';
 import { deriveCardMods, getDraftablePillars } from '../engine/card_draft.js';
 import { getWorldGeo, computeFreeVassalSlots } from '../engine/geopolitics.js';
-import { evaluateVictory } from '../engine/victory.js';
 import {
   buildCenturyReview,
   buildDetailedRankings,
@@ -38,7 +36,8 @@ import {
   getDir,
   biDiNum,
 } from '../i18n/index.js';
-import { isReducedMotion } from './era_themes.js';
+import { isReducedMotion, resolveEraTheme, NUCLEAR_WINTER_THEME_THRESHOLD } from './era_themes.js';
+import { escapeHtml } from '../data/contracts.js';
 import {
   renderSpriteHtml,
   renderMoodBadge,
@@ -174,15 +173,6 @@ function resolveEndRankState(st, override = null) {
     };
   }
   return endRankState;
-}
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function formatCompactNumber(num) {
@@ -684,17 +674,16 @@ function renderPolicyPopoverSlotHtml(st, slot, cardMods = null) {
 }
 
 function resolvePlayerGeoSummary(st, world, cardMods) {
-  const gs = world?.geoState || null;
   const geo = getWorldGeo();
   const pIdx = st?.iso3 ? geo.idxByIso3[st.iso3] : -1;
-  const pn = gs && pIdx >= 0 ? gs.nations?.[pIdx] : null;
-  const blocId = pn?.blocId ?? st?.blocId ?? world?.nations?.[st?.iso3]?.blocId ?? null;
-  const blocObj = blocId && gs?.blocs?.[blocId]?.active ? gs.blocs[blocId] : null;
+  const wn = world?.nations?.[st?.iso3] || null;
+  const blocId = wn?.blocId ?? st?.blocId ?? null;
+  const blocObj = blocId && world?.blocs?.[blocId]?.active ? world.blocs[blocId] : null;
   const isBlocLeader = Boolean(blocObj && pIdx >= 0 && blocObj.leaderIdx === pIdx);
-  const overlordIso3 = pn && pn.overlordIdx >= 0 ? (gs.nations[pn.overlordIdx]?.iso3 || null) : null;
-  const powerRank = Number(world?.powerRankMap?.[st?.iso3] ?? pn?.powerRank ?? st?.powerRank ?? 193);
-  const vassalCount = gs && pIdx >= 0
-    ? (gs.vassalsOf?.[pIdx] || []).filter((vi) => gs.nations[vi]?.status === 'active').length
+  const overlordIso3 = wn?.overlordIso3 ?? null;
+  const powerRank = Number(world?.powerRankMap?.[st?.iso3] ?? wn?.powerRank ?? st?.powerRank ?? 193);
+  const vassalCount = wn && Number.isFinite(Number(wn.vassalCount))
+    ? Number(wn.vassalCount)
     : countCollectionEntries(st?.vassals);
   const freeVassalSlots = computeFreeVassalSlots(powerRank, cardMods?.mods || {});
   const wondersCount = countCollectionEntries(st?.wonders);
@@ -859,15 +848,7 @@ function safeEvaluateVictorySnapshot(st, world, cardMods = null) {
   if (!st || typeof st !== 'object') return null;
   try {
     const mods = cardMods || deriveCardMods(st.ownedCards || []);
-    const geoArg = world?.geoState
-      ? {
-          ...world.geoState,
-          blocRankings: Array.isArray(world.blocRankings) ? world.blocRankings : undefined,
-          singularityHolders: world.singularityHolders || {},
-          singularityStarArk: world.singularityStarArk ?? world.geoState.singularityStarArk ?? null,
-        }
-      : null;
-    return evaluateVictory(st, st.victoryAcc || null, mods, geoArg);
+    return evaluateVictoryFor(world, st, { cardMods: mods });
   } catch {
     return st?.lastVictorySnapshot || st?.victorySnapshot || null;
   }
@@ -2269,6 +2250,19 @@ function renderAdvisorPopoverHtml(st, advisorData, activeRole = null) {
   );
 }
 
+function deriveGameHudContext(st, world) {
+  const year = Number(st.year ?? 2000);
+  const nuclearWinter = Number(world.nuclearWinter ?? 0);
+  const eraNum = Number(resolveEraTheme(year, 0).slice(4)) || 1;
+  const isNuclearWinter = resolveEraTheme(year, nuclearWinter) === 'era-nuclear';
+  const eraKey = isNuclearWinter ? 'era.nuclear' : `era.${eraNum}`;
+  const eraSpriteKey = isNuclearWinter ? 'war_flame' : `era_${eraNum}`;
+  const regimeKey = st.policies?.regimeTrack || 'parliament';
+  const worldCtx = isWorld(world) ? getWorldCtx(world, st.iso3) : { year, globalNuclearWinter: nuclearWinter };
+  const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
+  return { year, nuclearWinter, eraNum, isNuclearWinter, eraKey, eraSpriteKey, regimeKey, worldCtx, debtRatioPct };
+}
+
 function renderGameScreen(vm, opts = {}) {
   const st = vm.st;
   const world = vm.world || {};
@@ -2276,16 +2270,9 @@ function renderGameScreen(vm, opts = {}) {
   const dir = getDir(lang);
   const runKey = buildGameRunKey(vm, lang, dir);
   const country = countryName(st.iso2 || st.iso3, lang);
-  const year = Number(st.year ?? 2000);
-  const nuclearWinter = Number(world.nuclearWinter ?? 0);
-  const eraNum = year < 2026 ? 1 : (year < 2060 ? 2 : 3);
-  const eraKey = nuclearWinter >= 20 ? 'era.nuclear' : `era.${eraNum}`;
-  const eraSpriteKey = nuclearWinter >= 20 ? 'war_flame' : `era_${eraNum}`;
-  const regimeKey = st.policies?.regimeTrack || 'parliament';
+  const { year, nuclearWinter, eraNum, eraKey, eraSpriteKey, regimeKey, worldCtx, debtRatioPct } = deriveGameHudContext(st, world);
   const powerRank = Number(world.powerRankMap?.[st.iso3] ?? st.powerRank ?? 193);
   const prospRank = Number(world.prosperityRankMap?.[st.iso3] ?? st.prosperityRank ?? 193);
-  const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
-  const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
   const reduced = vm.reducedMotion !== undefined ? Boolean(vm.reducedMotion) : isReducedMotion();
   const fxEnabled = vm.fxEnabled !== false;
   const sfxEnabled = vm.sfxEnabled !== undefined ? Boolean(vm.sfxEnabled) : isSfxEnabled();
@@ -2475,7 +2462,7 @@ function renderEndSummaryStrip(fullRankings, world, lang) {
     '<div class="end-summary-strip" role="region">'
     + `<span class="pill-badge end-sum-pill"><bdi dir="ltr" data-num-key="endSurvived" data-num-fmt="summary_survived" data-num-target="${fullRankings.totalActive}">${escapeHtml(t('end.summary_survived', { active: fullRankings.totalActive }))}</bdi></span>`
     + `<span class="pill-badge end-sum-pill${fullRankings.totalFallen > 0 ? ' pill-badge--warn' : ''}"><bdi dir="ltr" data-num-key="endFallen" data-num-fmt="summary_fallen" data-num-target="${fullRankings.totalFallen}">${escapeHtml(t('end.summary_fallen', { fallen: fullRankings.totalFallen }))}</bdi></span>`
-    + `<span class="pill-badge end-sum-pill${nucLevel >= 20 ? ' pill-badge--danger' : ''}"><bdi dir="ltr" data-num-key="endNuclear" data-num-fmt="summary_nuclear" data-num-target="${nucLevel}">${escapeHtml(t('end.summary_nuclear', { level: nucLevel }))}</bdi></span>`
+    + `<span class="pill-badge end-sum-pill${nucLevel >= NUCLEAR_WINTER_THEME_THRESHOLD ? ' pill-badge--danger' : ''}"><bdi dir="ltr" data-num-key="endNuclear" data-num-fmt="summary_nuclear" data-num-target="${nucLevel}">${escapeHtml(t('end.summary_nuclear', { level: nucLevel }))}</bdi></span>`
     + `<span class="pill-badge end-sum-pill">${escapeHtml(t('end.summary_singularity', { holders: holderStr }))}</span>`
     + `<span class="pill-badge end-sum-pill"><bdi dir="ltr" data-num-key="endContinentRank" data-num-fmt="summary_continent_rank" data-num-target="${fullRankings.continentRank}" data-num-total="${fullRankings.continentTotal}">${escapeHtml(t('end.summary_continent_rank', { rank: fullRankings.continentRank, total: fullRankings.continentTotal }))}</bdi></span>`
     + `<span class="pill-badge end-sum-pill"><bdi dir="ltr" data-num-key="endSizePct" data-num-fmt="summary_size_pct" data-num-target="${fullRankings.sizeGroupPercentile}">${escapeHtml(t('end.summary_size_pct', { pct: fullRankings.sizeGroupPercentile }))}</bdi></span>`
@@ -2739,15 +2726,16 @@ function renderEndScreen(vm) {
   const dir = getDir(lang);
   const country = countryName(st.iso2 || st.iso3, lang);
   const year = Number(st.year ?? 2100);
-  const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year };
-  const ending = vm.ending || evaluateEnding(st, worldCtx);
+  const worldCtx = isWorld(world) ? getWorldCtx(world, st.iso3) : { year };
+  const ending = vm.ending || evaluateEndingFor(world, st);
   const powerRank = Number(world.powerRankMap?.[st.iso3] ?? st.powerRank ?? 193);
   const prospRank = Number(world.prosperityRankMap?.[st.iso3] ?? st.prosperityRank ?? 193);
   const observer = t(`dossier.registrar.${(year + st.iso3.charCodeAt(0)) % REGISTRAR_COUNT}`);
   const rankState = resolveEndRankState(st, vm.endRankState);
 
+  const resolveName = (c) => countryName(c.iso2, lang);
   const review = buildCenturyReview(st, world, peers, ending);
-  const fullRankings = buildDetailedRankings(world, st, peers, { sortBy: rankState.sortBy, lang });
+  const fullRankings = buildDetailedRankings(world, st, peers, { sortBy: rankState.sortBy, resolveName });
   const isUnfiltered = rankState.continent === 'all' && rankState.status === 'all' && !String(rankState.query || '').trim();
   const filteredRankings = isUnfiltered
     ? fullRankings
@@ -2756,7 +2744,7 @@ function renderEndScreen(vm) {
         continent: rankState.continent,
         status: rankState.status,
         query: rankState.query,
-        lang,
+        resolveName,
       });
 
   const reasonText = st.dead
@@ -3129,7 +3117,7 @@ function applyAdvisorPopoverDom(appEl, uiState, safeNext, advisorDataOverride = 
   if (!advisorData && st) {
     const year = Number(st.year ?? 2000);
     const nuclearWinter = Number(world.nuclearWinter ?? 0);
-    const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
+    const worldCtx = isWorld(world) ? getWorldCtx(world, st.iso3) : { year, globalNuclearWinter: nuclearWinter };
     advisorData = computeCabinetAdviceForVm(st, world, worldCtx);
     if (uiState) uiState.lastAdvisorData = advisorData;
   }
@@ -3151,19 +3139,16 @@ function setActivePolicyMenu(appEl, uiState, nextMenu, { manageAutoPause = true,
 
   if (safeNext) {
     if (!hadMenu && manageAutoPause) {
-      actions.onAutoPauseAcquire?.('policy-popover', { silent });
+      actions.onOverlayOpen?.('policy-popover', { silent });
     }
     if (uiState.activeAdvisorRole) {
       uiState.activeAdvisorRole = null;
       applyAdvisorPopoverDom(appEl, uiState, null);
-      if (manageAutoPause) {
-        actions.onAutoPauseRelease?.('advisor-popover', { silent });
-      }
     }
     return false;
   }
   if (hadMenu && manageAutoPause) {
-    return Boolean(actions.onAutoPauseRelease?.('policy-popover', { silent }));
+    return Boolean(actions.onOverlayClose?.('policy-popover', { silent }));
   }
   return false;
 }
@@ -3181,19 +3166,16 @@ function setActiveAdvisorRole(appEl, uiState, nextRole, { manageAutoPause = true
 
   if (safeNext) {
     if (!hadAdvisor && manageAutoPause) {
-      actions.onAutoPauseAcquire?.('advisor-popover', { silent });
+      actions.onOverlayOpen?.('advisor-popover', { silent });
     }
     if (uiState.activePolicyMenu) {
       uiState.activePolicyMenu = null;
       applyPolicyMenuDom(appEl, null);
-      if (manageAutoPause) {
-        actions.onAutoPauseRelease?.('policy-popover', { silent });
-      }
     }
     return false;
   }
   if (hadAdvisor && manageAutoPause) {
-    return Boolean(actions.onAutoPauseRelease?.('advisor-popover', { silent }));
+    return Boolean(actions.onOverlayClose?.('advisor-popover', { silent }));
   }
   return false;
 }
@@ -3273,7 +3255,7 @@ function teardownGameUi(appEl) {
   const uiState = GAME_UI_STATES.get(appEl);
   if (!uiState) return false;
   let didResume = false;
-  const releaseFn = uiState.actionsRef?.current?.onAutoPauseRelease;
+  const releaseFn = uiState.actionsRef?.current?.onOverlayClose;
   if (uiState.activePolicyMenu) {
     uiState.activePolicyMenu = null;
     if (typeof releaseFn === 'function' && releaseFn('policy-popover', { silent: true }) === true) {
@@ -3586,7 +3568,7 @@ function bindGameScreenDelegation(appEl, uiState) {
         const menuAnchor = appEl.querySelector?.(`[data-policy-menu="${ctrl.slot}"]`) || liveAnchor;
         triggerAnimClass(uiState, menuAnchor, 'anim-pop', 320);
         showOfficialBubble(appEl, modalRoot, model, 'confirm', menuAnchor, uiState.vmRef.current);
-        if (hadMenu) actions.onAutoPauseRelease?.('policy-popover');
+        if (hadMenu) actions.onOverlayClose?.('policy-popover');
         return;
       }
 
@@ -3629,9 +3611,9 @@ function bindGameScreenDelegation(appEl, uiState) {
         if (hadPolicy) {
           uiState.activePolicyMenu = null;
           applyPolicyMenuDom(appEl, null);
-          actions.onAutoPauseRelease?.('policy-popover', { silent: true });
+          actions.onOverlayClose?.('policy-popover', { silent: true });
         }
-        if (hadAdvisor) actions.onAutoPauseRelease?.('advisor-popover', { silent: true });
+        if (hadAdvisor) actions.onOverlayClose?.('advisor-popover', { silent: true });
         hideOfficialBubble(appEl, false);
         return;
       }
@@ -3687,7 +3669,7 @@ function bindGameScreenDelegation(appEl, uiState) {
       if (cardAnchor) triggerAnimClass(uiState, cardAnchor, 'anim-pop', 320);
       const bubbleModel = openRole && model.role !== openRole ? { ...model, role: openRole } : model;
       showOfficialBubble(appEl, modalRoot, bubbleModel, 'confirm', cardAnchor, uiState.vmRef.current);
-      if (hadAdvisor) actions.onAutoPauseRelease?.('advisor-popover');
+      if (hadAdvisor) actions.onOverlayClose?.('advisor-popover');
       return;
     }
 
@@ -3714,12 +3696,12 @@ function bindGameScreenDelegation(appEl, uiState) {
         if (hadPolicy) {
           uiState.activePolicyMenu = null;
           applyPolicyMenuDom(appEl, null);
-          actions.onAutoPauseRelease?.('policy-popover', { silent: true });
+          actions.onOverlayClose?.('policy-popover', { silent: true });
         }
         if (hadAdvisor) {
           uiState.activeAdvisorRole = null;
           applyAdvisorPopoverDom(appEl, uiState, null);
-          actions.onAutoPauseRelease?.('advisor-popover', { silent: true });
+          actions.onOverlayClose?.('advisor-popover', { silent: true });
         }
         uiState.hoveredTarget = null;
         clearTouchArm(appEl, uiState);
@@ -3733,12 +3715,12 @@ function bindGameScreenDelegation(appEl, uiState) {
         if (hadPolicy) {
           uiState.activePolicyMenu = null;
           applyPolicyMenuDom(appEl, null);
-          actions.onAutoPauseRelease?.('policy-popover', { silent: true });
+          actions.onOverlayClose?.('policy-popover', { silent: true });
         }
         if (hadAdvisor) {
           uiState.activeAdvisorRole = null;
           applyAdvisorPopoverDom(appEl, uiState, null);
-          actions.onAutoPauseRelease?.('advisor-popover', { silent: true });
+          actions.onOverlayClose?.('advisor-popover', { silent: true });
         }
         uiState.hoveredTarget = null;
         clearTouchArm(appEl, uiState);
@@ -3970,7 +3952,9 @@ function patchSceneBanner(doc, appEl, uiState, vm, st, worldCtx, country, reduce
   const latest = resolveLatestSceneEvent(vm, st);
 
   if (!latest) {
-    const svgStageSig = `svg:${Math.round(Number(st.year ?? 2000) < 2026 ? 1 : (Number(st.year ?? 2000) < 2060 ? 2 : 3))}:${Number(worldCtx?.globalNuclearWinter ?? 0) >= 20 ? 1 : 0}:${Math.round(Number(st.le ?? 70))}`;
+    const svgYear = Number(st.year ?? 2000);
+    const svgWinter = Number(worldCtx?.globalNuclearWinter ?? 0);
+    const svgStageSig = `svg:${resolveEraTheme(svgYear, 0).slice(4)}:${resolveEraTheme(svgYear, svgWinter) === 'era-nuclear' ? 1 : 0}:${Math.round(Number(st.le ?? 70))}`;
     if (uiState.lastSceneStageSig !== svgStageSig || stageEl.querySelector?.('.scene-banner-art')) {
       stageEl.innerHTML = renderSceneBannerSVG(st, worldCtx);
       uiState.lastSceneStageSig = svgStageSig;
@@ -4307,6 +4291,16 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
 
   const uiState = getOrCreateGameUiState(appEl, actions, vm, modalRoot);
   let didResume = false;
+  if (typeof vm.overlayOpen === 'function') {
+    if (uiState.activePolicyMenu && !vm.overlayOpen('policy-popover')) {
+      uiState.activePolicyMenu = null;
+      applyPolicyMenuDom(appEl, null);
+    }
+    if (uiState.activeAdvisorRole && !vm.overlayOpen('advisor-popover')) {
+      uiState.activeAdvisorRole = null;
+      applyAdvisorPopoverDom(appEl, uiState, null);
+    }
+  }
   if (vm.awaitChoice) {
     if (uiState.activePolicyMenu && setActivePolicyMenu(appEl, uiState, null, { silent: true })) {
       didResume = true;
@@ -4323,14 +4317,7 @@ export function patchGameScreen(appEl, modalRoot, vm, actions = {}) {
   const dir = getDir(lang);
   const runKey = buildGameRunKey(effectiveVm, lang, dir);
   const country = countryName(st.iso2 || st.iso3, lang);
-  const year = Number(st.year ?? 2000);
-  const nuclearWinter = Number(world.nuclearWinter ?? 0);
-  const eraNum = year < 2026 ? 1 : (year < 2060 ? 2 : 3);
-  const eraKey = nuclearWinter >= 20 ? 'era.nuclear' : `era.${eraNum}`;
-  const eraSpriteKey = nuclearWinter >= 20 ? 'war_flame' : `era_${eraNum}`;
-  const regimeKey = st.policies?.regimeTrack || 'parliament';
-  const worldCtx = typeof world.getWorldCtx === 'function' ? world.getWorldCtx(st.iso3) : { year, globalNuclearWinter: nuclearWinter };
-  const debtRatioPct = Math.round((Number(st.cumulativeDebt ?? 0) / ANNUAL_REVENUE_BASE) * 100);
+  const { year, nuclearWinter, eraNum, eraKey, eraSpriteKey, regimeKey, worldCtx, debtRatioPct } = deriveGameHudContext(st, world);
   const reduced = effectiveVm.reducedMotion !== undefined ? Boolean(effectiveVm.reducedMotion) : isReducedMotion();
   const fxEnabled = effectiveVm.fxEnabled !== false;
   const sfxEnabled = effectiveVm.sfxEnabled !== undefined ? Boolean(effectiveVm.sfxEnabled) : isSfxEnabled();
@@ -4679,8 +4666,8 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
     const mountWorld = effectiveVm.world || {};
     const mountYear = Number(effectiveVm.st.year ?? 2000);
     const mountWinter = Number(mountWorld.nuclearWinter ?? 0);
-    const mountWorldCtx = typeof mountWorld.getWorldCtx === 'function'
-      ? mountWorld.getWorldCtx(effectiveVm.st.iso3)
+    const mountWorldCtx = isWorld(mountWorld)
+      ? getWorldCtx(mountWorld, effectiveVm.st.iso3)
       : { year: mountYear, globalNuclearWinter: mountWinter };
     const advisorData = computeCabinetAdviceForVm(effectiveVm.st, mountWorld, mountWorldCtx);
     const shakeFlags = syncAdvisorShakeState(uiState.advisorShakeMap, advisorData.byRole, mountYear);
@@ -4835,22 +4822,6 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
         actions.onSpendSwiss?.();
       };
     }
-    const ubiBtn = appEl.querySelector('[data-action="enact-ubi"]');
-    if (ubiBtn) {
-      ubiBtn.onclick = () => {
-        if (ubiBtn.getAttribute?.('aria-disabled') === 'true') return;
-        actions.onEnactUbi?.();
-      };
-    }
-    const rushBtn = appEl.querySelector('[data-action="rush-project"]');
-    if (rushBtn) {
-      rushBtn.onclick = () => {
-        if (rushBtn.getAttribute?.('aria-disabled') === 'true') return;
-        actions.onRushProject?.(
-          typeof rushBtn.getBoundingClientRect === 'function' ? rushBtn.getBoundingClientRect() : null,
-        );
-      };
-    }
     for (const qBtn of appEl.querySelectorAll('[data-quick-policy-slot]')) {
       qBtn.onclick = () => {
         if (qBtn.getAttribute?.('aria-disabled') === 'true') return;
@@ -4858,15 +4829,6 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
         const val = qBtn.dataset.quickPolicyValue;
         if (!slot || !val || vm.st?.policies?.[slot] === val) return;
         actions.onSwitchPolicy?.(slot, val);
-      };
-    }
-    for (const techBtn of appEl.querySelectorAll('[data-upgrade-tech]')) {
-      techBtn.onclick = () => {
-        if (techBtn.getAttribute?.('aria-disabled') === 'true') return;
-        actions.onUpgradeTech?.(
-          techBtn.dataset.upgradeTech,
-          typeof techBtn.getBoundingClientRect === 'function' ? techBtn.getBoundingClientRect() : null,
-        );
       };
     }
     for (const appBtn of appEl.querySelectorAll('[data-appease-faction]')) {
@@ -4910,7 +4872,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
         continent: rankState.continent,
         status: rankState.status,
         query: rankState.query,
-        lang,
+        resolveName: (c) => countryName(c.iso2, lang),
       });
       const { countText, total } = computeVisibleRankingSlice(res, rankState);
       const wrapEl = appEl.querySelector('#end-ranking-table-wrap');
@@ -4981,7 +4943,7 @@ export function renderApp(appEl, modalRoot, fxRoot, vm, actions = {}) {
           continent: rankState.continent,
           status: rankState.status,
           query: '',
-          lang: getLang(),
+          resolveName: (c) => countryName(c.iso2, getLang()),
         });
         if (probe.playerIndex < 0) {
           rankState.continent = 'all';

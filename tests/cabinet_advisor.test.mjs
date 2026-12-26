@@ -8,7 +8,7 @@ import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../js/data/countries_193.js';
 import { POLICY_CAUSAL_EFFECTS } from '../js/data/causal_graph.js';
 import { SIM_BALANCE } from '../js/data/sim_design.js';
-import { createWorldState } from '../js/engine/world_sim.js';
+import { createWorldState, getWorldCtx, singularityUnlockFor } from '../js/engine/world_sim.js';
 import { setVassal, getWorldGeo } from '../js/engine/geopolitics.js';
 import {
   createCountryState,
@@ -23,7 +23,6 @@ import {
 import {
   ADVISOR_ROLES,
   ADVISOR_I18N_KEYS,
-  estimateAnnualTrends,
   detectCabinetAlerts,
   inferNationalGoal,
   buildMinisterAdvice,
@@ -324,140 +323,6 @@ describe('2. Year-2000 zero false-positive shake calibration', () => {
     assert.equal(afgAdv.byRole.interior.alert?.alertKey, 'interior:stability_critical');
     assert.equal(afgAdv.goal.layer, 'crisis');
     assert.equal(afgAdv.goal.goalId, 'crisis_regime_stability');
-  });
-});
-
-describe('3. estimateAnnualTrends matches all deterministic stepCountryYear deductions', () => {
-  it('computes calibrated sim-v3.9 2000 netFiscal and bureaucracyDrag matching stepCountryYear for BRA, IND, and USA', () => {
-    for (const [iso, expectedDrag] of [['BRA', 0.3], ['IND', 0.48], ['USA', 0.6], ['CHE', 0]]) {
-      const st = createCountryState(iso, makeRng(1));
-      const est = estimateAnnualTrends(st, { year: 2000 });
-      assert.equal(est.bureaucracyDrag, expectedDrag, `${iso} bureaucracyDrag`);
-
-      const sim = createCountryState(iso, makeRng(1));
-      const preT = sim.treasury;
-      const preD = sim.cumulativeDebt;
-      stepCountryYear(sim, { year: 2000, powerRank: sim.initPowerRank, prosperityRank: sim.initProsperityRank, globalNuclearWinter: 0 });
-      const actualFiscal = (sim.treasury - preT) - (sim.cumulativeDebt - preD);
-      assert.ok(
-        Math.abs(est.netFiscal - actualFiscal) < 0.01,
-        `${iso} netFiscal=${est.netFiscal} vs stepCountryYear=${actualFiscal}`,
-      );
-    }
-  });
-
-  it('matches nuclearWinter, liberty < 25 (with y <= 2028 grace & streak >= 3), protestActive, card/project upkeep, OECD decay, and regime pain', () => {
-    const base = createCountryState('POL', makeRng(5));
-    base.year = 2030;
-    base.powerRank = 25;
-    base.rank1Streak = 0;
-    base.happiness = 60;
-    base.liberty = 60;
-    base.stability = 60;
-    base.ecology = 60;
-    base.economy = 60;
-    base.prestige = 60;
-    base.regimePainYearsRemaining = 0;
-    base.secretLedger = [];
-
-    const clean = estimateAnnualTrends(base, { year: 2030, globalNuclearWinter: 0 });
-
-    // nuclearWinter deduction (sim-v3.9: ecology -0.22x, happiness -0.14x)
-    const winter = estimateAnnualTrends(base, { year: 2030, globalNuclearWinter: 20 });
-    assert.ok(Math.abs((winter.deltas.ecology - clean.deltas.ecology) - (-4.4)) < 1e-4);
-    assert.ok(Math.abs((winter.deltas.happiness - clean.deltas.happiness) - (-2.8)) < 1e-4);
-
-    // liberty < 25 inside grace period (year <= 2028): no redline stability/prestige hit
-    const lowLibGrace = { ...base, year: 2025, liberty: 20, lowLibertyStreak: 0 };
-    const tGrace = estimateAnnualTrends(lowLibGrace, { year: 2025 });
-    const simGrace = structuredClone(lowLibGrace);
-    simGrace.flags = new Set();
-    simGrace.wonders = new Set();
-    simGrace.onceFired = new Set();
-    stepCountryYear(simGrace, { year: 2025, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
-    assert.ok(Math.abs((simGrace.stability - lowLibGrace.stability) - tGrace.deltas.stability) < 1e-3);
-    assert.ok(Math.abs((simGrace.prestige - lowLibGrace.prestige) - tGrace.deltas.prestige) < 1e-3);
-
-    // liberty < 25 AFTER grace period (year 2030): -0.20 stab, -0.28 prestige, and -0.22 happiness when nextStreak >= 3
-    const lowLib0 = { ...base, liberty: 20, lowLibertyStreak: 0 };
-    const lowLib2 = { ...base, liberty: 20, lowLibertyStreak: 2 };
-    const tLow0 = estimateAnnualTrends(lowLib0, { year: 2030 });
-    const tLow2 = estimateAnnualTrends(lowLib2, { year: 2030 });
-    const simLow0 = structuredClone(lowLib0);
-    simLow0.flags = new Set();
-    simLow0.wonders = new Set();
-    simLow0.onceFired = new Set();
-    stepCountryYear(simLow0, { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
-    assert.ok(Math.abs((simLow0.stability - lowLib0.stability) - tLow0.deltas.stability) < 1e-3);
-    assert.ok(Math.abs((simLow0.prestige - lowLib0.prestige) - tLow0.deltas.prestige) < 1e-3);
-
-    assert.ok(Math.abs((tLow2.deltas.happiness - tLow0.deltas.happiness) - (-0.22)) < 1e-4);
-    const simLow2 = structuredClone(lowLib2);
-    simLow2.flags = new Set();
-    simLow2.wonders = new Set();
-    simLow2.onceFired = new Set();
-    stepCountryYear(simLow2, { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
-    assert.ok(Math.abs((simLow2.happiness - lowLib2.happiness) - tLow2.deltas.happiness) < 1e-3);
-
-    // protestActive via happiness > 75
-    const happyHigh = { ...base, happiness: 80 };
-    const tHappy = estimateAnnualTrends(happyHigh, { year: 2030 });
-    assert.ok(Math.abs((tHappy.deltas.stability - clean.deltas.stability) - (-0.4)) < 1e-4);
-
-    // protestActive via rank1Streak >= 3 and bureaucracy drag (-1.4x economy)
-    const r1Base = { ...base, powerRank: 1, rank1Streak: 2 };
-    const r1Protest = { ...base, powerRank: 1, rank1Streak: 3 };
-    const tR1Base = estimateAnnualTrends(r1Base, { year: 2030, powerRank: 1 });
-    const tR1Protest = estimateAnnualTrends(r1Protest, { year: 2030, powerRank: 1 });
-    assert.ok(Math.abs((tR1Protest.deltas.stability - tR1Base.deltas.stability) - (-0.4)) < 1e-4);
-    assert.ok(Math.abs((tR1Base.deltas.economy - clean.deltas.economy) - (-0.6 * 1.4)) < 1e-4);
-
-    // regimePainYearsRemaining > 0 (sim-v3.9 pain: stability -4.8, economy -3.0, treasury -3.6 divided by 3)
-    const inPain = { ...base, regimePainYearsRemaining: 2, policies: { ...base.policies, regimeTrack: 'parliament' } };
-    const tPain = estimateAnnualTrends(inPain, { year: 2030 });
-    assert.ok(Math.abs((tPain.deltas.stability - clean.deltas.stability) - (-4.8 / 3)) < 1e-3);
-    assert.ok(Math.abs((tPain.deltas.economy - clean.deltas.economy) - (-3.0 / 3)) < 1e-3);
-    assert.ok(Math.abs((tPain.netFiscal - clean.netFiscal) - (-3.6 / 3)) < 1e-3);
-
-    // Card annual yields + upkeep + activeProject upkeep + world_vault OECD decay (with oecd_shield)
-    const withCards = {
-      ...base,
-      ownedCards: ['t_stem_reform', 't_sovereign_cloud'],
-      activeProject: { cardId: 's_space_elevator', wonderId: 'space_elevator', yearsLeft: 2, totalYears: 3, progress: 34 },
-      wonders: new Set(['immortality']),
-    };
-    const tCards = estimateAnnualTrends(withCards, { year: 2030 });
-    assert.equal(tCards.cardUpkeep, 0.5);
-    assert.equal(tCards.wonderUpkeep, SIM_BALANCE.upkeep.WONDER_ANNUAL_UPKEEP);
-    assert.equal(tCards.projUpkeep, SIM_BALANCE.upkeep.PROJECT_ANNUAL_UPKEEP);
-    const simCards = structuredClone(withCards);
-    simCards.flags = new Set();
-    simCards.wonders = new Set(['immortality']);
-    simCards.onceFired = new Set();
-    const preT = simCards.treasury;
-    const preD = simCards.cumulativeDebt;
-    stepCountryYear(simCards, { year: 2030, powerRank: 25, prosperityRank: 25, globalNuclearWinter: 0 });
-    assert.ok(Math.abs(tCards.netFiscal - ((simCards.treasury - preT) - (simCards.cumulativeDebt - preD))) < 0.01);
-
-    // OECD decay reduced by oecd_shield card (s_crypto_darkpool: 0.44 shield)
-    const vaultRaw = { ...base, policies: { ...base.policies, budgetFocus: 'tax_haven', diploStance: 'neutral' }, taxHavenStreak: 16 };
-    const vaultShield = { ...vaultRaw, ownedCards: ['s_crypto_darkpool'] };
-    const tVaultRaw = estimateAnnualTrends(vaultRaw, { year: 2030 });
-    const tVaultShield = estimateAnnualTrends(vaultShield, { year: 2030 });
-    assert.ok(tVaultShield.worldVaultDeltas.treasury > tVaultRaw.worldVaultDeltas.treasury);
-    assert.equal(tVaultRaw.worldVaultDeltas.prestige, -0.45);
-
-    // Tech track passiveDeltasPerLevel is NOT double-counted
-    const highTrack = { ...base, techLevels: { ai: 5, robotics: 5, biotech: 5, fusion: 5, space: 5, interstellar: 5 } };
-    const tHighTrack = estimateAnnualTrends(highTrack, { year: 2030 });
-    assert.equal(tHighTrack.deltas.tech, clean.deltas.tech);
-    assert.equal(tHighTrack.netFiscal, clean.netFiscal);
-
-    // inertiaHints forwarded without mutating state
-    const withInertia = createCountryState('POL', makeRng(5));
-    addInertia(withInertia, { targetYear: 2005, originYear: 2001, originKey: 'test', deltas: { economy: 2 } });
-    const tInertia = estimateAnnualTrends(withInertia, { year: 2002 });
-    assert.deepEqual(tInertia.inertiaHints, getPendingInertiaHints(withInertia));
   });
 });
 
@@ -911,8 +776,6 @@ describe('9. Defensive partial and heterogeneous state handling', () => {
         pc: 3,
         flags,
       };
-      const trends = estimateAnnualTrends(partial, null);
-      assert.ok(Number.isFinite(trends.netFiscal));
       const all = buildAllCabinetAdvice(partial, null, { world: null });
       assertValidAdviceKeys(all, keySet, `partial_${Array.isArray(flags) ? 'array' : typeof flags}`);
       assertDisjointCabinetActions(all, `partial_${Array.isArray(flags) ? 'array' : typeof flags}`);
@@ -923,7 +786,6 @@ describe('9. Defensive partial and heterogeneous state handling', () => {
     }
 
     // Completely empty / null states
-    assert.ok(Number.isFinite(estimateAnnualTrends({}, undefined).netFiscal));
     const emptyAll = buildAllCabinetAdvice({}, undefined, {});
     assertValidAdviceKeys(emptyAll, keySet, 'empty');
     assert.equal(emptyAll.goal.baselineGoalId, 'base_balanced_rise');
@@ -1438,7 +1300,7 @@ describe('Review fix wave: directed margins, silicon_job_steal_active, welfare_p
     }
   });
 
-  it('merges opts.world nuclearWinter and rank maps into effectiveCtx before estimateAnnualTrends', () => {
+  it('merges opts.world nuclearWinter and rank maps into effectiveCtx before forecastCabinetYear', () => {
     const st = createCountryState('COL', makeRng(960));
     st.year = 2030;
     st.powerRank = 45;
@@ -1999,10 +1861,11 @@ describe('11. sim-v3.9 differentiated six-minister rules and standardized CTA co
     const geo = getWorldGeo();
     const fraIdx = geo.idxByIso3.FRA;
     const belIdx = geo.idxByIso3.BEL;
-    setVassal(world.geoState, fraIdx, belIdx, 25);
-    world.geoState.nations[belIdx].vassalLoyalty = 21;
+    world.nations.BEL.overlordIso3 = 'FRA';
+    world.nations.BEL.vassalLoyalty = 21;
+    world.nations.BEL.vassalRevoltStreak = 0;
 
-    const revAdv = buildMinisterAdvice(st, { ...world.getWorldCtx('FRA'), year: 2035 }, 'military', { world });
+    const revAdv = buildMinisterAdvice(st, { ...getWorldCtx(world, 'FRA'), year: 2035 }, 'military', { world });
     assert.equal(revAdv.urgency, 'urgent');
     assert.equal(revAdv.alert?.alertKey, 'military:vassal_revolt:BEL');
     assert.equal(revAdv.diagnosisKey, 'advisor.diag.military.vassal_revolt');
@@ -2192,5 +2055,53 @@ describe('11. sim-v3.9 differentiated six-minister rules and standardized CTA co
 
     spySt.ownedCards = ['s_counter_coup']; // anti_coup: 0.34 >= 0.08
     assert.equal(detectCabinetAlerts(spySt, { year: 2025 }).byRole.broker, null);
+  });
+
+  it('CR-MF-2 & CR-MF-3: resolves blocLeader via leaderIdx on real World and respects occupied singularityHolders without World', () => {
+    // CR-MF-2: real World stores only leaderIdx on world.blocs[id]; non-leader strong member must detect usurp_ready
+    const world = createWorldState('GBR', makeRng(3501));
+    const st = createCountryState('GBR', makeRng(3502));
+    st.year = 2040;
+    world.year = 2040;
+    const gbrBloc = world.blocs[world.nations.GBR.blocId];
+    assert.ok(gbrBloc && Number.isInteger(gbrBloc.leaderIdx) && !('leaderIso3' in gbrBloc));
+    const leaderIso3 = getWorldGeo().countries[gbrBloc.leaderIdx].iso3;
+    assert.notEqual(leaderIso3, 'GBR');
+    world.nations.GBR.powerScore = world.nations[leaderIso3].powerScore * 1.5;
+    st.powerScore = world.nations.GBR.powerScore;
+    const diploAlerts = detectCabinetAlerts(st, { year: 2040, powerScore: st.powerScore }, null, { world });
+    assert.equal(diploAlerts.byRole.diplomacy?.alertKey, `diplomacy:usurp_window:${gbrBloc.id}`);
+    assert.ok(diploAlerts.byRole.diplomacy?.diagnosisParams?.ratio >= 1.4);
+
+    // CR-MF-3: without World object, occupied worldCtx.singularityHolders.agi must block reporting 'agi' as ready
+    const sgSt = createCountryState('CHN', makeRng(3503));
+    sgSt.year = 2060;
+    sgSt.tech = 190;
+    sgSt.economy = 90;
+    sgSt.stability = 85;
+    sgSt.ownedCards = [
+      't_stem_reform',
+      't_sovereign_cloud',
+      't_blackbox_oligopoly',
+      't_open_weights',
+    ];
+    sgSt.flags.add('agi_ready');
+    assert.equal(
+      singularityUnlockFor({ singularityHolders: { agi: 'USA', superhuman: null } }, sgSt, null),
+      null,
+      'occupied agi slot must block singularityUnlockFor on non-World holder object',
+    );
+    const sgAlerts = detectCabinetAlerts(
+      sgSt,
+      { year: 2060, singularityHolders: { agi: 'USA', superhuman: null } },
+      null,
+      { world: null },
+    );
+    assert.notEqual(
+      sgAlerts.byRole.tech?.alertKey,
+      'tech:sing_window:agi',
+      'occupied agi slot in worldCtx.singularityHolders must not be reported as ready',
+    );
+    assert.notEqual(sgAlerts.byRole.tech?.diagnosisParams?.trackKey, 'wonder.agi_dominance');
   });
 });

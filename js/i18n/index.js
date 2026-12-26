@@ -291,21 +291,33 @@ function resolveEventKeyFromDict(eventsDict, key) {
 
 export const LOCALE_BUNDLE_VERSION = '20261206d';
 
+/**
+ * Extract a locale slice object from a dynamically imported locale module.
+ * @param {object} mod
+ * @param {string} exportName
+ * @param {string} sliceKey
+ * @returns {object | null}
+ */
+export function normalizeLocaleSliceModule(mod, exportName, sliceKey) {
+  if (!mod || typeof mod !== 'object') return null;
+  if (mod[exportName]) return mod[exportName];
+  if (mod.default && typeof mod.default === 'object') return mod.default;
+  if (sliceKey === 'cards' && mod.cards && typeof mod.cards === 'object') {
+    return {
+      cards: mod.cards,
+      lanes: mod.lanes || {},
+      blocs: mod.blocs || {},
+      sinkWonders: mod.sinkWonders || {},
+      customBlocNames: Array.isArray(mod.customBlocNames) ? mod.customBlocNames : [],
+    };
+  }
+  return null;
+}
+
 async function importOptionalLocale(pathSuffix, exportName, langCode) {
   try {
     const mod = await import(`./locales/${langCode}/${pathSuffix}.js?v=${LOCALE_BUNDLE_VERSION}`);
-    if (mod[exportName]) return mod[exportName];
-    if (mod.default && typeof mod.default === 'object') return mod.default;
-    if (pathSuffix === 'cards' && mod.cards && typeof mod.cards === 'object') {
-      return {
-        cards: mod.cards,
-        lanes: mod.lanes || {},
-        blocs: mod.blocs || {},
-        sinkWonders: mod.sinkWonders || {},
-        customBlocNames: Array.isArray(mod.customBlocNames) ? mod.customBlocNames : [],
-      };
-    }
-    return {};
+    return normalizeLocaleSliceModule(mod, exportName, pathSuffix) ?? {};
   } catch {
     if (!WARNED_LOCALES.has(langCode) && langCode !== 'en' && langCode !== 'zh-CN') {
       WARNED_LOCALES.add(langCode);

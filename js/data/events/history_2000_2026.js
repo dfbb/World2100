@@ -4,10 +4,11 @@
  * Strictly logic-only: zero display prose or Chinese strings.
  */
 
+import { techAtLeast } from '../contracts.js';
+
 const isHighIncome = (st) => Number(st?.economy ?? 50) >= 55;
 const isOpenMarket = (st) => st?.policies?.regimeTrack !== 'commune' && st?.policies?.diploStance !== 'isolation';
 const hasTreasury = (amt) => (st) => Number(st?.treasury ?? 0) >= amt;
-const isTechReady = (minTech) => (st) => Number(st?.tech ?? 30) >= minTech;
 const isStable = (minStab) => (st) => Number(st?.stability ?? 50) >= minStab;
 const isOilTag = (st) => Array.isArray(st?.resourceTag) && st.resourceTag.includes('oil');
 
@@ -502,7 +503,7 @@ export const HISTORY_EVENTS = [
     options: [
       {
         key: 'wire_campus_fiber',
-        cond: isTechReady(35),
+        cond: techAtLeast(35, 30),
         cost: { treasury: 8 },
         effects: { tech: 4, liberty: 3, economy: 1 },
         factions: { accel: 6, scholars: 4 },
@@ -649,7 +650,7 @@ export const HISTORY_EVENTS = [
       },
       {
         key: 'pilot_domestic_clean_standards',
-        cond: isTechReady(35),
+        cond: techAtLeast(35, 30),
         effects: { ecology: 4, tech: 2, prestige: 2, economy: -4, treasury: -8 },
         factions: { scholars: 5, capitalists: -6 },
         fallbackOption: makeFallback({ ecology: 2, economy: -2 }),
@@ -684,7 +685,7 @@ export const HISTORY_EVENTS = [
       },
       {
         key: 'sell_geiger_counters',
-        cond: isTechReady(40),
+        cond: techAtLeast(40, 30),
         effects: { economy: 2, treasury: 4, happiness: -1 },
         factions: { capitalists: 4 },
         fallbackOption: makeFallback({ treasury: 1 }),
@@ -746,7 +747,7 @@ export const HISTORY_EVENTS = [
     options: [
       {
         key: 'subsidize_app_devs',
-        cond: isTechReady(40),
+        cond: techAtLeast(40, 30),
         cost: { treasury: 12 },
         effects: { tech: 4, economy: 2, happiness: 1, stability: -2 },
         factions: { accel: 6, capitalists: 4 },
@@ -788,7 +789,7 @@ export const HISTORY_EVENTS = [
       },
       {
         key: 'license_touch_os_early',
-        cond: isTechReady(30),
+        cond: techAtLeast(30, 30),
         effects: { tech: 2, economy: -7, prestige: -2, stability: -2, treasury: -8 },
         factions: { accel: 4, tradition: -6 },
         fallbackOption: makeFallback({ economy: -5, tech: 1 }),
@@ -1003,7 +1004,7 @@ export const HISTORY_EVENTS = [
     options: [
       {
         key: 'buy_two_pizzas_btc',
-        cond: isTechReady(45),
+        cond: techAtLeast(45, 30),
         effects: { tech: 2, swissFund: 4, stability: -2, treasury: -2 },
         factions: { accel: 5 },
         inertia: [{ delayYears: 10, deltas: { treasury: 8, economy: 2 } }],
@@ -1175,7 +1176,7 @@ export const HISTORY_EVENTS = [
       {
         key: 'audit_coastal_reactors',
         cost: { treasury: 8 },
-        cond: isTechReady(35),
+        cond: techAtLeast(35, 30),
         effects: { stability: 3, ecology: 3, economy: -2 },
         factions: { scholars: 5 },
         fallbackOption: makeFallback({ ecology: 1, economy: -3 }),
@@ -1551,7 +1552,7 @@ export const HISTORY_EVENTS = [
       {
         key: 'fund_gpu_clusters',
         cost: { treasury: 6 },
-        cond: isTechReady(40),
+        cond: techAtLeast(40, 30),
         effects: { tech: 5, economy: 2 },
         factions: { accel: 7, scholars: 4 },
         fallbackOption: makeFallback({ tech: 2 }),
@@ -1670,7 +1671,7 @@ export const HISTORY_EVENTS = [
     options: [
       {
         key: 'seize_mining_rigs',
-        cond: isTechReady(35),
+        cond: techAtLeast(35, 30),
         effects: { ecology: 4, tech: 2, liberty: -3, treasury: 2 },
         factions: { scholars: 4, capitalists: -3 },
         fallbackOption: makeFallback({ ecology: 2, treasury: 1 }),
@@ -1694,7 +1695,7 @@ export const HISTORY_EVENTS = [
       },
       {
         key: 'convert_hangars_to_render_farms',
-        cond: isTechReady(35),
+        cond: techAtLeast(35, 30),
         effects: { economy: 3, tech: 3, ecology: -3, happiness: -1, treasury: -2 },
         factions: { accel: 6, scholars: -3 },
         fallbackOption: makeFallback({ economy: 1, tech: 1 }),
@@ -1885,7 +1886,7 @@ export const HISTORY_EVENTS = [
       },
       {
         key: 'push_emergency_solar',
-        cond: isTechReady(45),
+        cond: techAtLeast(45, 30),
         cost: { treasury: 10 },
         effects: { ecology: 5, tech: 3, stability: -2, happiness: -1 },
         factions: { accel: 6, scholars: 5, workers: -4 },
@@ -2014,7 +2015,7 @@ export const HISTORY_EVENTS = [
     options: [
       {
         key: 'buy_ministry_prompts',
-        cond: isTechReady(45),
+        cond: techAtLeast(45, 30),
         cost: { treasury: 8 },
         effects: { tech: 4, economy: 2, stability: -2 },
         factions: { accel: 7, scholars: 3 },
@@ -2090,7 +2091,7 @@ export const HISTORY_EVENTS = [
       },
       {
         key: 'auction_lithography_visas',
-        cond: isTechReady(50),
+        cond: techAtLeast(50, 30),
         effects: { tech: 5, prestige: 3, treasury: 4 },
         factions: { scholars: 6, globalists: 4 },
         fallbackOption: makeFallback({ tech: 2 }),
@@ -2221,7 +2222,7 @@ export const HISTORY_EVENTS = [
       {
         key: 'hitch_cube_sat_ride',
         cost: { treasury: 4 },
-        cond: isTechReady(40),
+        cond: techAtLeast(40, 30),
         effects: { prestige: 4, tech: 3 },
         factions: { scholars: 5, accel: 4 },
         fallbackOption: makeFallback({ prestige: 1 }),

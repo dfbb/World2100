@@ -4,7 +4,19 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 import { EVENT_ILLUSTRATION_KEYS } from '../js/data/events/index.js';
-import { MOOD_KEYS } from '../js/engine/mood.js';
+import {
+  ATLAS_KEY_SETS,
+  OFFICIAL_ROLES,
+  OFFICIAL_VARIANTS,
+  UI_SLICE_KEYS,
+} from '../js/data/contracts.js';
+
+export {
+  ATLAS_KEY_SETS,
+  OFFICIAL_ROLES,
+  OFFICIAL_VARIANTS,
+  UI_SLICE_KEYS,
+};
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_RAW_DIR = path.join(ROOT_DIR, 'assets', 'raw');
@@ -25,57 +37,6 @@ export const EVENT_CATEGORIES = Object.freeze([
   'weird',
 ]);
 const VALID_EVENT_CATEGORY_SET = new Set(EVENT_CATEGORIES);
-
-export const OFFICIAL_ROLES = Object.freeze([
-  'finance',
-  'military',
-  'tech',
-  'diplomacy',
-  'interior',
-  'broker',
-]);
-
-export const OFFICIAL_VARIANTS = Object.freeze([
-  'east_asia',
-  'western',
-  'mena_south_asia',
-  'africa_latam',
-]);
-
-export const ATLAS_KEY_SETS = Object.freeze({
-  icons_metrics: Object.freeze([
-    'treasury', 'pc', 'swissFund', 'economy',
-    'happiness', 'liberty', 'stability', 'tech',
-    'military', 'prestige', 'ecology', 'crown',
-    'debt', 'pop', 'nuke', 'doomsday',
-  ]),
-  icons_actions: Object.freeze([
-    'industry', 'tech_gamble', 'welfare', 'military',
-    'tax_haven', 'parliament', 'strongman', 'technocracy',
-    'oligarchy', 'commune', 'monarchy', 'neutral',
-    'ally_bloc', 'wolf_diplomacy', 'isolation', 'secret_gear',
-  ]),
-  icons_tech_status: Object.freeze([
-    'ai', 'robotics', 'biotech', 'fusion',
-    'space', 'interstellar', 'new_physics', 'era_1',
-    'era_2', 'era_3', 'war_flame', 'sanctions_chain',
-    'ultimatum_hourglass', 'faction_happy', 'faction_angry', 'sea_level_alert',
-  ]),
-  icons_moods: MOOD_KEYS,
-});
-
-export const UI_SLICE_KEYS = Object.freeze([
-  'panel_blue_9slice',
-  'scroll_parchment_9slice',
-  'btn_normal',
-  'btn_hover',
-  'btn_pressed',
-  'progress_frame',
-  'progress_fill',
-  'ribbon_gold',
-  'seal_stamp',
-  'scrollbar_thumb',
-]);
 
 const DEFAULT_UI_NINE_SLICE_RATIOS = Object.freeze({
   panel_blue_9slice: { top: 0.14, right: 0.14, bottom: 0.14, left: 0.14 },

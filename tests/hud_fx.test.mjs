@@ -824,7 +824,25 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
       return true;
     };
 
-    const opts = { nowFn: () => fakeNow, raf, cancelRaf };
+    let nextTimerId = 1;
+    const timers = new Map();
+    const fakeSetTimeout = (fn, ms) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, ms });
+      return id;
+    };
+    const fakeClearTimeout = (id) => {
+      timers.delete(id);
+    };
+    const flushTimers = (maxMs = 0) => {
+      for (const [id, t] of [...timers.entries()]) {
+        if (t.ms <= maxMs) {
+          timers.delete(id);
+          t.fn();
+        }
+      }
+    };
+    const opts = { nowFn: () => fakeNow, raf, cancelRaf, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout };
 
     const vm1 = makeGameVm({
       st: { year: 2004, treasury: 100 },
@@ -890,7 +908,7 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     assert.ok(stage.querySelector('.official-bubble.is-confirm'));
     // scheduleHidePreviewBubble must NOT prematurely hide a confirm bubble
     scheduleHidePreviewBubble(appEl, 0);
-    await new Promise((r) => setTimeout(r, 20));
+    flushTimers(20);
     assert.ok(stage.querySelector('.official-bubble.is-confirm'), 'Preview hide schedule must not cancel confirm bubble');
     hideOfficialBubble(appEl, true);
     assert.equal(stage.querySelector('.official-bubble'), null);
@@ -1031,7 +1049,25 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
       fn(fakeNow);
       return true;
     };
-    const opts = { nowFn: () => fakeNow, raf, cancelRaf };
+    let nextTimerId = 1;
+    const timers = new Map();
+    const fakeSetTimeout = (fn, ms) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, ms });
+      return id;
+    };
+    const fakeClearTimeout = (id) => {
+      timers.delete(id);
+    };
+    const flushTimers = (maxMs = 0) => {
+      for (const [id, t] of [...timers.entries()]) {
+        if (t.ms <= maxMs) {
+          timers.delete(id);
+          t.fn();
+        }
+      }
+    };
+    const opts = { nowFn: () => fakeNow, raf, cancelRaf, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout };
 
     // Simulate active game frame with running yearClock, active powerRank=12, live combat float, and live preview bubble
     syncGameHudFx(appEl, modalRoot, makeGameVm({
@@ -1123,7 +1159,25 @@ describe('hud_fx.js DOM overlay, RTL isolation, caps, reset & handoff', () => {
     const cancelRaf = (id) => {
       rafQueue.delete(id);
     };
-    const opts = { nowFn: () => fakeNow, raf, cancelRaf };
+    let nextTimerId = 1;
+    const timers = new Map();
+    const fakeSetTimeout = (fn, ms) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, ms });
+      return id;
+    };
+    const fakeClearTimeout = (id) => {
+      timers.delete(id);
+    };
+    const flushTimers = (maxMs = 0) => {
+      for (const [id, t] of [...timers.entries()]) {
+        if (t.ms <= maxMs) {
+          timers.delete(id);
+          t.fn();
+        }
+      }
+    };
+    const opts = { nowFn: () => fakeNow, raf, cancelRaf, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout };
 
     const baseWorld = {
       worldLog: [

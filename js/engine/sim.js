@@ -12,6 +12,7 @@
 
 import { makeRng } from '../rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { METRIC_KEYS, clamp, round2 } from '../data/contracts.js';
 import { histVal } from '../data/world_history.js';
 import { SIM_BALANCE, SIM_BLOCS } from '../data/sim_design.js';
 import {
@@ -28,9 +29,8 @@ import { TECH_TRACK_IDS, SINGULARITY_POWER_MULT } from '../data/techs.js';
 import {
   WORLD_VAULT_MIN_STREAK,
   compileCausalGraph,
+  computeWorldVaultDeltas,
   getTechTrackSum,
-  getTechCostDiscount,
-  getTechUpgradeCost,
 } from '../data/causal_graph.js';
 import {
   createEmptyDraftState,
@@ -39,6 +39,7 @@ import {
 } from './card_draft.js';
 import {
   PORT_BORROW_NAVY_CAP,
+  getBoundWorldGeo,
   getWorldGeo,
   initNavyArmyIntel,
   hasCoastalAccess,
@@ -54,10 +55,9 @@ import {
 } from './victory.js';
 
 export {
+  METRIC_KEYS,
   WORLD_VAULT_MIN_STREAK,
   getTechTrackSum,
-  getTechCostDiscount,
-  getTechUpgradeCost,
 };
 
 const FISCAL = SIM_BALANCE.fiscal;
@@ -74,17 +74,6 @@ export const EARLY_LIBERTY_GRACE_END_YEAR = 2028;
 export const COLLAPSE_STABILITY_THRESHOLD = 2;
 export const COLLAPSE_STABILITY_STREAK = 6;
 export const COLLAPSE_NUKE_RETALIATION_PROB = 0.40;
-
-export const METRIC_KEYS = [
-  'economy',
-  'happiness',
-  'liberty',
-  'stability',
-  'tech',
-  'military',
-  'prestige',
-  'ecology',
-];
 
 const FRICTION_METRIC_KEYS = [
   'economy',
@@ -117,22 +106,9 @@ export const TAX_HAVEN_FLIGHT_INERTIA = Object.freeze({
   years: 2,
 });
 
-/** @deprecated Kept strictly for Wave 4 UI static import compatibility (`js/ui/render.js`). UBI is granted via `d_ubi_charter` card or 3-year welfare passive unlock. */
-export const UBI_POLICY_COST = Object.freeze({
-  pc: 4,
-  treasury: 32,
-  minRoboticsLevel: 2,
-});
+export const UBI_WELFARE_MIN_ROBOTICS = 2;
 export const UBI_WELFARE_STREAK_YEARS = 3;
 export const UBI_WELFARE_MIN_ECONOMY = 55;
-
-/** @deprecated Kept strictly for Wave 4 UI static import compatibility (`js/ui/render.js`). Timed project speed is driven by card `mods.project_speed`. */
-export const RUSH_PROJECT_COST = Object.freeze({
-  pc: 4,
-  treasury: 28,
-  progressYears: 2,
-  cooldownYears: 2,
-});
 
 const SEA_LEVEL_SURVIVAL_FLAGS = [
   'cloud_nation',
@@ -169,16 +145,6 @@ const SEA_LEVEL_SURVIVAL_CARDS = [
 ];
 
 const CAUSAL_GRAPH = compileCausalGraph();
-
-function clamp(val, min, max) {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return min;
-  return Math.max(min, Math.min(max, num));
-}
-
-function round2(val) {
-  return Math.round(Number(val) * 100) / 100;
-}
 
 function getEra(year) {
   if (year < TIMELINE.ERA2_YEAR) return 1;
@@ -597,41 +563,6 @@ export function getSwissCooldownRemaining(state) {
   const year = Number(state?.year ?? 0);
   if (!Number.isFinite(until) || !Number.isFinite(year)) return 0;
   return Math.max(0, until - year);
-}
-
-/**
- * @deprecated Manual UBI enactment was removed in sim-v3.9 (`ubi` is granted via `d_ubi_charter`
- * card or 3-year passive welfare streak). Retained strictly so `js/ui/render.js` static-imports
- * cleanly until Wave 4 upgrades UI.
- * @param {object} st
- * @returns {{ ok: false, reason: 'removed_in_v39', pcCost: number, treasuryCost: number }}
- */
-export function canEnactUbi(st) {
-  void st;
-  return {
-    ok: false,
-    reason: 'removed_in_v39',
-    pcCost: UBI_POLICY_COST.pc,
-    treasuryCost: UBI_POLICY_COST.treasury,
-  };
-}
-
-/**
- * @deprecated Manual secret project rushing was removed in sim-v3.9 (timed project speed is driven
- * by card `mods.project_speed`). Retained strictly so `js/ui/render.js` static-imports cleanly
- * until Wave 4 upgrades UI.
- * @param {object} st
- * @returns {{ ok: false, reason: 'removed_in_v39', pcCost: number, treasuryCost: number, cooldownRemaining: 0 }}
- */
-export function canAccelerateSecretProject(st) {
-  void st;
-  return {
-    ok: false,
-    reason: 'removed_in_v39',
-    pcCost: RUSH_PROJECT_COST.pc,
-    treasuryCost: RUSH_PROJECT_COST.treasury,
-    cooldownRemaining: 0,
-  };
 }
 
 /**
@@ -1306,9 +1237,9 @@ function stepFiscalAndBankruptcy(
       kind: 'bankruptcy',
       bankruptCount: st.bankruptCount,
     });
-    return true;
+    return { bankrupt: true, netFiscal };
   }
-  return false;
+  return { bankrupt: false, netFiscal };
 }
 
 function stepFactionsAndUltimatums(st, evalYear, synergyFactionDeltas, protestActive, stepRng) {
@@ -1470,7 +1401,7 @@ function buildVictoryGeoAdapter(st, worldCtx, geoState, worldRef) {
       singularityHolders: holders,
       singularityAgi: geoState.singularityAgi ?? holders.agi ?? null,
       singularitySuperhuman: geoState.singularitySuperhuman ?? holders.superhuman ?? null,
-      singularityStarArk: worldRef?.singularityStarArk ?? geoState.singularityStarArk ?? holders.starArk ?? null,
+      singularityStarArk: worldRef?.singularityHolders?.starArk ?? geoState.singularityStarArk ?? holders.starArk ?? null,
       blocRankings: Array.isArray(worldRef?.blocRankings) ? worldRef.blocRankings : worldCtx?.blocRankings,
     };
   }
@@ -1478,7 +1409,7 @@ function buildVictoryGeoAdapter(st, worldCtx, geoState, worldRef) {
     powerRank: st.powerRank,
     prosperityRank: st.prosperityRank,
     singularityHolders: worldCtx?.singularityHolders || { agi: null, superhuman: null, starArk: null },
-    singularityStarArk: worldCtx?.singularityStarArk ?? worldCtx?.singularityHolders?.starArk ?? null,
+    singularityStarArk: worldCtx?.singularityHolders?.starArk ?? null,
     playerBlocId: st.blocId ?? null,
     playerIsVassal: Boolean(st.overlordIso3),
   };
@@ -1490,42 +1421,18 @@ function buildVictoryGeoAdapter(st, worldCtx, geoState, worldRef) {
  * @param {object} [worldCtx]
  * @returns {{ dead: boolean, deathReason?: string | null, triggeredInertia: Array<object>, triggeredUltimatums: string[], scandalLeaked: boolean, bankrupt: boolean, projectCompleted?: object | null, singularitiesClaimed?: string[] }}
  */
-export function stepCountryYear(st, worldCtx = {}) {
-  if (!st || typeof st !== 'object') {
-    throw new Error('CountryState is required');
-  }
-  ensureStateCollections(st);
-  if (st.dead) {
-    return {
-      dead: true,
-      deathReason: st.deathReason ?? 'dissolved',
-      triggeredInertia: [],
-      triggeredUltimatums: [],
-      scandalLeaked: false,
-      bankrupt: false,
-      projectCompleted: null,
-      singularitiesClaimed: [],
-    };
-  }
-
+function runDeterministicStages(st, worldCtx, cardMods) {
   const { evalYear, nextYear } = resolveEvalAndNextYear(st, worldCtx);
   st.year = evalYear;
   const era = getEra(evalYear);
   const techCap = getTechCap(evalYear);
   const nuclearWinter = clamp(worldCtx?.globalNuclearWinter ?? 0, 0, 100);
   const worldRef = worldCtx?.world && typeof worldCtx.world === 'object' ? worldCtx.world : null;
-  const geoState = worldCtx?.geoState || worldRef?.geoState || null;
+  const geoState = getBoundWorldGeo(worldRef) || worldCtx?.geoState || null;
   const geo = getWorldGeo();
   const pIdx = st.iso3 && geo.idxByIso3[st.iso3] !== undefined ? geo.idxByIso3[st.iso3] : -1;
   const countryMeta = pIdx >= 0 ? geo.countries[pIdx] : null;
   const geoNation = geoState && pIdx >= 0 ? geoState.nations?.[pIdx] ?? null : null;
-
-  const stepRng = worldCtx?.rng && typeof worldCtx.rng.chance === 'function'
-    ? worldCtx.rng
-    : makeRng(((Number(st.rngSeed ?? 1)) ^ Math.imul(evalYear, 2654435761)) >>> 0);
-
-  // Derive card mods once per year (annual yields, upkeep, 23 mods, 22 lane synergies)
-  const cardMods = deriveCardMods(st.ownedCards);
   const mods = cardMods.mods || {};
 
   // Sync ranks and compute Top-10 bureaucracy drag (mitigated by mods.bureaucracy_relief)
@@ -1544,8 +1451,12 @@ export function stepCountryYear(st, worldCtx = {}) {
 
   // 1. Evaluate compiled causal DAG (metric edges + 3 SIM_POLICIES slots; tech passive disabled)
   const dagDeltas = CAUSAL_GRAPH.evalStep(st);
-  const activeSynergies = CAUSAL_GRAPH.evalSynergies(st, cardMods);
-  st.activeSynergies = activeSynergies.map((s) => s.id);
+  const rawSynergies = CAUSAL_GRAPH.evalSynergies(st, cardMods);
+  st.activeSynergies = rawSynergies.map((s) => s.id);
+  const activeSynergies = rawSynergies.map((s) => ({
+    id: s.id,
+    positive: Boolean(s.positive),
+  }));
 
   const d = {
     economy: 0,
@@ -1574,7 +1485,7 @@ export function stepCountryYear(st, worldCtx = {}) {
 
   // Add 6 attenuated synergy deltas
   const synergyFactionDeltas = {};
-  for (const syn of activeSynergies) {
+  for (const syn of rawSynergies) {
     for (const [k, v] of Object.entries(syn.deltas || {})) {
       if (k in d && Number.isFinite(v)) d[k] += v;
     }
@@ -1631,11 +1542,6 @@ export function stepCountryYear(st, worldCtx = {}) {
       : null;
     isVassalized = geoNation.overlordIdx >= 0;
 
-    // Sync live army/navy into geoNation before evaluating dividends
-    geoNation.army = st.army;
-    geoNation.navy = st.navy;
-    geoNation.vassalTributeMult = 1 + Number(mods.vassal_tribute_mult || 0);
-
     const pb = geoNation.blocId ? geoState.blocs?.[geoNation.blocId] : null;
     if (pb && pb.active) {
       const coh = clamp(pb.cohesion ?? 0, 0, 100) / 100;
@@ -1654,7 +1560,13 @@ export function stepCountryYear(st, worldCtx = {}) {
     coastalPort = hasCoastalAccess(geoState, pIdx);
     const isProxyHeavy = Number(st.victoryAcc.coupsSucceeded || 0)
       > Number(st.victoryAcc.puppetsWonWar || 0) * 1.4;
-    const vRes = computeVassalTributeAndOverext(geoState, pIdx, mods, isProxyHeavy);
+    const vRes = computeVassalTributeAndOverext(
+      geoState,
+      pIdx,
+      mods,
+      isProxyHeavy,
+      { army: st.army, navy: st.navy },
+    );
     totalOverext = vRes.garrison + vRes.overextTreasury;
     d.treasury += vRes.tribute - totalOverext + vRes.navalDividend + vRes.landDividend;
     d.tech += vRes.techSpillover;
@@ -1833,7 +1745,7 @@ export function stepCountryYear(st, worldCtx = {}) {
   }
 
   // 6. Normalized fiscal balance & recoverable 3-year debt bankruptcy
-  const bankrupt = stepFiscalAndBankruptcy(
+  const { bankrupt, netFiscal } = stepFiscalAndBankruptcy(
     st,
     evalYear,
     regimeDef,
@@ -1843,6 +1755,10 @@ export function stepCountryYear(st, worldCtx = {}) {
     inertiaTreasuryDelta,
     bureaucracyDrag,
   );
+
+  const worldVaultDeltas = st.policies?.budgetFocus === 'tax_haven'
+    ? computeWorldVaultDeltas(st, cardMods)
+    : null;
 
   // 6b. Update annual policy streak counters & passive earned UBI legislation
   if (st.policies?.budgetFocus === 'tax_haven') {
@@ -1856,7 +1772,7 @@ export function stepCountryYear(st, worldCtx = {}) {
   if (!hasSetEntry(st.flags, 'ubi')) {
     if (
       st.policies?.budgetFocus === 'welfare'
-      && Number(st.techLevels?.robotics ?? 0) >= UBI_POLICY_COST.minRoboticsLevel
+      && Number(st.techLevels?.robotics ?? 0) >= UBI_WELFARE_MIN_ROBOTICS
       && Number(st.economy ?? 0) >= UBI_WELFARE_MIN_ECONOMY
     ) {
       st.welfareUbiStreak = Number(st.welfareUbiStreak ?? 0) + 1;
@@ -1869,6 +1785,130 @@ export function stepCountryYear(st, worldCtx = {}) {
     }
   }
   st.techTrackSum = getTechTrackSum(st);
+
+  return {
+    netFiscal,
+    bureaucracyDrag,
+    activeSynergies,
+    cardUpkeep,
+    wonderUpkeep,
+    projUpkeep,
+    totalUpkeep,
+    worldVaultDeltas,
+    evalYear,
+    nextYear,
+    era,
+    regimeDef,
+    triggeredInertia,
+    isBlocLeader,
+    blocGdpShare,
+    isVassalized,
+    vassalCount,
+    sphereGdpShare,
+    totalOverext,
+    bankrupt,
+    synergyFactionDeltas,
+    protestActive,
+    coastalPort,
+    nuclearWinter,
+  };
+}
+
+/**
+ * Deterministic single-year cabinet forecast sharing `runDeterministicStages`
+ * with `stepCountryYear`. Clones `st`, never mutates `st` or World, and consumes zero RNG.
+ * @param {object} st
+ * @param {object} [worldCtx]
+ * @returns {object}
+ */
+export function forecastCabinetYear(st, worldCtx = {}) {
+  const clone = structuredClone(st);
+  ensureStateCollections(clone);
+  const preMetrics = {};
+  for (const mk of METRIC_KEYS) {
+    preMetrics[mk] = Number(clone[mk] ?? 50);
+  }
+  const inertiaHints = getPendingInertiaHints(clone);
+  const cardMods = deriveCardMods(clone.ownedCards);
+  const res = runDeterministicStages(clone, worldCtx, cardMods);
+  const deltas = {};
+  for (const mk of METRIC_KEYS) {
+    deltas[mk] = Number((Number(clone[mk] ?? 50) - preMetrics[mk]).toFixed(4));
+  }
+  return {
+    deltas,
+    netFiscal: Number(res.netFiscal.toFixed(4)),
+    bureaucracyDrag: res.bureaucracyDrag,
+    activeSynergies: res.activeSynergies,
+    inertiaHints,
+    cardUpkeep: Number(res.cardUpkeep.toFixed(4)),
+    wonderUpkeep: Number(res.wonderUpkeep.toFixed(4)),
+    projUpkeep: Number(res.projUpkeep.toFixed(4)),
+    totalUpkeep: Number(res.totalUpkeep.toFixed(4)),
+    worldVaultDeltas: res.worldVaultDeltas,
+  };
+}
+
+export function stepCountryYear(st, worldCtx = {}) {
+  if (!st || typeof st !== 'object') {
+    throw new Error('CountryState is required');
+  }
+  ensureStateCollections(st);
+  if (st.dead) {
+    return {
+      dead: true,
+      deathReason: st.deathReason ?? 'dissolved',
+      triggeredInertia: [],
+      triggeredUltimatums: [],
+      scandalLeaked: false,
+      bankrupt: false,
+      projectCompleted: null,
+      singularitiesClaimed: [],
+    };
+  }
+
+  const { evalYear: previewYear } = resolveEvalAndNextYear(st, worldCtx);
+  const worldRef = worldCtx?.world && typeof worldCtx.world === 'object' ? worldCtx.world : null;
+  const geoState = getBoundWorldGeo(worldRef) || worldCtx?.geoState || null;
+  const geo = getWorldGeo();
+  const pIdx = st.iso3 && geo.idxByIso3[st.iso3] !== undefined ? geo.idxByIso3[st.iso3] : -1;
+  const geoNation = geoState && pIdx >= 0 ? geoState.nations?.[pIdx] ?? null : null;
+
+  const stepRng = worldCtx?.rng && typeof worldCtx.rng.chance === 'function'
+    ? worldCtx.rng
+    : makeRng(((Number(st.rngSeed ?? 1)) ^ Math.imul(previewYear, 2654435761)) >>> 0);
+
+  // Derive card mods once per year (annual yields, upkeep, 23 mods, 22 lane synergies)
+  const cardMods = deriveCardMods(st.ownedCards);
+  const mods = cardMods.mods || {};
+
+  // Sync live army/navy into geoNation before evaluating deterministic dividends
+  if (geoState && geoNation) {
+    geoNation.army = st.army;
+    geoNation.navy = st.navy;
+    geoNation.vassalTributeMult = 1 + Number(mods.vassal_tribute_mult || 0);
+  }
+
+  const {
+    evalYear,
+    nextYear,
+    era,
+    regimeDef,
+    triggeredInertia,
+    isBlocLeader,
+    blocGdpShare,
+    isVassalized,
+    vassalCount,
+    sphereGdpShare,
+    totalOverext,
+    bankrupt,
+    synergyFactionDeltas,
+    protestActive,
+    coastalPort,
+    bureaucracyDrag,
+    totalUpkeep,
+    nuclearWinter,
+  } = runDeterministicStages(st, worldCtx, cardMods);
 
   // 7. Black-money scandal leak evaluation (2-year cooldown + SIM_BALANCE scale step)
   let scandalLeaked = false;
@@ -1892,7 +1932,7 @@ export function stepCountryYear(st, worldCtx = {}) {
   }
 
   // 8. Active timed card project progression (via card_draft.js stepActiveProject)
-  const starArkTarget = worldRef || geoState || null;
+  const starArkTarget = worldRef;
   const projectStep = stepActiveProject(st, cardMods, starArkTarget);
   let projectCompleted = null;
   if (projectStep?.completed) {
@@ -1914,7 +1954,6 @@ export function stepCountryYear(st, worldCtx = {}) {
     });
     if (projectStep.starArkClaimed) {
       if (worldRef) {
-        worldRef.singularityStarArk = st.iso3;
         if (!worldRef.singularityHolders) {
           worldRef.singularityHolders = { agi: null, superhuman: null, starArk: null };
         }

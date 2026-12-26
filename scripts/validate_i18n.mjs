@@ -18,7 +18,12 @@ import {
 import { MOOD_KEYS } from '../js/engine/mood.js';
 import { CARDS_112, LANE_IDS, SINK_WONDERS } from '../js/data/cards_112.js';
 import { SIM_BLOCS } from '../js/data/sim_design.js';
-import { SUPPORTED_LANGS, countryName } from '../js/i18n/index.js';
+import {
+  LOCALE_BUNDLE_VERSION,
+  SUPPORTED_LANGS,
+  countryName,
+  normalizeLocaleSliceModule,
+} from '../js/i18n/index.js';
 
 export const CARD_FIELDS = Object.freeze(['name', 'tagline', 'upside', 'tradeoff', 'synergy_hint']);
 export const LANE_FIELDS = Object.freeze(['name', 'desc']);
@@ -1471,23 +1476,52 @@ async function loadLocaleFromDisk(langCode, localesDir) {
   for (const [bundleKey, fileName, exportName] of files) {
     const filePath = path.join(dir, `${fileName}.js`);
     const mod = await import(`${pathToFileURL(filePath).href}?v=${cacheBust}`);
-    if (mod[exportName]) {
-      bundle[bundleKey] = mod[exportName];
-    } else if (mod.default && typeof mod.default === 'object') {
-      bundle[bundleKey] = mod.default;
-    } else if (bundleKey === 'cards' && mod.cards && typeof mod.cards === 'object') {
-      bundle[bundleKey] = {
-        cards: mod.cards,
-        lanes: mod.lanes || {},
-        blocs: mod.blocs || {},
-        sinkWonders: mod.sinkWonders || {},
-        customBlocNames: Array.isArray(mod.customBlocNames) ? mod.customBlocNames : [],
-      };
-    } else {
-      bundle[bundleKey] = null;
-    }
+    bundle[bundleKey] = normalizeLocaleSliceModule(mod, exportName, bundleKey);
   }
   return bundle;
+}
+
+export function validateIndexHtmlParity(html) {
+  const errors = [];
+  const versionMatches = [...String(html).matchAll(/\?v=([^"'\s&]+)/g)];
+  if (versionMatches.length !== 4) {
+    errors.push(`index.html version count mismatch: expected 4 ?v= cache-bust query strings, found ${versionMatches.length}`);
+  }
+  for (const m of versionMatches) {
+    if (m[1] !== LOCALE_BUNDLE_VERSION) {
+      errors.push(`index.html version mismatch: found ?v=${m[1]}, expected ?v=${LOCALE_BUNDLE_VERSION}`);
+    }
+  }
+
+  const expectedCodes = new Set(SUPPORTED_LANGS.map((l) => l.code));
+  const supportedMatch = String(html).match(/const\s+supported\s*=\s*new\s+Set\(\[([^\]]*)\]\)/);
+  if (!supportedMatch) {
+    errors.push('index.html missing inline supported language Set');
+  } else {
+    const inlineCodes = [...supportedMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    const actualCodes = new Set([...inlineCodes, 'zh-CN', 'zh-TW']);
+    for (const code of expectedCodes) {
+      if (!actualCodes.has(code)) errors.push(`index.html supported Set missing language "${code}"`);
+    }
+    for (const code of actualCodes) {
+      if (!expectedCodes.has(code)) errors.push(`index.html supported Set has extra language "${code}"`);
+    }
+  }
+
+  const expectedRtl = new Set(SUPPORTED_LANGS.filter((l) => l.dir === 'rtl').map((l) => l.code));
+  const rtlMatch = String(html).match(/root\.dir\s*=\s*resolved\s*===\s*['"]([^'"]+)['"]\s*\?\s*['"]rtl['"]\s*:\s*['"]ltr['"]/);
+  if (!rtlMatch) {
+    errors.push('index.html missing inline RTL check');
+  } else {
+    const actualRtl = new Set([rtlMatch[1]]);
+    for (const code of expectedRtl) {
+      if (!actualRtl.has(code)) errors.push(`index.html RTL check missing "${code}"`);
+    }
+    for (const code of actualRtl) {
+      if (!expectedRtl.has(code)) errors.push(`index.html RTL check has extra "${code}"`);
+    }
+  }
+  return errors;
 }
 
 function validateCountryNames(countries, langsToCheck, errors) {
@@ -1687,6 +1721,15 @@ export async function validateI18n(opts = {}) {
     ? SUPPORTED_LANGS.map((l) => l.code)
     : targetLangs;
   validateCountryNames(countries, countryLangs, errors);
+
+  if (stage === 'm1' || stage === 'm3') {
+    const htmlPath = path.join(ROOT_DIR, 'index.html');
+    if (!fs.existsSync(htmlPath)) {
+      errors.push(`Missing index.html at ${htmlPath}`);
+    } else {
+      errors.push(...validateIndexHtmlParity(fs.readFileSync(htmlPath, 'utf8')));
+    }
+  }
 
   return {
     ok: errors.length === 0,

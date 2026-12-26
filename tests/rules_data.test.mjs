@@ -21,11 +21,23 @@ import {
   computeAnnualCausalDeltas,
   compileCausalGraph,
   getTechTrackSum,
-  getTechCostDiscount,
-  getTechUpgradeCost,
 } from '../js/data/causal_graph.js';
 import { SIM_BALANCE, SIM_POLICIES } from '../js/data/sim_design.js';
-import { ENDINGS, BOTTOM_50_POP_ISO3, evaluateEnding, isBottom50Pop } from '../js/data/endings.js';
+import {
+  AGENT_PROFILES,
+  CORE_BUILD_IDS,
+  CONTROL_BUILD_IDS,
+  HIGH_RISK_BUILD_IDS,
+  STEADY_BUILD_IDS,
+} from '../js/data/agent_profiles.js';
+import { ENDINGS, BOTTOM_50_POP_ISO3 } from '../js/data/endings.js';
+import {
+  METRIC_KEYS as CONTRACT_METRIC_KEYS,
+  num,
+  round1,
+  techAtLeast,
+} from '../js/data/contracts.js';
+import { METRIC_KEYS as SIM_METRIC_KEYS } from '../js/engine/sim.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -328,9 +340,6 @@ describe('causal_graph and 6 attenuated sim-v3.9 cross-slot synergies', () => {
     ).find((s) => s.id === 'world_vault');
     assert.ok(vShield.deltas.treasury > v14.deltas.treasury);
 
-    // Deprecated compat helpers
-    assert.equal(getTechCostDiscount(triggerStates.allied_rd_pact), 0);
-    assert.equal(getTechUpgradeCost(triggerStates.allied_rd_pact, 'fusion'), 10);
     assert.equal(getTechTrackSum(triggerStates.silicon_job_steal), 4);
   });
 
@@ -358,111 +367,53 @@ describe('causal_graph and 6 attenuated sim-v3.9 cross-slot synergies', () => {
   });
 });
 
-describe('waterfall endings bridged to evaluateVictory', () => {
-  it('preserves all 29 logic-free ending definitions in ascending priority', () => {
+describe('waterfall endings metadata', () => {
+  it('preserves all 29 logic-free ending definitions in ascending priority without match predicates', () => {
     assert.equal(ENDINGS.length, 29);
+    assert.equal(BOTTOM_50_POP_ISO3.size, 50);
+    assert.ok(SIM_METRIC_KEYS === CONTRACT_METRIC_KEYS);
+    assert.equal(Object.isFrozen(CONTRACT_METRIC_KEYS), true);
+    assert.equal(num(null, 5), 5);
+    assert.equal(num('', 7), 7);
+    assert.equal(num('12.5', 0), 12.5);
+    assert.equal(num(NaN, 9), 9);
+    assert.equal(round1(1.24), 1.2);
+    assert.equal(round1(-0.01), 0);
     for (let i = 0; i < ENDINGS.length; i++) {
       const e = ENDINGS[i];
       assert.equal(e.priority, i + 1);
       assert.equal(e.titleKey, `ending.${e.id}.title`);
       assert.equal(e.summaryKey, `ending.${e.id}.summary`);
       assert.equal(e.keywords.length, 4);
+      assert.equal('match' in e, false, `ending ${e.id} must not carry match`);
       assert.equal(/[\u4e00-\u9fff]/.test(e.titleKey + e.summaryKey + e.keywords.join(',')), false);
     }
     assert.ok(ENDINGS.some((e) => e.id === 'annexed'));
   });
+});
 
-  it('bridges evaluateEnding to evaluateVictory, attaches victoryReport, and never emits annexed', () => {
-    assert.equal(BOTTOM_50_POP_ISO3.size, 50);
-
-    const annexedAttempt = evaluateEnding(makeBaseState({ dead: true, deathReason: 'annexed' }), {});
-    assert.equal(annexedAttempt.id, 'dissolved');
-    assert.ok(annexedAttempt.victoryReport && typeof annexedAttempt.victoryReport === 'object');
-    assert.equal(annexedAttempt.victoryReport.legacyEndingId, 'dissolved');
-    assert.equal('shadow' in annexedAttempt.victoryReport.axisScores, false);
-
-    const miniHit = evaluateEnding(
-      makeBaseState({ iso3: 'TUV', initPop: 9544, tech: 70 }),
-      { prosperityRanks: ['SGP', 'NOR', 'TUV', 'CHE', 'LUX'], powerRanks: ['USA', 'CHN'] },
-    );
-    assert.equal(miniHit.id, 'mini_juggernaut');
-    assert.ok(miniHit.victoryReport.overallScore >= 0 && miniHit.victoryReport.overallScore <= 100);
-
-    assert.equal(isBottom50Pop({ iso3: 'SGP', initPop: 4_027_887 }, {}), false);
-    const sgpRich = evaluateEnding(
-      makeBaseState({ iso3: 'SGP', initPop: 4_027_887, happiness: 80 }),
-      { prosperityRank: 2, powerRank: 35 },
-    );
-    assert.notEqual(sgpRich.id, 'mini_juggernaut');
-    assert.equal(sgpRich.id, 'small_rich_paradise');
-
-    const largeNotMini = evaluateEnding(
-      makeBaseState({ iso3: 'FRA', initPop: 60_000_000, happiness: 80 }),
-      { prosperityRank: 2, powerRank: 35 },
-    );
-    assert.notEqual(largeNotMini.id, 'mini_juggernaut');
-
-    const superIsland = evaluateEnding(
-      makeBaseState({
-        iso3: 'ISL',
-        initPop: 281_205,
-        singularityTrack: 'superhuman',
-        singularityMult: 4,
-      }),
-      { powerRank: 18, prosperityRank: 12, singularityHolders: { agi: null, superhuman: 'ISL' } },
-    );
-    assert.equal(superIsland.id, 'superhuman_island');
-
-    const starWin = evaluateEnding(
-      makeBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 165, stability: 75 }),
-      { powerRank: 1, singularityHolders: { agi: null, superhuman: null, starArk: 'FRA' } },
-    );
-    assert.equal(starWin.id, 'star_pioneer');
-    const starRunner = evaluateEnding(
-      makeBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 165, stability: 75 }),
-      { powerRank: 1, singularityHolders: { agi: null, superhuman: null, starArk: 'USA' } },
-    );
-    assert.notEqual(starRunner.id, 'star_pioneer');
-    assert.equal(starRunner.id, 'century_superpower');
-
-    const nullEnding = evaluateEnding(null, null);
-    assert.equal(nullEnding.id, 'ordinary_century');
-    assert.deepEqual(nullEnding.subBadges, []);
+describe('techAtLeast contract', () => {
+  it('supports explicit fallback for missing tech field (history=30, default=0)', () => {
+    const missingTech = {};
+    assert.equal(techAtLeast(30, 30)(missingTech), true);
+    assert.equal(techAtLeast(31, 30)(missingTech), false);
+    assert.equal(techAtLeast(1)(missingTech), false);
   });
+});
 
-  it('reaches core collapse, singularity, hegemon, satire, and fallback endings cleanly with <= 2 subBadges', () => {
-    const scenarios = [
-      ['nuked', makeBaseState({ dead: true, deathReason: 'nuked', wonders: new Set(['star_ark']) }), {}],
-      ['submerged', makeBaseState({ dead: true, deathReason: 'submerged', iso3: 'TUV', initPop: 9544 }), {}],
-      ['dissolved', makeBaseState({ dead: true, deathReason: 'dissolved' }), {}],
-      ['star_pioneer', makeBaseState({ iso3: 'FRA', wonders: new Set(['star_ark']), tech: 150 }), { powerRank: 1, singularityHolders: { starArk: 'FRA' } }],
-      ['superhuman_island', makeBaseState({ iso3: 'MLT', initPop: 390_000, singularityTrack: 'superhuman', singularityMult: 4 }), { powerRank: 15, singularityHolders: { superhuman: 'MLT' } }],
-      ['agi_hegemon', makeBaseState({ iso3: 'USA', initPop: 282_000_000, singularityTrack: 'agi', singularityMult: 4 }), { powerRank: 2, singularityHolders: { agi: 'USA' } }],
-      ['cloud_republic', makeBaseState({ iso3: 'TUV', initPop: 9544, seaLevelRisk: true, flags: new Set(['cloud_nation']) }), { prosperityRank: 40, powerRank: 150 }],
-      ['century_superpower', makeBaseState({ stability: 70 }), { powerRank: 1, prosperityRank: 15 }],
-      ['iou_perpetual', makeBaseState({ bankruptCount: 3, cumulativeDebt: 220 }), { powerRank: 70, prosperityRank: 90 }],
-      ['cyber_deity', makeBaseState({ wonders: new Set(['ai_overlord']), happiness: 85, tech: 92, warsFought: 1 }), { powerRank: 12 }],
-      ['immortal_aristocracy', makeBaseState({ wonders: new Set(['immortality']), le: 95, happiness: 60, tech: 92, warsFought: 1 }), { powerRank: 14 }],
-      ['orbital_ascension', makeBaseState({ wonders: new Set(['space_elevator']), prestige: 80, tech: 92, warsFought: 1 }), { powerRank: 15 }],
-      ['fusion_utopia', makeBaseState({ techLevels: { ai: 1, robotics: 1, biotech: 1, fusion: 4, space: 1, interstellar: 0 }, ecology: 75, economy: 75, tech: 98, warsFought: 1 }), { powerRank: 25 }],
-      ['commune_dreamer', makeBaseState({ policies: { budgetFocus: 'welfare', diploStance: 'neutral', regimeTrack: 'commune' }, happiness: 68, warsFought: 1, victoryAcc: { years: 100, communeYears: 40 } }), { powerRank: 65, prosperityRank: 55 }],
-      ['ordinary_century', makeBaseState({ warsFought: 1, bankruptCount: 0, stability: 55, happiness: 55, policies: { budgetFocus: 'balanced', diploStance: 'ally_bloc', regimeTrack: 'parliament' } }), { powerRank: 60, prosperityRank: 60 }],
-    ];
-
-    for (const [expectedId, st, world] of scenarios) {
-      const result = evaluateEnding(st, world);
-      assert.equal(result.id, expectedId, `scenario for ${expectedId} resolved to ${result.id}`);
-      assert.equal(result.titleKey, `ending.${expectedId}.title`);
-      assert.equal(result.summaryKey, `ending.${expectedId}.summary`);
-      assert.equal(result.keywords.length, 4);
-      assert.ok(result.victoryReport && typeof result.victoryReport === 'object');
-      assert.ok(Array.isArray(result.subBadges) && result.subBadges.length <= 2);
-      for (const badge of result.subBadges) {
-        assert.notEqual(badge.id, result.id);
-        assert.notEqual(badge.id, 'annexed');
-        assert.notEqual(badge.id, 'ordinary_century');
-        assert.notEqual(badge.tier, 'collapse');
-        assert.equal(badge.titleKey, `ending.${badge.id}.title`);
+describe('agent_profiles pure data', () => {
+  it('defines 14 data-only profiles (11 core + 3 control) matching sim/agents.py IDs', () => {
+    const agentsPy = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sim/agents.py'), 'utf8');
+    const pyIds = [...agentsPy.matchAll(/AgentProfile\(\s*id="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(pyIds.length, 14);
+    assert.equal(AGENT_PROFILES.length, 14);
+    assert.equal(CONTROL_BUILD_IDS.length, 3);
+    assert.equal(CORE_BUILD_IDS.length, 11);
+    assert.equal(HIGH_RISK_BUILD_IDS.size + STEADY_BUILD_IDS.size, 11);
+    assert.deepEqual(AGENT_PROFILES.map((p) => p.id), pyIds);
+    for (const p of AGENT_PROFILES) {
+      for (const [k, v] of Object.entries(p)) {
+        assert.notEqual(typeof v, 'function', `profile ${p.id}.${k} must be pure data`);
       }
     }
   });

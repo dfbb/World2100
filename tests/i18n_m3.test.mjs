@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { createCountryState } from '../js/engine/sim.js';
+import { createWorldState } from '../js/engine/world_sim.js';
 import { MOOD_KEYS } from '../js/engine/mood.js';
-import { SUPPORTED_LANGS, countryName, biDiNum, biDiIsolate, initI18n, setLang } from '../js/i18n/index.js';
+import { SUPPORTED_LANGS, countryName, biDiNum, biDiIsolate, initI18n, setLang, normalizeLocaleSliceModule } from '../js/i18n/index.js';
 import { initAtlasManifests } from '../js/ui/atlas.js';
 import { buildPosterCanvas } from '../js/ui/poster.js';
 import { UI_COPY as UI_ZH } from '../js/i18n/locales/zh-CN/ui.js';
@@ -305,10 +306,8 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
       { year: 2026, era: 2 },
       { year: 2060, era: 3 },
     ];
-    const world = {
-      year: 2075,
-      getWorldCtx: () => ({ year: 2075, powerRank: 4, prosperityRank: 6 }),
-    };
+    const world = createWorldState('DEU', makeRng(19));
+    world.year = 2075;
     const quotes = [{ year: 2050, text: 'Langfristige Bürokratie-Stabilität überwindet jedes Haushaltsloch.' }];
 
     try {
@@ -501,10 +500,8 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
 
     const st = createCountryState('DEU', makeRng(29));
     st.year = 2088;
-    const world = {
-      year: 2088,
-      getWorldCtx: () => ({ year: 2088, powerRank: 5, prosperityRank: 4 }),
-    };
+    const world = createWorldState('DEU', makeRng(29));
+    world.year = 2088;
 
     try {
       globalThis.Image = MockImage;
@@ -792,5 +789,25 @@ describe('M3 i18n validator (validateLocale & --stage m3 / --langs)', () => {
     });
     assert.ok(out.includes('PASS'));
     assert.ok(out.includes('112 cards / 22 lanes / 5 blocs / 7 sinkWonders / 12 customBlocNames'));
+  });
+
+  it('normalizes locale slice modules across exportName, default, cards shape, and miss', () => {
+    const named = { UI_COPY: { ok: '1' }, default: { ignored: '2' } };
+    assert.strictEqual(normalizeLocaleSliceModule(named, 'UI_COPY', 'ui'), named.UI_COPY);
+
+    const defOnly = { default: { hello: 'world' } };
+    assert.strictEqual(normalizeLocaleSliceModule(defOnly, 'UI_COPY', 'ui'), defOnly.default);
+
+    const cardsOnly = { cards: { c1: { name: 'Card 1' } } };
+    assert.deepEqual(normalizeLocaleSliceModule(cardsOnly, 'CARDS_COPY', 'cards'), {
+      cards: cardsOnly.cards,
+      lanes: {},
+      blocs: {},
+      sinkWonders: {},
+      customBlocNames: [],
+    });
+
+    assert.equal(normalizeLocaleSliceModule({ unrelated: true }, 'UI_COPY', 'ui'), null);
+    assert.equal(normalizeLocaleSliceModule({ cards: 'not-an-object' }, 'CARDS_COPY', 'cards'), null);
   });
 });

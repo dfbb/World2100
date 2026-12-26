@@ -8,6 +8,7 @@
  */
 
 import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { escapeHtml } from '../data/contracts.js';
 import { FACTION_PAIRS } from '../data/factions.js';
 import { SINK_WONDERS } from '../data/cards_112.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
@@ -15,14 +16,13 @@ import { deriveCardMods } from '../engine/card_draft.js';
 import {
   SINK_AXES,
   getWorldGeo,
-  hasCoastalAccess,
-  getNavyReachable,
-  getArmyReachable,
-  isSameBlocOrVassal,
-  wouldCreateCycle,
   computeFreeVassalSlots,
-  canExecuteStrategicAction,
 } from '../engine/geopolitics.js';
+import {
+  isWorld,
+  legalTargetsFor,
+  previewStrategicAction,
+} from '../engine/world_sim.js';
 import {
   t,
   tBloc,
@@ -57,15 +57,6 @@ const TAB_ICONS = Object.freeze({
 
 const DRAWER_STATES = new WeakMap();
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function countCollection(col) {
   if (!col) return 0;
   if (col instanceof Set) return col.size;
@@ -90,7 +81,7 @@ function localizeCountryIso(iso3, lang) {
 function localizeLogVars(logVars, world, lang) {
   if (!logVars || typeof logVars !== 'object') return {};
   const out = { ...logVars };
-  const gs = world?.geoState;
+  const blocsMap = world?.blocs;
   for (const key of ['actor', 'target', 'oldOverlord', 'loser']) {
     if (typeof out[key] === 'string' && out[key].length > 0) {
       out[key] = localizeCountryIso(out[key], lang);
@@ -98,7 +89,7 @@ function localizeLogVars(logVars, world, lang) {
   }
   for (const key of ['blocId', 'oldBlocId']) {
     if (typeof out[key] === 'string' && out[key].length > 0) {
-      const bObj = gs?.blocs?.[out[key]];
+      const bObj = blocsMap?.[out[key]];
       out[key] = tBloc(bObj || out[key]).name;
     }
   }
@@ -163,15 +154,14 @@ function renderWarningsHtml(warnings) {
  * @returns {boolean}
  */
 export function hasHighValueStrategicAction(st, world, cardMods = null) {
-  const gs = world?.geoState;
-  if (!st || st.dead || !gs) return false;
+  if (!st || st.dead || !isWorld(world)) return false;
   const mods = cardMods || deriveCardMods(st.ownedCards || []);
-  if (canExecuteStrategicAction('break_free', st, gs, {}, mods).ok) return true;
-  if (canExecuteStrategicAction('mediate', st, gs, {}, mods).ok) return true;
-  if (canExecuteStrategicAction('sovereign_sink', st, gs, { axis: 'economic' }, mods).ok) return true;
-  const summit = canExecuteStrategicAction('bloc_summit', st, gs, {}, mods);
+  if (previewStrategicAction(world, st, 'break_free', {}, mods).ok) return true;
+  if (previewStrategicAction(world, st, 'mediate', {}, mods).ok) return true;
+  if (previewStrategicAction(world, st, 'sovereign_sink', { axis: 'economic' }, mods).ok) return true;
+  const summit = previewStrategicAction(world, st, 'bloc_summit', {}, mods);
   if (summit.ok && summit.summitMode === 'integrate') return true;
-  if (canExecuteStrategicAction('found_bloc', st, gs, {}, mods).ok) return true;
+  if (previewStrategicAction(world, st, 'found_bloc', {}, mods).ok) return true;
   return false;
 }
 
@@ -181,114 +171,69 @@ function resolveNavyReachKey(geo, pIdx, liveNavy) {
   return liveNavy >= GP.NAVY_BLUEWATER_THRESHOLD ? 'map.reach.navy' : 'map.reach.navy_regional';
 }
 
-function computeOneHopArmySet(geoState, pIdx) {
-  return getArmyReachable(geoState, pIdx, 0, 0, true);
-}
-
 /**
  * Build the filtered, sorted list of legal targets for `military_strike` or `coup_vassal`.
- * Excludes inactive nations, self, own vassals, vassal cycles, and intra-bloc targets via `geopolitics.js`.
+ * Delegates reachability and geo rules to `world_sim.legalTargetsFor`.
  * @param {'military_strike'|'coup_vassal'} actionId
  * @param {object} st
- * @param {object} geoState
+ * @param {object} world
  * @param {{ search?: string, mode?: 'navy'|'army'|null, payWith?: 'swiss'|'treasury', cardMods?: object|null, lang?: string }} [opts]
  * @returns {Array<object>}
  */
-export function buildLegalTargetList(actionId, st, geoState, opts = {}) {
-  if (!st || !geoState || (actionId !== 'military_strike' && actionId !== 'coup_vassal')) return [];
+export function buildLegalTargetList(actionId, st, world, opts = {}) {
+  if (!st || !isWorld(world) || (actionId !== 'military_strike' && actionId !== 'coup_vassal')) return [];
   const geo = getWorldGeo();
   const pIdx = geo.idxByIso3[st.iso3];
-  if (pIdx === undefined || pIdx < 0 || !geoState.nations?.[pIdx]) return [];
-  const pn = geoState.nations[pIdx];
-  if (pn.status !== 'active') return [];
+  if (pIdx === undefined || pIdx < 0) return [];
 
   const lang = opts.lang || getLang();
   const q = String(opts.search || '').trim().toLowerCase();
   const cardMods = opts.cardMods || deriveCardMods(st.ownedCards || []);
-  const mods = cardMods?.mods || {};
-  const liveNavy = Number(st.navy ?? pn.navy ?? 0);
-  const liveArmy = Number(st.army ?? pn.army ?? 0);
-  const landHopsBonus = Math.max(0, Math.trunc(Number(mods.land_hops_bonus || 0)));
-
-  let navySet = null;
-  let armySet = null;
-  let armyOneHop = null;
-  let navyReachKey = 'map.reach.navy_regional';
-  if (actionId === 'military_strike') {
-    navySet = hasCoastalAccess(geoState, pIdx) ? getNavyReachable(geoState, pIdx, liveNavy) : new Set();
-    armySet = getArmyReachable(geoState, pIdx, landHopsBonus, liveArmy, true);
-    armyOneHop = computeOneHopArmySet(geoState, pIdx);
-    navyReachKey = resolveNavyReachKey(geo, pIdx, liveNavy);
-  }
+  const liveNavy = Number(st.navy ?? world.nations?.[st.iso3]?.navy ?? 0);
+  const navyReachKey = actionId === 'military_strike' ? resolveNavyReachKey(geo, pIdx, liveNavy) : '';
+  const rawRecords = legalTargetsFor(world, st, actionId, { ...opts, cardMods });
 
   const out = [];
-  for (let i = 0; i < geoState.nations.length; i += 1) {
-    if (i === pIdx) continue;
-    const tn = geoState.nations[i];
-    if (!tn || tn.status !== 'active') continue;
-    if (tn.overlordIdx === pIdx) continue;
-    if (wouldCreateCycle(geoState, pIdx, i)) continue;
-    if (actionId === 'military_strike' && isSameBlocOrVassal(geoState, pIdx, i)) continue;
-    if (actionId === 'coup_vassal' && GP.FORBID_INTRA_BLOC_COUPS && isSameBlocOrVassal(geoState, pIdx, i)) continue;
+  for (let r = 0; r < rawRecords.length; r += 1) {
+    const rec = rawRecords[r];
+    if (rec.status !== 'active') continue;
+    if (rec.overlordIso3 === st.iso3) continue;
+    if (rec.createsCycle) continue;
+    if (actionId === 'military_strike' && rec.sameBlocOrVassal) continue;
+    if (actionId === 'coup_vassal' && GP.FORBID_INTRA_BLOC_COUPS && rec.sameBlocOrVassal) continue;
 
-    const modeOptions = [];
     const reachKeys = [];
     if (actionId === 'military_strike') {
-      const byNavy = navySet.has(i);
-      const byArmy = armySet.has(i);
-      if (!byNavy && !byArmy) continue;
-      if (byNavy) {
-        modeOptions.push('navy');
-        reachKeys.push(navyReachKey);
-      }
-      if (byArmy) {
-        modeOptions.push('army');
-        reachKeys.push(armyOneHop.has(i) ? 'map.reach.army' : 'map.reach.army_hop2');
+      if (rec.modeOptions.length === 0) continue;
+      if (rec.modeOptions.includes('navy')) reachKeys.push(navyReachKey);
+      if (rec.modeOptions.includes('army')) {
+        reachKeys.push(rec.armyOneHop ? 'map.reach.army' : 'map.reach.army_hop2');
       }
     } else {
       reachKeys.push('map.reach.global');
     }
 
-    const meta = geo.countries[i];
-    const iso3 = tn.iso3 || meta?.iso3 || '';
-    const iso2 = (COUNTRIES_BY_ISO3[iso3]?.iso2 || meta?.iso2 || 'un').toLowerCase();
-    const name = localizeCountryIso(iso3, lang);
-
+    const name = localizeCountryIso(rec.iso3, lang);
     if (q) {
-      const hay = `${name} ${iso3} ${iso2}`.toLowerCase();
+      const hay = `${name} ${rec.iso3} ${rec.iso2}`.toLowerCase();
       if (!hay.includes(q)) continue;
     }
 
-    const chosenMode = actionId === 'military_strike'
-      ? (opts.mode && modeOptions.includes(opts.mode)
-        ? opts.mode
-        : (modeOptions.includes('navy') && (!modeOptions.includes('army') || liveNavy >= liveArmy) ? 'navy' : 'army'))
-      : null;
-
-    const payload = actionId === 'military_strike'
-      ? { targetIso3: iso3, mode: chosenMode }
-      : { targetIso3: iso3, payWith: opts.payWith === 'treasury' ? 'treasury' : 'swiss' };
-    const check = canExecuteStrategicAction(actionId, st, geoState, payload, cardMods);
-    const probPct = Number.isFinite(check.previewProb) ? Math.round(check.previewProb * 100) : null;
-
-    const blocObj = tn.blocId ? geoState.blocs?.[tn.blocId] : null;
-    const overlordIso3 = tn.overlordIdx >= 0 ? geoState.nations[tn.overlordIdx]?.iso3 : null;
-
     out.push({
-      idx: i,
-      iso3,
-      iso2,
+      idx: rec.idx,
+      iso3: rec.iso3,
+      iso2: rec.iso2,
       name,
-      powerRank: Number(tn.powerRank || meta?.initPowerRank || 193),
-      hasNukes: Boolean(tn.hasNukes),
-      blocName: tn.blocId ? tBloc(blocObj || tn.blocId).name : '',
-      overlordName: overlordIso3 ? localizeCountryIso(overlordIso3, lang) : '',
-      modeOptions,
-      chosenMode,
+      powerRank: rec.powerRank,
+      hasNukes: rec.hasNukes,
+      blocName: rec.blocId ? tBloc(rec.bloc || rec.blocId).name : '',
+      overlordName: rec.overlordIso3 ? localizeCountryIso(rec.overlordIso3, lang) : '',
+      modeOptions: rec.modeOptions,
+      chosenMode: rec.chosenMode,
       reachKeys,
-      probPct,
-      warnings: check.warnings || [],
-      check,
+      probPct: rec.probPct,
+      warnings: rec.warnings,
+      check: rec.check,
     });
   }
 
@@ -301,12 +246,12 @@ export function buildLegalTargetList(actionId, st, geoState, opts = {}) {
   return out;
 }
 
-function renderActiveBlocsSelectHtml(selectAttr, geoState, selectedId, excludeId = null) {
-  const order = Array.isArray(geoState?.blocOrder) ? geoState.blocOrder : Object.keys(geoState?.blocs || {});
+function renderActiveBlocsSelectHtml(selectAttr, world, selectedId, excludeId = null) {
+  const order = Array.isArray(world?.blocOrder) ? world.blocOrder : Object.keys(world?.blocs || {});
   const opts = [];
   for (const bid of order) {
     if (bid === excludeId) continue;
-    const b = geoState?.blocs?.[bid];
+    const b = world?.blocs?.[bid];
     if (!b || !b.active) continue;
     const label = `${tBloc(b).name} (#${b.rank || '?'})`;
     const sel = bid === selectedId ? ' selected' : '';
@@ -358,23 +303,24 @@ function renderActionCardShell({
   );
 }
 
-function renderBlocTabHtml(st, geoState, cardMods, uiOpts, lang) {
+function renderBlocTabHtml(st, world, cardMods, uiOpts, lang) {
   const geo = getWorldGeo();
   const pIdx = geo.idxByIso3[st.iso3];
-  const pn = pIdx >= 0 ? geoState?.nations?.[pIdx] : null;
+  const pn = world?.nations?.[st.iso3] || null;
   const curBlocId = pn?.blocId || null;
-  const curBloc = curBlocId ? geoState?.blocs?.[curBlocId] : null;
-  const order = Array.isArray(geoState?.blocOrder) ? geoState.blocOrder : [];
-  const activeBlocs = order.filter((bid) => geoState?.blocs?.[bid]?.active);
+  const curBloc = curBlocId ? world?.blocs?.[curBlocId] : null;
+  const order = Array.isArray(world?.blocOrder) ? world.blocOrder : [];
+  const activeBlocs = order.filter((bid) => world?.blocs?.[bid]?.active);
+  const nationList = Object.values(world?.nations || {});
 
   // Summary banner of player's bloc status
   let statusBanner = '';
-  if (pn?.overlordIdx >= 0) {
-    const ovIso = geoState.nations[pn.overlordIdx]?.iso3 || '';
+  if (pn?.overlordIso3) {
+    const ovIso = pn.overlordIso3;
     statusBanner = `<span class="pill-badge pill-badge--warn">${escapeHtml(t('hud.vassal_of', { overlord: localizeCountryIso(ovIso, lang) }))}</span>`;
   } else if (curBloc) {
     const isLeader = curBloc.leaderIdx === pIdx;
-    const memberCount = geoState.nations.filter((n) => n?.status === 'active' && n.blocId === curBloc.id).length;
+    const memberCount = nationList.filter((n) => n?.status === 'active' && n.blocId === curBloc.id).length;
     statusBanner = (
       `<span class="pill-badge">${escapeHtml(t('hud.bloc'))}: <strong>${escapeHtml(tBloc(curBloc).name)}</strong> <bdi dir="ltr">#${curBloc.rank || '?'}</bdi></span>`
       + (isLeader ? `<span class="pill-badge strat-leader-pill">👑 ${escapeHtml(t('hud.bloc_leader'))}</span>` : '')
@@ -385,33 +331,33 @@ function renderBlocTabHtml(st, geoState, cardMods, uiOpts, lang) {
     statusBanner = `<span class="pill-badge">${escapeHtml(t('hud.bloc'))}: ${escapeHtml(t('hud.non_aligned'))}</span>`;
   }
 
-  const breakCheck = canExecuteStrategicAction('break_free', st, geoState, {}, cardMods);
+  const breakCheck = previewStrategicAction(world, st, 'break_free', {}, cardMods);
 
-  const joinTargetBloc = (uiOpts.joinBlocId && geoState?.blocs?.[uiOpts.joinBlocId]?.active)
+  const joinTargetBloc = (uiOpts.joinBlocId && world?.blocs?.[uiOpts.joinBlocId]?.active)
     ? uiOpts.joinBlocId
     : (activeBlocs[0] || '');
-  const joinCheck = canExecuteStrategicAction('join_bloc', st, geoState, joinTargetBloc ? { blocId: joinTargetBloc } : {}, cardMods);
+  const joinCheck = previewStrategicAction(world, st, 'join_bloc', joinTargetBloc ? { blocId: joinTargetBloc } : {}, cardMods);
 
   const switchCandidates = activeBlocs.filter((bid) => bid !== curBlocId);
   const switchTargetBloc = (uiOpts.switchBlocId && switchCandidates.includes(uiOpts.switchBlocId))
     ? uiOpts.switchBlocId
     : (switchCandidates[0] || '');
-  const switchCheck = canExecuteStrategicAction('switch_bloc', st, geoState, switchTargetBloc ? { blocId: switchTargetBloc } : {}, cardMods);
+  const switchCheck = previewStrategicAction(world, st, 'switch_bloc', switchTargetBloc ? { blocId: switchTargetBloc } : {}, cardMods);
 
   // Summit: integrate vs recruit
-  const swingTargets = geoState
-    ? geoState.nations
-        .filter((n) => n?.status === 'active' && n.idx !== pIdx && !n.isPlayer && n.blocId === null && n.overlordIdx < 0)
+  const swingTargets = world?.nations
+    ? nationList
+        .filter((n) => n?.status === 'active' && n.iso3 !== st.iso3 && !n.isPlayer && !n.blocId && !n.overlordIso3)
         .sort((a, b) => Number(a.powerRank || 193) - Number(b.powerRank || 193))
         .slice(0, 40)
     : [];
-  const summitProbe = canExecuteStrategicAction('bloc_summit', st, geoState, {}, cardMods);
+  const summitProbe = previewStrategicAction(world, st, 'bloc_summit', {}, cardMods);
   const summitMode = summitProbe.summitMode;
   const recruitIso = summitMode === 'recruit' && uiOpts.summitTargetIso3 && swingTargets.some((n) => n.iso3 === uiOpts.summitTargetIso3)
     ? uiOpts.summitTargetIso3
     : '';
   const summitCheck = recruitIso
-    ? canExecuteStrategicAction('bloc_summit', st, geoState, { targetIso3: recruitIso }, cardMods)
+    ? previewStrategicAction(world, st, 'bloc_summit', { targetIso3: recruitIso }, cardMods)
     : summitProbe;
   const summitBadge = summitMode
     ? `<span class="pill-badge${summitMode === 'integrate' ? ' pill-badge--warn' : ''}">${escapeHtml(t(`action.summit.${summitMode}`))}</span>`
@@ -431,8 +377,8 @@ function renderBlocTabHtml(st, geoState, cardMods, uiOpts, lang) {
       )
     : '';
 
-  const foundCheck = canExecuteStrategicAction('found_bloc', st, geoState, {}, cardMods);
-  const mediateCheck = canExecuteStrategicAction('mediate', st, geoState, {}, cardMods);
+  const foundCheck = previewStrategicAction(world, st, 'found_bloc', {}, cardMods);
+  const mediateCheck = previewStrategicAction(world, st, 'mediate', {}, cardMods);
 
   return (
     `<div class="strat-status-strip">${statusBanner}</div>`
@@ -447,13 +393,13 @@ function renderBlocTabHtml(st, geoState, cardMods, uiOpts, lang) {
       })
     + renderActionCardShell({
         actionId: 'join_bloc',
-        controlsHtml: renderActiveBlocsSelectHtml('data-strat-select="join-bloc"', geoState, joinTargetBloc),
+        controlsHtml: renderActiveBlocsSelectHtml('data-strat-select="join-bloc"', world, joinTargetBloc),
         check: joinCheck,
         execAttrs: joinTargetBloc ? ` data-bloc-id="${escapeHtml(joinTargetBloc)}"` : '',
       })
     + renderActionCardShell({
         actionId: 'switch_bloc',
-        controlsHtml: renderActiveBlocsSelectHtml('data-strat-select="switch-bloc"', geoState, switchTargetBloc, curBlocId),
+        controlsHtml: renderActiveBlocsSelectHtml('data-strat-select="switch-bloc"', world, switchTargetBloc, curBlocId),
         check: switchCheck,
         execAttrs: switchTargetBloc ? ` data-bloc-id="${escapeHtml(switchTargetBloc)}"` : '',
       })
@@ -503,14 +449,12 @@ function renderTargetPickerHtml(actionId, targets, selectedIso3, searchVal) {
   );
 }
 
-function renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang) {
+function renderMilitaryTabHtml(st, world, cardMods, uiOpts, lang) {
   const geo = getWorldGeo();
   const pIdx = geo.idxByIso3[st.iso3];
-  const pn = pIdx >= 0 ? geoState?.nations?.[pIdx] : null;
+  const pn = world?.nations?.[st.iso3] || null;
   const rank = Number(pn?.powerRank || geo.countries[pIdx]?.initPowerRank || 193);
-  const curVassals = pIdx >= 0
-    ? (geoState?.vassalsOf?.[pIdx] || []).filter((vi) => geoState.nations[vi]?.status === 'active').length
-    : 0;
+  const curVassals = Number(pn?.vassalCount ?? 0);
   const freeSlots = computeFreeVassalSlots(rank, cardMods?.mods || {});
   const overCap = curVassals > freeSlots;
 
@@ -522,7 +466,7 @@ function renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang) {
   );
 
   // 1. Military strike
-  const strikeTargets = buildLegalTargetList('military_strike', st, geoState, {
+  const strikeTargets = buildLegalTargetList('military_strike', st, world, {
     search: uiOpts.strikeSearch,
     mode: uiOpts.strikeMode,
     cardMods,
@@ -533,8 +477,8 @@ function renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang) {
     ? (uiOpts.strikeMode && selStrike.modeOptions.includes(uiOpts.strikeMode) ? uiOpts.strikeMode : selStrike.chosenMode)
     : (uiOpts.strikeMode || 'army');
   const strikeCheck = selStrike
-    ? canExecuteStrategicAction('military_strike', st, geoState, { targetIso3: selStrike.iso3, mode: strikeMode }, cardMods)
-    : canExecuteStrategicAction('military_strike', st, geoState, {}, cardMods);
+    ? previewStrategicAction(world, st, 'military_strike', { targetIso3: selStrike.iso3, mode: strikeMode }, cardMods)
+    : previewStrategicAction(world, st, 'military_strike', {}, cardMods);
 
   let dualModeHtml = '';
   if (selStrike && selStrike.modeOptions.length >= 2) {
@@ -556,7 +500,7 @@ function renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang) {
 
   // 2. Covert coup (Swiss $6 S$ vs Treasury $14$ payment toggle)
   const payWith = uiOpts.coupPayWith === 'treasury' ? 'treasury' : 'swiss';
-  const coupTargets = buildLegalTargetList('coup_vassal', st, geoState, {
+  const coupTargets = buildLegalTargetList('coup_vassal', st, world, {
     search: uiOpts.coupSearch,
     payWith,
     cardMods,
@@ -564,8 +508,8 @@ function renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang) {
   });
   const selCoup = coupTargets.find((x) => x.iso3 === uiOpts.coupTargetIso3) || coupTargets[0] || null;
   const coupCheck = selCoup
-    ? canExecuteStrategicAction('coup_vassal', st, geoState, { targetIso3: selCoup.iso3, payWith }, cardMods)
-    : canExecuteStrategicAction('coup_vassal', st, geoState, { payWith }, cardMods);
+    ? previewStrategicAction(world, st, 'coup_vassal', { targetIso3: selCoup.iso3, payWith }, cardMods)
+    : previewStrategicAction(world, st, 'coup_vassal', { payWith }, cardMods);
 
   const payToggleHtml = (
     '<div class="strat-toggle-group" role="group" data-coup-pay-toggle="1">'
@@ -606,7 +550,7 @@ function renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang) {
   );
 }
 
-function renderFiscalTabHtml(st, geoState, cardMods, uiOpts) {
+function renderFiscalTabHtml(st, world, cardMods, uiOpts) {
   const year = Number(st.year ?? 2000);
   const era = year < SIM_BALANCE.timeline.ERA2_YEAR ? 1 : (year < SIM_BALANCE.timeline.ERA3_YEAR ? 2 : 3);
   const debt = Math.round(Number(st.cumulativeDebt ?? 0));
@@ -621,7 +565,7 @@ function renderFiscalTabHtml(st, geoState, cardMods, uiOpts) {
   );
 
   // 1. Sovereign Bond
-  const bondCheck = canExecuteStrategicAction('issue_bond', st, geoState, {}, cardMods);
+  const bondCheck = previewStrategicAction(world, st, 'issue_bond', {}, cardMods);
 
   // 2. Sovereign Sink (6-axis choice + wonder vs fund toggle when year>=2042 && wonders<2)
   const sinkAxis = SINK_AXES.includes(uiOpts.sinkAxis) ? uiOpts.sinkAxis : 'economic';
@@ -629,7 +573,7 @@ function renderFiscalTabHtml(st, geoState, cardMods, uiOpts) {
   const sinkMode = showWonderToggle
     ? (uiOpts.sinkMode === 'fund' ? 'fund' : 'wonder')
     : 'fund';
-  const sinkCheck = canExecuteStrategicAction('sovereign_sink', st, geoState, { axis: sinkAxis, sinkMode }, cardMods);
+  const sinkCheck = previewStrategicAction(world, st, 'sovereign_sink', { axis: sinkAxis, sinkMode }, cardMods);
   const wonderId = SINK_WONDERS[sinkAxis] || SINK_WONDERS.fallback;
   const wonderCopy = tSinkWonder(wonderId);
 
@@ -732,7 +676,7 @@ export function buildStrategicDrawerHtml(vm, uiOpts = {}) {
   const dir = getDir(lang);
   const rawTab = drawer.tab === 'diplo' ? 'bloc' : drawer.tab;
   const activeTab = STRATEGIC_TABS.includes(rawTab) ? rawTab : 'bloc';
-  const geoState = vm?.world?.geoState || null;
+  const world = vm?.world || null;
   const cardMods = deriveCardMods(st.ownedCards || []);
 
   const tabsHtml = STRATEGIC_TABS.map((tab) => {
@@ -746,11 +690,11 @@ export function buildStrategicDrawerHtml(vm, uiOpts = {}) {
 
   let bodyHtml = '';
   if (activeTab === 'bloc') {
-    bodyHtml = renderBlocTabHtml(st, geoState, cardMods, uiOpts, lang);
+    bodyHtml = renderBlocTabHtml(st, world, cardMods, uiOpts, lang);
   } else if (activeTab === 'military') {
-    bodyHtml = renderMilitaryTabHtml(st, geoState, cardMods, uiOpts, lang);
+    bodyHtml = renderMilitaryTabHtml(st, world, cardMods, uiOpts, lang);
   } else {
-    bodyHtml = renderFiscalTabHtml(st, geoState, cardMods, uiOpts);
+    bodyHtml = renderFiscalTabHtml(st, world, cardMods, uiOpts);
   }
 
   const fb = uiOpts.feedback;

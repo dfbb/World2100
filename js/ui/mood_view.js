@@ -3,6 +3,7 @@
  * Slicing uses atlas.js (M1 inline SVG/Emoji placeholders -> M2 packed PNG sprite sheets).
  */
 
+import { OFFICIAL_ROLES, escapeHtml } from '../data/contracts.js';
 import { t, biDiNum } from '../i18n/index.js';
 import { computeOfficialMoods, computePublicMoodGrid } from '../engine/mood.js';
 import {
@@ -12,15 +13,6 @@ import {
   resolveOfficialVariant,
 } from './atlas.js';
 
-const OFFICIAL_ROLES = Object.freeze([
-  'finance',
-  'military',
-  'tech',
-  'diplomacy',
-  'interior',
-  'broker',
-]);
-
 const DEFAULT_ROLE_REASON_KEYS = Object.freeze({
   finance: 'mood.reason.finance.balanced',
   military: 'mood.reason.military.garrison_ready',
@@ -29,15 +21,6 @@ const DEFAULT_ROLE_REASON_KEYS = Object.freeze({
   interior: 'mood.reason.interior.paperwork_normal',
   broker: 'mood.reason.broker.watching',
 });
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function resolveVariantArg(cultureOrState, explicitVariant) {
   if (explicitVariant) return explicitVariant;

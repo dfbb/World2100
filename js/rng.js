@@ -50,7 +50,13 @@ export function makeRng(seed = 1) {
     return arr[int(0, arr.length)];
   };
 
-  return { next, int, float, chance, weighted, pick };
+  const getState = () => state >>> 0;
+
+  const setState = (nextState) => {
+    state = Number(nextState) >>> 0;
+  };
+
+  return { next, int, float, chance, weighted, pick, getState, setState };
 }
 
 /**

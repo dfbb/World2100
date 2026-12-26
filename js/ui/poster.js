@@ -20,13 +20,14 @@ import {
   biDiNum,
 } from '../i18n/index.js';
 import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { clamp, escapeHtml } from '../data/contracts.js';
 import { CARDS_112, SINK_WONDERS } from '../data/cards_112.js';
-import { evaluateEnding, ENDINGS_BY_ID } from '../data/endings.js';
+import { ENDINGS_BY_ID } from '../data/endings.js';
 import { EVENTS_BY_ID } from '../data/events/index.js';
 import { computeOfficialMoods } from '../engine/mood.js';
 import { buildCenturyReview } from '../engine/chronicle_review.js';
 import { deriveCardMods } from '../engine/card_draft.js';
-import { evaluateVictory } from '../engine/victory.js';
+import { evaluateVictoryFor, evaluateEndingFor, isWorld, getWorldCtx } from '../engine/world_sim.js';
 import { resolveBlocColor } from './world_map.js';
 import {
   getAtlasFrame,
@@ -176,21 +177,6 @@ const FONT_MONO_STACK = [
 const LTR_CORE = '(?:[▲▼]\\d+|#\\d+|[A-Za-z0-9$][A-Za-z0-9.,:%$+\\-–—/#]*[A-Za-z0-9%$]|[+-]?\\d+(?:[.,]\\d+)?%?|[A-Za-z0-9])';
 const LTR_SPAN_RE = new RegExp(`${LTR_CORE}(?:[ \\t]+(?:[–—\\-][ \\t]+)?${LTR_CORE})*`, 'g');
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function clamp(val, min, max) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return min;
-  return Math.max(min, Math.min(max, n));
-}
-
 function finiteOr(val, fallback = 0) {
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
@@ -252,9 +238,9 @@ function formatScoreDecimal(val) {
 }
 
 function buildWorldCtxSafe(safeSt, safeWorld) {
-  if (typeof safeWorld.getWorldCtx === 'function') {
+  if (isWorld(safeWorld)) {
     try {
-      const ctx = safeWorld.getWorldCtx(safeSt.iso3);
+      const ctx = getWorldCtx(safeWorld, safeSt.iso3);
       if (ctx && typeof ctx === 'object') return ctx;
     } catch {
       // Fallback safely to raw world object
@@ -272,7 +258,7 @@ function extractBlocRankings(rawReport, fallbackReport, safeWorld, worldCtx, tar
         ? safeWorld.blocRankings
         : (Array.isArray(worldCtx?.blocRankings) ? worldCtx.blocRankings : [])));
 
-  const blocsMap = safeWorld?.blocs || safeWorld?.geoState?.blocs || worldCtx?.blocs || {};
+  const blocsMap = safeWorld?.blocs || worldCtx?.blocs || {};
 
   return source
     .filter((row) => row && row.id)
@@ -324,15 +310,7 @@ function extractBlocRankings(rawReport, fallbackReport, safeWorld, worldCtx, tar
 
 function buildSafeVictoryFallback(safeSt, safeWorld, worldCtx, cardMods) {
   try {
-    const geoArg = safeWorld?.geoState
-      ? {
-          ...safeWorld.geoState,
-          blocRankings: Array.isArray(safeWorld.blocRankings) ? safeWorld.blocRankings : undefined,
-          singularityHolders: safeWorld.singularityHolders || worldCtx?.singularityHolders || {},
-          singularityStarArk: safeWorld.singularityStarArk ?? safeWorld.geoState.singularityStarArk ?? null,
-        }
-      : worldCtx;
-    return evaluateVictory(safeSt, safeSt.victoryAcc || null, cardMods, geoArg);
+    return evaluateVictoryFor(safeWorld, safeSt, { cardMods });
   } catch {
     return {
       axisScores: { science: 0, domination: 0, economic: 0, diplomatic: 0, utopia: 0 },
@@ -374,7 +352,7 @@ export function resolvePosterVictorySummary(st, world = {}, ending = null, optio
 
   const resolvedEnding = ending && typeof ending === 'object'
     ? ending
-    : evaluateEnding(safeSt, worldCtx, { cardMods });
+    : evaluateEndingFor(safeWorld, safeSt, { cardMods });
   const rawReport = (options?.victoryReport && typeof options.victoryReport === 'object')
     ? options.victoryReport
     : (resolvedEnding?.victoryReport && typeof resolvedEnding.victoryReport === 'object'
@@ -449,28 +427,23 @@ export function resolvePosterVictorySummary(st, world = {}, ending = null, optio
   // Singularities (agi, superhuman, star_ark)
   const iso3 = safeSt.iso3 || safeWorld.playerIso3 || null;
   const holders = safeWorld.singularityHolders || worldCtx?.singularityHolders || {};
-  const gs = safeWorld.geoState || {};
   const rawWonders = toIdArray(safeSt.wonders);
   const holdsAgi = Boolean(
     !isDead && (
       safeSt.singularityTrack === 'agi'
-      || (iso3 && (holders.agi === iso3 || gs.singularityAgi === iso3))
+      || (iso3 && holders.agi === iso3)
     ),
   );
   const holdsSuperhuman = Boolean(
     !isDead && (
       safeSt.singularityTrack === 'superhuman'
-      || (iso3 && (holders.superhuman === iso3 || gs.singularitySuperhuman === iso3))
+      || (iso3 && holders.superhuman === iso3)
     ),
   );
   const holdsStarArk = Boolean(
     !isDead && (
       safeSt.singularityTrack === 'star_ark'
-      || (iso3 && (
-        holders.starArk === iso3
-        || safeWorld.singularityStarArk === iso3
-        || gs.singularityStarArk === iso3
-      ))
+      || (iso3 && holders.starArk === iso3)
     ),
   );
 

@@ -26,53 +26,36 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../js/data/countries_193.js';
 import { histVal } from '../js/data/world_history.js';
-import { CARDS_BY_ID, PILLARS, VICTORY_AXES } from '../js/data/cards_112.js';
-import { SIM_BALANCE, SIM_BLOCS } from '../js/data/sim_design.js';
-import { ENDINGS, evaluateEnding } from '../js/data/endings.js';
-import { POLICY_SLOTS } from '../js/data/factions.js';
+import { VICTORY_AXES } from '../js/data/cards_112.js';
+import { SIM_BLOCS } from '../js/data/sim_design.js';
+import { ENDINGS } from '../js/data/endings.js';
 import {
   EVENT_DELTA_SCALE,
   FACTION_COUP_SCALE,
-  createCountryState,
-  stepCountryYear,
-  switchPolicy,
-  spendSwissFund,
-  applyEffects,
-  hasSeaLevelSurvival,
 } from '../js/engine/sim.js';
 import {
-  createWorldState,
-  stepWorldYear,
-  syncCountryStateIntoNation,
-  applyPendingPeerSync,
-  refreshRankings,
-  createWorldNewsHandler,
+  getWorldCtx,
+  evaluateEndingFor,
+  draftContextFor,
+  auditArmyContiguity,
+  countVassalCycles,
+  getLandComponents,
 } from '../js/engine/world_sim.js';
-import { createPeers, stepPeersYear } from '../js/engine/peers.js';
 import {
-  pickYearlyEvents,
-  resolveEventOption,
-  applyAmbientLog,
-} from '../js/engine/event_runner.js';
+  createSession,
+  beginYear,
+  resolveYearChoice,
+  switchPolicy as sessionSwitchPolicy,
+  openDraft as sessionOpenDraft,
+  pickDraft as sessionPickDraft,
+  resolveBlocFounder as sessionResolveBlocFounder,
+  executeAction as sessionExecuteAction,
+  yearRngSeed,
+  AUTO_AGENT_SALT,
+} from '../js/engine/session.js';
 import { chooseAutoOption, autoMaintainPolicies } from '../js/engine/auto_agent.js';
-import {
-  canDraftPillar,
-  drawThreeOptions,
-  activateCard,
-  deriveCardMods,
-} from '../js/engine/card_draft.js';
-import {
-  getWorldGeo,
-  hasCoastalAccess,
-  getArmyReachable,
-  getMilitaryReachable,
-  isSameBlocOrVassal,
-  wouldCreateCycle,
-  computeFreeVassalSlots,
-  canExecuteStrategicAction,
-  executeStrategicAction,
-  foundNewBloc,
-} from '../js/engine/geopolitics.js';
+import { deriveCardMods } from '../js/engine/card_draft.js';
+import { getWorldGeo } from '../js/engine/geopolitics.js';
 import { computePublicMoodGrid } from '../js/engine/mood.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -90,307 +73,22 @@ const STRATUM_ANCHORS = Object.freeze({
   landlocked: ['CHE', 'AUT', 'ETH', 'KAZ', 'MNG', 'BOL', 'RWA', 'UZB'],
 });
 
-const DEFAULT_RARITY_BONUS = Object.freeze({
-  common: 0.0,
-  uncommon: 0.25,
-  rare: 0.55,
-  legendary: 0.85,
-});
-
-const SEA_LEVEL_CARD_IDS = new Set([
-  's_deep_sea_dome',
-  's_zero_carbon_dome',
-  's_space_elevator',
-  's_star_ark',
-  'd_eden_charter',
-]);
-
-/**
- * 11 core build archetypes + 3 control baselines mirrored strictly from sim/agents.py.
- * Each profile interacts exclusively through public JS engine APIs (no hidden bonuses).
- */
-export const AGENT_PROFILES = Object.freeze([
-  {
-    id: 'science_singularity',
-    targetVictory: 'science',
-    eventStrategy: 'science',
-    budget: 'tech_gamble',
-    diplo: 'ally_bloc',
-    preferredRegime: 'technocracy',
-    pillarPriority: ['tech', 'secret', 'domestic', 'diplomacy'],
-    axisWeights: { science: 5.2, economic: 1.5, diplomatic: 0.8, utopia: 0.6, domination: -0.4 },
-    laneWeights: { compute: 4.2, space: 3.0, energy: 2.2, wonder: 4.0, wonder_prep: 2.4 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: false,
-    highRisk: false,
-  },
-  {
-    id: 'science_open_bio',
-    targetVictory: 'science',
-    eventStrategy: 'science',
-    budget: 'tech_gamble',
-    diplo: 'ally_bloc',
-    preferredRegime: 'parliament',
-    pillarPriority: ['tech', 'domestic', 'secret', 'diplomacy'],
-    axisWeights: { science: 5.6, utopia: 1.4, diplomatic: 1.4, economic: 0.8, domination: -1.2 },
-    laneWeights: { open_sci: 4.8, biotech: 5.2, wonder: 3.8, wonder_prep: 2.4, oasis: 0.6 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: true,
-    highRisk: false,
-  },
-  {
-    id: 'dom_navy',
-    targetVictory: 'domination',
-    eventStrategy: 'domination',
-    budget: 'military',
-    diplo: 'expansion',
-    preferredRegime: 'strongman',
-    pillarPriority: ['diplomacy', 'tech', 'secret', 'domestic'],
-    axisWeights: { domination: 5.4, economic: 1.4, science: 0.6, diplomatic: -0.3, utopia: -0.8 },
-    laneWeights: { naval: 5.0, miltech: 3.6, vassal: 3.6, deterrence: 2.6, state: 1.8 },
-    coupEagerness: 0.35,
-    strikeEagerness: 0.92,
-    preferDomain: 'navy',
-    wantsBlocFound: true,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: false,
-    highRisk: true,
-  },
-  {
-    id: 'dom_army',
-    targetVictory: 'domination',
-    eventStrategy: 'domination',
-    budget: 'military',
-    diplo: 'expansion',
-    preferredRegime: 'strongman',
-    pillarPriority: ['diplomacy', 'tech', 'domestic', 'secret'],
-    axisWeights: { domination: 5.4, economic: 1.2, science: 0.5, diplomatic: -0.4, utopia: -0.8 },
-    laneWeights: { land: 5.0, miltech: 3.6, vassal: 3.6, state: 2.2, deterrence: 2.4 },
-    coupEagerness: 0.35,
-    strikeEagerness: 0.92,
-    preferDomain: 'army',
-    wantsBlocFound: true,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: false,
-    highRisk: true,
-  },
-  {
-    id: 'dom_coup',
-    targetVictory: 'domination',
-    eventStrategy: 'military',
-    budget: 'tax_haven',
-    diplo: 'wolf_diplomacy',
-    preferredRegime: 'oligarchy',
-    pillarPriority: ['secret', 'diplomacy', 'domestic', 'tech'],
-    axisWeights: { domination: 4.8, economic: 2.2, science: 0.7, diplomatic: 0.2, utopia: -0.8 },
-    laneWeights: { covert: 5.0, vassal: 4.5, econ_ops: 2.6, finance: 2.0, deterrence: 2.0 },
-    coupEagerness: 0.95,
-    strikeEagerness: 0.14,
-    preferDomain: 'auto',
-    wantsBlocFound: true,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: false,
-    highRisk: true,
-  },
-  {
-    id: 'econ_tax_haven',
-    targetVictory: 'economic',
-    eventStrategy: 'economic',
-    budget: 'tax_haven',
-    diplo: 'neutral',
-    preferredRegime: 'parliament',
-    pillarPriority: ['domestic', 'secret', 'diplomacy', 'tech'],
-    axisWeights: { economic: 5.4, science: 1.2, utopia: 0.8, diplomatic: 0.6, domination: -0.5 },
-    laneWeights: { finance: 4.8, econ_ops: 3.6, broker: 3.5, energy: 1.5 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: false,
-    useTaxPingpong: true,
-    highRisk: false,
-  },
-  {
-    id: 'econ_industry',
-    targetVictory: 'economic',
-    eventStrategy: 'economic',
-    budget: 'industry',
-    diplo: 'ally_bloc',
-    preferredRegime: 'technocracy',
-    pillarPriority: ['domestic', 'tech', 'diplomacy', 'secret'],
-    axisWeights: { economic: 5.2, science: 1.8, diplomatic: 0.9, domination: 0.4, utopia: 0.2 },
-    laneWeights: { industry: 4.8, energy: 3.4, robotics: 3.2, land: 1.6, bloc: 1.6 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: false,
-    highRisk: false,
-  },
-  {
-    id: 'econ_leverage',
-    targetVictory: 'economic',
-    eventStrategy: 'economic',
-    budget: 'industry',
-    diplo: 'neutral',
-    preferredRegime: 'oligarchy',
-    pillarPriority: ['domestic', 'diplomacy', 'tech', 'secret'],
-    axisWeights: { economic: 5.0, domination: 1.0, science: 1.2, diplomatic: 0.4, utopia: 0.0 },
-    laneWeights: { finance: 3.8, industry: 3.8, econ_ops: 3.2, broker: 2.2 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: false,
-    highRisk: true,
-  },
-  {
-    id: 'diplo_bloc_leader',
-    targetVictory: 'bloc',
-    eventStrategy: 'bloc',
-    budget: 'balanced',
-    diplo: 'ally_bloc',
-    preferredRegime: 'parliament',
-    pillarPriority: ['diplomacy', 'domestic', 'secret', 'tech'],
-    axisWeights: { diplomatic: 4.4, economic: 2.2, domination: 1.4, science: 1.2, utopia: 0.8 },
-    laneWeights: { bloc: 6.6, diplo_ops: 3.8, state: 2.4, vassal: 2.4, open_sci: 1.6 },
-    coupEagerness: 0.18,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: true,
-    highRisk: false,
-  },
-  {
-    id: 'diplo_mediator',
-    targetVictory: 'diplomatic',
-    eventStrategy: 'diplomatic',
-    budget: 'balanced',
-    diplo: 'ally_bloc',
-    preferredRegime: 'parliament',
-    pillarPriority: ['diplomacy', 'secret', 'domestic', 'tech'],
-    axisWeights: { diplomatic: 6.0, utopia: 1.8, economic: 1.0, science: 0.9, domination: -1.8 },
-    laneWeights: { bloc: 2.4, diplo_ops: 5.2, broker: 3.0, open_sci: 2.6, state: 2.0 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: true,
-    highRisk: false,
-  },
-  {
-    id: 'utopia_green',
-    targetVictory: 'utopia',
-    eventStrategy: 'utopia',
-    budget: 'welfare',
-    diplo: 'neutral',
-    preferredRegime: 'commune',
-    pillarPriority: ['domestic', 'tech', 'secret', 'diplomacy'],
-    axisWeights: { utopia: 6.0, diplomatic: 1.6, science: 1.0, economic: 0.9, domination: -1.8 },
-    laneWeights: { oasis: 5.8, biotech: 1.9, energy: 2.8, wonder_prep: 2.4, wonder: 2.6 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: true,
-    highRisk: false,
-  },
-  // Control baselines (excluded from core 11 build entropy, mirroring sim/metrics.py)
-  {
-    id: 'adaptive_pivot',
-    targetVictory: 'any',
-    eventStrategy: 'balanced',
-    budget: 'balanced',
-    diplo: 'ally_bloc',
-    preferredRegime: 'parliament',
-    pillarPriority: ['tech', 'domestic', 'diplomacy', 'secret'],
-    axisWeights: { science: 3.8, economic: 2.4, diplomatic: 2.2, utopia: 2.2, domination: 1.6 },
-    laneWeights: { compute: 2.4, industry: 2.2, bloc: 2.4, oasis: 2.2, covert: 1.6 },
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: true,
-    adaptivePivot: true,
-    isControl: true,
-    highRisk: false,
-  },
-  {
-    id: 'balanced_greedy',
-    targetVictory: 'any',
-    eventStrategy: 'balanced',
-    budget: 'balanced',
-    diplo: 'ally_bloc',
-    preferredRegime: null,
-    pillarPriority: ['domestic', 'tech', 'diplomacy', 'secret'],
-    axisWeights: { science: 1.0, domination: 1.0, economic: 1.0, diplomatic: 1.0, utopia: 1.0 },
-    laneWeights: {},
-    coupEagerness: 0.0,
-    strikeEagerness: 0.0,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: true,
-    wantsIndependence: true,
-    wantsMediation: false,
-    greedyRaw: true,
-    isControl: true,
-    highRisk: false,
-  },
-  {
-    id: 'random_draft',
-    targetVictory: 'any',
-    eventStrategy: 'random',
-    budget: 'balanced',
-    diplo: 'neutral',
-    preferredRegime: null,
-    pillarPriority: ['tech', 'domestic', 'diplomacy', 'secret'],
-    axisWeights: {},
-    laneWeights: {},
-    coupEagerness: 0.02,
-    strikeEagerness: 0.01,
-    preferDomain: 'auto',
-    wantsBlocFound: false,
-    wantsBlocJoin: false,
-    wantsIndependence: true,
-    wantsMediation: false,
-    randomPick: true,
-    isControl: true,
-    highRisk: false,
-  },
-]);
+import {
+  AGENT_PROFILES,
+  CORE_BUILD_IDS,
+  CONTROL_BUILD_IDS,
+  HIGH_RISK_BUILD_IDS,
+  STEADY_BUILD_IDS,
+} from '../js/data/agent_profiles.js';
+export {
+  AGENT_PROFILES,
+  CORE_BUILD_IDS,
+  CONTROL_BUILD_IDS,
+  HIGH_RISK_BUILD_IDS,
+  STEADY_BUILD_IDS,
+};
 
 const AGENTS_BY_ID = Object.freeze(Object.fromEntries(AGENT_PROFILES.map((a) => [a.id, a])));
-export const CORE_BUILD_IDS = Object.freeze(AGENT_PROFILES.filter((a) => !a.isControl).map((a) => a.id));
-export const CONTROL_BUILD_IDS = Object.freeze(AGENT_PROFILES.filter((a) => a.isControl).map((a) => a.id));
-export const HIGH_RISK_BUILD_IDS = new Set(AGENT_PROFILES.filter((a) => !a.isControl && a.highRisk).map((a) => a.id));
-export const STEADY_BUILD_IDS = new Set(AGENT_PROFILES.filter((a) => !a.isControl && !a.highRisk).map((a) => a.id));
 
 const AUTO_AGENT_CORE_STRATEGIES = Object.freeze([
   'science',
@@ -402,122 +100,6 @@ const AUTO_AGENT_CORE_STRATEGIES = Object.freeze([
   'balanced',
 ]);
 const AUTO_AGENT_HIGH_RISK = new Set(['domination', 'military', 'expansion']);
-
-const BUDGET_KEYS = Object.freeze(Object.keys(POLICY_SLOTS.budgetFocus.options));
-
-let cachedLandComponents = null;
-
-function getLandComponents() {
-  if (cachedLandComponents) return cachedLandComponents;
-  const geo = getWorldGeo();
-  const n = geo.countries.length;
-  const comp = new Int16Array(n);
-  comp.fill(-1);
-  let nextComp = 0;
-  const queue = [];
-  for (let i = 0; i < n; i += 1) {
-    if (comp[i] >= 0 || geo.countries[i].isIsland || geo.countries[i].supercontinent === 'oceania') {
-      continue;
-    }
-    const cid = nextComp++;
-    comp[i] = cid;
-    queue.length = 0;
-    queue.push(i);
-    let head = 0;
-    while (head < queue.length) {
-      const cur = queue[head++];
-      const nbs = geo.landNeighbors[cur];
-      for (let j = 0; j < nbs.length; j += 1) {
-        const nb = nbs[j];
-        if (comp[nb] >= 0 || geo.countries[nb].isIsland) continue;
-        comp[nb] = cid;
-        queue.push(nb);
-      }
-    }
-  }
-  cachedLandComponents = comp;
-  return comp;
-}
-
-/**
- * Independent strict contiguous land-only 0-1 BFS verifier (reference oracle).
- * Never seeds from islands or overseas covert-coup vassals.
- */
-function strictContiguousLandBfs(geoState, attIdx, extraHops = 0, armyOverride = null, ignoreNationBonus = false) {
-  const out = new Set();
-  const geo = getWorldGeo();
-  const attMeta = geo.countries[attIdx];
-  const attNation = geoState.nations[attIdx];
-  if (!attMeta || !attNation || attNation.status !== 'active' || attMeta.isIsland) {
-    return out;
-  }
-  const rawArmy = armyOverride !== null ? Number(armyOverride) : Number(attNation.army);
-  const nationBonus = ignoreNationBonus ? 0 : Math.max(0, Math.trunc(Number(attNation.landHopsBonus || 0)));
-  const maxHops = 1
-    + (rawArmy >= SIM_BALANCE.geopolitics.ARMY_TWO_HOP_THRESHOLD ? 1 : 0)
-    + Math.max(0, Math.trunc(Number(extraHops || 0)))
-    + nationBonus;
-
-  const owned = new Set();
-  for (const vi of geoState.vassalsOf[attIdx] || []) {
-    if (geoState.nations[vi]?.status === 'active') owned.add(vi);
-  }
-
-  const best = new Int16Array(geo.countries.length);
-  best.fill(999);
-  best[attIdx] = 0;
-  const qNode = [attIdx];
-  const qDist = [0];
-  let head = 0;
-  while (head < qNode.length) {
-    const cur = qNode[head];
-    const dist = qDist[head];
-    head += 1;
-    if (dist >= maxHops) continue;
-    const nbs = geo.landNeighbors[cur];
-    for (let i = 0; i < nbs.length; i += 1) {
-      const nb = nbs[i];
-      const nbMeta = geo.countries[nb];
-      if (nb === attIdx || !nbMeta || nbMeta.isIsland) continue;
-      if (nbMeta.supercontinent !== attMeta.supercontinent) continue;
-      if (geoState.nations[nb]?.status !== 'active') continue;
-      const isOwned = owned.has(nb);
-      const nd = dist + (isOwned ? 0 : 1);
-      if (nd <= maxHops && nd < best[nb]) {
-        best[nb] = nd;
-        if (!isOwned) out.add(nb);
-        qNode.push(nb);
-        qDist.push(nd);
-      }
-    }
-  }
-  return out;
-}
-
-function countVassalCycles(geoState) {
-  const n = geoState.nations.length;
-  const state = new Uint8Array(n); // 0=unvisited, 1=visiting, 2=done
-  let cycles = 0;
-  for (let i = 0; i < n; i += 1) {
-    if (state[i] !== 0) continue;
-    let cur = i;
-    const trail = [];
-    while (cur >= 0 && cur < n && state[cur] === 0) {
-      state[cur] = 1;
-      trail.push(cur);
-      cur = Number.isInteger(geoState.nations[cur]?.overlordIdx)
-        ? geoState.nations[cur].overlordIdx
-        : -1;
-    }
-    if (cur >= 0 && cur < n && state[cur] === 1) {
-      cycles += 1;
-    }
-    for (let k = 0; k < trail.length; k += 1) {
-      state[trail[k]] = 2;
-    }
-  }
-  return cycles;
-}
 
 export function getStratifiedSample(perGroup = 4) {
   const picked = [];
@@ -536,78 +118,9 @@ export function getStratifiedSample(perGroup = 4) {
   return picked;
 }
 
-function hasFlag(st, key) {
-  const f = st?.flags;
-  if (!f) return false;
-  if (f instanceof Set) return f.has(key);
-  if (Array.isArray(f)) return f.includes(key);
-  return Boolean(f[key]);
-}
-
-function scoreCardForArchetype(card, agent, ctx) {
-  if (agent.greedyRaw) {
-    let raw = 0;
-    for (const [k, v] of Object.entries(card.annual || {})) {
-      raw += k === 'treasury' ? Number(v) * 0.6 : Number(v);
-    }
-    for (const v of Object.values(card.instant || {})) {
-      raw += Number(v) * 0.08;
-    }
-    for (const v of Object.values(card.mods || {})) {
-      raw += Number(v) * 2.5;
-    }
-    raw += (DEFAULT_RARITY_BONUS[card.rarity] ?? 0) * 0.7;
-    if (card.wonder_id) raw += 1.6;
-    return raw;
-  }
-
-  let s = Number(agent.axisWeights?.[card.axis] ?? 0);
-  s += Number(agent.laneWeights?.[card.lane] ?? 0);
-  s += Number(DEFAULT_RARITY_BONUS[card.rarity] ?? 0);
-
-  const lc = Number(ctx.laneCounts?.[card.lane] ?? 0);
-  if (lc === 1) s += 2.1;
-  else if (lc >= 2) s += 1.8;
-
-  if (ctx.stability < 36 && Number(card.annual?.stability ?? 0) > 0) s += 3.5;
-  if (ctx.liberty < 30 && Number(card.annual?.liberty ?? 0) < -0.5) s -= 2.2;
-  if (ctx.treasury < 25 && Number(card.annual?.treasury ?? 0) > 1.0) s += 2.6;
-  if (ctx.ecology < 35 && Number(card.annual?.ecology ?? 0) > 0.5) s += 2.0;
-  if (ctx.happiness < 38 && Number(card.annual?.happiness ?? 0) > 0.5) s += 2.4;
-
-  const setFlags = card.set_flags || [];
-  if (
-    ctx.seaLevelRisk
-    && !ctx.hasSeaSave
-    && ctx.year >= 2030
-    && (setFlags.includes('cloud_nation') || setFlags.includes('digital_ark') || SEA_LEVEL_CARD_IDS.has(card.id))
-  ) {
-    s += ctx.year >= 2048 ? 24.0 : 14.0;
-  }
-  if (card.wonder_id && (card.axis === agent.targetVictory || agent.targetVictory === 'bloc')) {
-    s += 0.5;
-  }
-  if (agent.id === 'dom_navy' && card.lane === 'land') s -= 2.5;
-  if (agent.id === 'dom_army' && card.lane === 'naval') s -= 2.5;
-  if (!ctx.isCoastal && card.lane === 'naval') s -= 4.0;
-  return s;
-}
-
-function stepArchetypeTurn(st, world, baseAgent, pivotState, rng, audit) {
-  if (!st || st.dead) return;
-  const gs = world.geoState;
-  const geo = getWorldGeo();
-  const pIdx = geo.idxByIso3[st.iso3];
-  const pn = gs.nations[pIdx];
-  const meta = geo.countries[pIdx];
-  const year = Number(st.year ?? 2000);
-  const techCap = year < SIM_BALANCE.timeline.ERA2_YEAR ? 100 : 200;
-  const onNews = createWorldNewsHandler(world, year);
-
-  let cardMods = deriveCardMods(st.ownedCards || []);
-
-  // Adaptive pivot control mirrors sim/engine.py:440-459
-  if (baseAgent.adaptivePivot && !pivotState.pivotedId && (year >= 2034 || (st.ownedCards?.length || 0) >= 5)) {
+function resolvePivotAgent(st, world, baseAgent, pivotState) {
+  if (baseAgent?.adaptivePivot && !pivotState.pivotedId && (Number(st.year ?? 2000) >= 2034 || (st.ownedCards?.length || 0) >= 5)) {
+    const cardMods = deriveCardMods(st.ownedCards || []);
     const axc = cardMods.axisPickCounts || {};
     const candScores = {
       science: Number(axc.science || 0) * 3.0 + (st.tech - 45) * 0.08,
@@ -624,394 +137,17 @@ function stepArchetypeTurn(st, world, baseAgent, pivotState, rng, audit) {
         bestAx = ax;
       }
     }
+    const isCoastal = draftContextFor(world, st).isCoastal;
     const pivotMap = {
       science: 'science_singularity',
       economic: 'econ_industry',
       diplomatic: 'diplo_mediator',
       utopia: 'utopia_green',
-      domination: st.treasury > 40 ? 'dom_coup' : (meta.isCoastal ? 'dom_navy' : 'dom_army'),
+      domination: st.treasury > 40 ? 'dom_coup' : (isCoastal ? 'dom_navy' : 'dom_army'),
     };
     pivotState.pivotedId = pivotMap[bestAx];
   }
-  const agent = pivotState.pivotedId ? AGENTS_BY_ID[pivotState.pivotedId] : baseAgent;
-
-  // 1. Baseline policy maintenance (3 slots via switchPolicy)
-  if (agent.randomPick) {
-    if (rng.chance(0.08) && Number(st.pc ?? 0) >= 1) {
-      const nextB = rng.pick(BUDGET_KEYS);
-      if (nextB && nextB !== st.policies?.budgetFocus) {
-        switchPolicy(st, 'budgetFocus', nextB);
-      }
-    }
-  } else {
-    let desiredBudget = agent.budget;
-    if (agent.useTaxPingpong) {
-      desiredBudget = (st.treasury > 95 && st.tech < techCap - 10) ? 'tech_gamble' : 'tax_haven';
-    } else if (st.stability < 26 && st.happiness < 34 && st.treasury >= 16 && !agent.highRisk) {
-      desiredBudget = 'welfare';
-    } else if (st.stability < 22 && !agent.highRisk) {
-      desiredBudget = 'balanced';
-    } else if (st.cumulativeDebt > 110 && !hasFlag(st, 'debt_leverage')) {
-      desiredBudget = st.economy < 55 ? 'balanced' : 'industry';
-    } else if (st.treasury < 14 && (desiredBudget === 'welfare' || desiredBudget === 'tech_gamble' || desiredBudget === 'military')) {
-      desiredBudget = st.ecology >= 42 ? 'industry' : 'balanced';
-    }
-    if (desiredBudget && st.policies?.budgetFocus !== desiredBudget) {
-      switchPolicy(st, 'budgetFocus', desiredBudget);
-    }
-    if (agent.diplo && st.policies?.diploStance !== agent.diplo) {
-      switchPolicy(st, 'diploStance', agent.diplo);
-    }
-    if (
-      agent.preferredRegime
-      && st.policies?.regimeTrack !== agent.preferredRegime
-      && year >= 2002
-      && Number(st.pc ?? 0) >= 5
-      && Number(st.stability ?? 0) >= 48
-    ) {
-      switchPolicy(st, 'regimeTrack', agent.preferredRegime);
-    }
-  }
-
-  // Only draft & run strategic actions from year 2001 onward (matches js/main.js loop timing)
-  if (year < 2001) return;
-
-  // 2. Active 1-of-3 card draft across 4 pillars (at most 1 pick per year)
-  const coastalPort = hasCoastalAccess(gs, pIdx);
-  const blocId = pn.blocId ?? st.blocId ?? null;
-  const playerBloc = blocId && gs.blocs[blocId]?.active ? gs.blocs[blocId] : null;
-  const geoCtx = {
-    isCoastal: coastalPort,
-    hasCoastalAccess: coastalPort,
-    isIsland: Boolean(meta.isIsland),
-    isLandlocked: !coastalPort,
-    blocId,
-  };
-  const reserveCash = (agent.strikeEagerness > 0.5 || agent.coupEagerness > 0.6) ? 10 : 6;
-  const picks = st.picksByPillar || { tech: 0, secret: 0, domestic: 0, diplomacy: 0 };
-  const primaryPillar = agent.pillarPriority[0];
-  const baseOrder = [...agent.pillarPriority].sort((a, b) => {
-    const ka = Number(picks[a] || 0) - (a === primaryPillar ? 0.9 : 0.0);
-    const kb = Number(picks[b] || 0) - (b === primaryPillar ? 0.9 : 0.0);
-    return ka - kb;
-  });
-  const needSeaSave = Boolean(st.seaLevelRisk && year >= 2040 && !hasSeaLevelSurvival(st));
-  const pillarOrder = needSeaSave
-    ? ['secret', 'domestic', ...baseOrder.filter((p) => p !== 'secret' && p !== 'domestic')]
-    : baseOrder;
-
-  for (let i = 0; i < pillarOrder.length; i += 1) {
-    const pillar = pillarOrder[i];
-    const check = canDraftPillar(st, pillar, cardMods, {
-      blocId,
-      lockSecretDuringProject: true,
-      reserveCash,
-    });
-    if (!check.ok) continue;
-    const optionIds = drawThreeOptions(st, pillar, geoCtx, rng);
-    if (!optionIds || optionIds.length === 0) continue;
-
-    let pickedId;
-    if (agent.randomPick) {
-      pickedId = optionIds[rng.int(0, optionIds.length)];
-    } else {
-      let bestId = optionIds[0];
-      let bestScore = -Infinity;
-      const scoreCtx = {
-        treasury: Number(st.treasury ?? 0),
-        stability: Number(st.stability ?? 50),
-        ecology: Number(st.ecology ?? 50),
-        happiness: Number(st.happiness ?? 50),
-        liberty: Number(st.liberty ?? 50),
-        isCoastal: coastalPort,
-        seaLevelRisk: Boolean(st.seaLevelRisk),
-        hasSeaSave: hasSeaLevelSurvival(st),
-        year,
-        laneCounts: cardMods.laneCounts || {},
-      };
-      for (let j = 0; j < optionIds.length; j += 1) {
-        const cid = optionIds[j];
-        const card = CARDS_BY_ID[cid];
-        if (!card) continue;
-        const sc = scoreCardForArchetype(card, agent, scoreCtx) + rng.float(-0.18, 0.18);
-        if (sc > bestScore) {
-          bestScore = sc;
-          bestId = cid;
-        }
-      }
-      pickedId = bestId;
-    }
-
-    const inTop2Bloc = Boolean(playerBloc && Number(playerBloc.rank) > 0 && Number(playerBloc.rank) <= 2);
-    const isBlocLeader = Boolean(playerBloc && playerBloc.leaderIdx === pIdx);
-    const isVassal = pn.overlordIdx >= 0;
-    const res = activateCard(st, pickedId, {
-      year,
-      cardMods,
-      geoCtx,
-      optionIds,
-      blocId,
-      bloc: playerBloc,
-      inTop2Bloc,
-      isBlocLeader,
-      isVassal,
-      playerIdx: pIdx,
-      world,
-      blocFounderChoice: (inTop2Bloc && !agent.wantsBlocFound) ? 'stay' : 'found',
-      onFoundBloc: () => {
-        const bid = foundNewBloc(gs, pIdx, rng, { force: true, onNews, year });
-        if (bid) {
-          st.customBlocFounded = true;
-          st.blocId = bid;
-        }
-      },
-    });
-    if (res.ok) {
-      audit.draftCount += 1;
-      audit.lastDraftYear = year;
-      if (res.starArkClaimed) {
-        world.singularityStarArk = st.iso3;
-        if (!world.singularityHolders) {
-          world.singularityHolders = { agi: null, superhuman: null, starArk: null };
-        }
-        world.singularityHolders.starArk = st.iso3;
-        if (gs.singularityStarArk == null) gs.singularityStarArk = st.iso3;
-      }
-      cardMods = deriveCardMods(st.ownedCards || []);
-    }
-    break;
-  }
-
-  // 3. Strategic geopolitical & fiscal actions (public API only)
-  // 3a. Break free if vassalized
-  if (pn.overlordIdx >= 0 && agent.wantsIndependence && canExecuteStrategicAction('break_free', st, gs, {}, cardMods).ok) {
-    executeStrategicAction('break_free', st, gs, {}, rng, onNews, cardMods);
-  }
-
-  // 3b. Join bloc when unaligned
-  if (agent.wantsBlocJoin && pn.blocId === null && pn.overlordIdx < 0 && canExecuteStrategicAction('join_bloc', st, gs, {}, cardMods).ok) {
-    executeStrategicAction('join_bloc', st, gs, {}, rng, onNews, cardMods);
-  }
-
-  // 3b2. Bloc specialist strategic realignment & summit
-  if (agent.targetVictory === 'bloc') {
-    if (canExecuteStrategicAction('switch_bloc', st, gs, {}, cardMods).ok) {
-      executeStrategicAction('switch_bloc', st, gs, {}, rng, onNews, cardMods);
-    }
-    if (canExecuteStrategicAction('bloc_summit', st, gs, { isAi: true }, cardMods).ok) {
-      executeStrategicAction('bloc_summit', st, gs, { isAi: true }, rng, onNews, cardMods);
-    }
-  }
-
-  // 3c. Found brand-new bloc
-  if (agent.wantsBlocFound && canExecuteStrategicAction('found_bloc', st, gs, {}, cardMods).ok) {
-    const stayInTop = agent.id === 'diplo_bloc_leader' && pn.blocId && gs.blocs[pn.blocId]?.rank <= 2;
-    if (!stayInTop) {
-      executeStrategicAction('found_bloc', st, gs, {}, rng, onNews, cardMods);
-    }
-  }
-
-  // 3d. Diplomatic mediation
-  if (agent.wantsMediation && canExecuteStrategicAction('mediate', st, gs, {}, cardMods).ok) {
-    executeStrategicAction('mediate', st, gs, {}, rng, onNews, cardMods);
-  }
-
-  // 3e. Military puppet strike OR covert coup instigation
-  const curVassals = (gs.vassalsOf[pIdx] || []).filter((vi) => gs.nations[vi]?.status === 'active').length;
-  const rank = pn.powerRank > 0 ? pn.powerRank : 193;
-  const freeSlots = computeFreeVassalSlots(rank, cardMods.mods || {});
-  if (pn.overlordIdx < 0 && curVassals < freeSlots + 2) {
-    let didOp = false;
-    if (
-      agent.strikeEagerness > 0
-      && st.treasury >= SIM_BALANCE.vassal.VASSAL_BASE_STRIKE_COST_TREASURY + 8
-      && st.pc >= 2
-      && rng.chance(agent.strikeEagerness * 0.52)
-    ) {
-      const extraHops = Math.max(0, Math.trunc(Number(cardMods.mods?.land_hops || 0)));
-      // Sync live projection fields onto geo nation view via getMilitaryReachable / strict check
-      const prevArmy = pn.army;
-      const prevNavy = pn.navy;
-      pn.army = st.army;
-      pn.navy = st.navy;
-      const { army: armyT, navy: navyT } = getMilitaryReachable(gs, pIdx, extraHops);
-      pn.army = prevArmy;
-      pn.navy = prevNavy;
-
-      let domain = null;
-      if (agent.preferDomain === 'navy' && navyT.size > 0) domain = 'navy';
-      else if (agent.preferDomain === 'army' && armyT.size > 0) domain = 'army';
-      else if (navyT.size > 0 && (st.navy >= st.army || armyT.size === 0)) domain = 'navy';
-      else if (armyT.size > 0) domain = 'army';
-
-      if (domain) {
-        const pool = domain === 'navy' ? navyT : armyT;
-        let bestTarget = null;
-        let bestGap = Infinity;
-        for (const ti of pool) {
-          const tn = gs.nations[ti];
-          if (
-            !tn
-            || tn.status !== 'active'
-            || tn.overlordIdx === pIdx
-            || tn.hasNukes
-            || isSameBlocOrVassal(gs, pIdx, ti)
-            || wouldCreateCycle(gs, pIdx, ti)
-            || tn.powerScore >= pn.powerScore * 0.72
-          ) {
-            continue;
-          }
-          const gap = Math.abs(tn.powerScore - pn.powerScore * 0.25);
-          if (gap < bestGap) {
-            bestGap = gap;
-            bestTarget = tn;
-          }
-        }
-        if (bestTarget) {
-          const payload = { targetIso3: bestTarget.iso3, mode: domain, isAi: true };
-          if (canExecuteStrategicAction('military_strike', st, gs, payload, cardMods).ok) {
-            if (domain === 'army') {
-              audit.playerArmyStrikes += 1;
-              const comps = getLandComponents();
-              const oracle = strictContiguousLandBfs(gs, pIdx, extraHops, st.army, true);
-              if (
-                meta.isIsland
-                || geo.countries[bestTarget.idx].isIsland
-                || comps[pIdx] < 0
-                || comps[pIdx] !== comps[bestTarget.idx]
-                || !oracle.has(bestTarget.idx)
-              ) {
-                audit.crossSeaArmyHops += 1;
-              }
-            }
-            const res = executeStrategicAction('military_strike', st, gs, payload, rng, onNews, cardMods);
-            if (res.ok) didOp = true;
-          }
-        }
-      }
-    }
-
-    if (!didOp && agent.coupEagerness > 0 && st.pc >= 2 && rng.chance(agent.coupEagerness * 0.55)) {
-      const swissCd = Number(st.swissCooldownUntil || 0);
-      const useSwiss = st.swissFund >= SIM_BALANCE.vassal.VASSAL_BASE_COUP_COST_SWISS && year >= swissCd;
-      const canTreasury = st.treasury >= SIM_BALANCE.vassal.VASSAL_BASE_COUP_COST_TREASURY + 8;
-      if (useSwiss || canTreasury) {
-        let bestTarget = null;
-        let bestScore = Infinity;
-        for (let i = 0; i < gs.nations.length; i += 1) {
-          const tn = gs.nations[i];
-          if (
-            !tn
-            || tn.status !== 'active'
-            || i === pIdx
-            || tn.overlordIdx === pIdx
-            || tn.hasNukes
-            || isSameBlocOrVassal(gs, pIdx, i)
-            || wouldCreateCycle(gs, pIdx, i)
-            || tn.powerScore >= pn.powerScore * 0.85
-          ) {
-            continue;
-          }
-          const score = tn.stability + tn.intel * 0.4 + (tn.overlordIdx < 0 ? 0 : (tn.vassalLoyalty - 45));
-          if (score < bestScore) {
-            bestScore = score;
-            bestTarget = tn;
-          }
-        }
-        if (bestTarget) {
-          const payload = {
-            targetIso3: bestTarget.iso3,
-            payWith: useSwiss ? 'swiss' : 'treasury',
-            isAi: true,
-          };
-          if (canExecuteStrategicAction('coup_vassal', st, gs, payload, cardMods).ok) {
-            executeStrategicAction('coup_vassal', st, gs, payload, rng, onNews, cardMods);
-          }
-        }
-      }
-    }
-  }
-
-  // 3e2. Aggressive sovereign bond leverage for econ_leverage
-  if (agent.id === 'econ_leverage' && year >= 2022 && year % 4 === 0 && st.cumulativeDebt < 195) {
-    if (canExecuteStrategicAction('issue_bond', st, gs, {}, cardMods).ok) {
-      executeStrategicAction('issue_bond', st, gs, {}, rng, onNews, cardMods);
-    }
-  }
-
-  // 3f. Repeatable Era-2/3 Sovereign Megaproject Cash Sink
-  if (!agent.randomPick) {
-    const sinkAxis = agent.targetVictory === 'any' ? 'economic' : agent.targetVictory;
-    const sinkPayload = { axis: sinkAxis, isAi: true };
-    if (canExecuteStrategicAction('sovereign_sink', st, gs, sinkPayload, cardMods).ok) {
-      const sres = executeStrategicAction('sovereign_sink', st, gs, sinkPayload, rng, onNews, cardMods);
-      if (sres.ok) audit.sinkUses += 1;
-    }
-  }
-
-  // 4. Covert ultimatum relief using swissFund (same rule as auto_agent.js:745-760)
-  if (st.activeUltimatums && Object.keys(st.activeUltimatums).length > 0) {
-    const shouldSpend = !agent.randomPick || rng.chance(0.28);
-    const ledgerLen = Array.isArray(st.secretLedger) ? st.secretLedger.length : 0;
-    const maxLedger = agent.randomPick ? 8 : 4;
-    if (shouldSpend && Number(st.swissFund ?? 0) >= 8 && ledgerLen < maxLedger) {
-      const threatened = Object.keys(st.activeUltimatums).find((fid) => Number(st.factions?.[fid] ?? 50) < 28);
-      if (threatened) {
-        const spent = spendSwissFund(st, 8, `agent.appease_${threatened}`);
-        if (spent.ok) {
-          applyEffects(st, {}, { [threatened]: 14 });
-          if (Number(st.factions?.[threatened] ?? 0) >= 30) {
-            delete st.activeUltimatums[threatened];
-          }
-        }
-      }
-    }
-  }
-}
-
-function auditOverseasArmyContiguity(geoState, playerIdx, playerExtraHops, playerArmy) {
-  const geo = getWorldGeo();
-  const comps = getLandComponents();
-  let violations = 0;
-  let checkedNations = 0;
-
-  // Always audit player nation
-  const pGot = getArmyReachable(geoState, playerIdx, playerExtraHops, playerArmy, true);
-  const pOracle = strictContiguousLandBfs(geoState, playerIdx, playerExtraHops, playerArmy, true);
-  checkedNations += 1;
-  for (const ti of pGot) {
-    if (!pOracle.has(ti) || geo.countries[ti].isIsland || comps[playerIdx] < 0 || comps[ti] !== comps[playerIdx]) {
-      violations += 1;
-    }
-  }
-
-  // Audit every nation holding at least one overseas (different land component / island) vassal
-  for (let i = 0; i < geoState.nations.length; i += 1) {
-    if (i === playerIdx) continue;
-    const n = geoState.nations[i];
-    if (!n || n.status !== 'active') continue;
-    const vlist = geoState.vassalsOf[i];
-    if (!vlist || vlist.length === 0) continue;
-    let hasOverseas = false;
-    for (let k = 0; k < vlist.length; k += 1) {
-      const vi = vlist[k];
-      if (geoState.nations[vi]?.status !== 'active') continue;
-      if (geo.countries[i].isIsland || geo.countries[vi].isIsland || comps[i] !== comps[vi]) {
-        hasOverseas = true;
-        break;
-      }
-    }
-    if (!hasOverseas) continue;
-    checkedNations += 1;
-    const got = getArmyReachable(geoState, i, 0);
-    const oracle = strictContiguousLandBfs(geoState, i, 0);
-    for (const ti of got) {
-      if (!oracle.has(ti) || geo.countries[ti].isIsland || comps[i] < 0 || comps[ti] !== comps[i]) {
-        violations += 1;
-      }
-    }
-  }
-  return { violations, checkedNations };
+  return pivotState.pivotedId ? AGENTS_BY_ID[pivotState.pivotedId] : baseAgent;
 }
 
 export function runSimulatedGame({
@@ -1025,11 +161,14 @@ export function runSimulatedGame({
 }) {
   const geo = getWorldGeo();
   const comps = getLandComponents();
-  const pIdx = geo.idxByIso3[iso3];
-  const rootRng = makeRng(seed >>> 0);
-  const world = createWorldState(iso3, makeRng(rootRng.int(1, 0x7FFFFFFF)), { classroomMode: false });
-  const st = createCountryState(iso3, makeRng(rootRng.int(1, 0x7FFFFFFF)), { classroomMode: false });
-  const peers = withPeers ? createPeers(iso3, world, makeRng(rootRng.int(1, 0x7FFFFFFF)), 4) : [];
+  const session = createSession({
+    playerIso3: iso3,
+    seed,
+    withPeers,
+    enableEvents,
+    classroomMode: false,
+  });
+  const { world, st, peers } = session;
 
   const baseAgent = driver === 'archetypes' ? AGENTS_BY_ID[agentId] : null;
   const pivotState = { pivotedId: null };
@@ -1087,20 +226,28 @@ export function runSimulatedGame({
       if (kind === 'bloc_vassal_strike' && entry.vars?.mode === 'army') {
         const actorIso = entry.vars.actor ?? entry.actor;
         const targetIso = entry.vars.target ?? entry.target;
-        if (actorIso === iso3) audit.playerArmyStrikesLogged += 1;
-        else audit.aiArmyStrikes += 1;
-        const ai = geo.idxByIso3[actorIso];
-        const ti = geo.idxByIso3[targetIso];
-        if (
-          !Number.isInteger(ai)
-          || !Number.isInteger(ti)
-          || geo.countries[ai].isIsland
-          || geo.countries[ti].isIsland
-          || geo.countries[ai].supercontinent !== geo.countries[ti].supercontinent
-          || comps[ai] < 0
-          || comps[ai] !== comps[ti]
-        ) {
-          audit.crossSeaArmyHops += 1;
+        if (actorIso === iso3) {
+          audit.playerArmyStrikesLogged += 1;
+          audit.playerArmyStrikes += 1;
+          const cm = deriveCardMods(st.ownedCards || []);
+          const extraHops = Math.max(0, Math.trunc(Number(cm.mods?.land_hops || 0)));
+          const oracleRes = auditArmyContiguity(world, iso3, extraHops, st.army, targetIso);
+          audit.crossSeaArmyHops += oracleRes.violations;
+        } else {
+          audit.aiArmyStrikes += 1;
+          const ai = geo.idxByIso3[actorIso];
+          const ti = geo.idxByIso3[targetIso];
+          if (
+            !Number.isInteger(ai)
+            || !Number.isInteger(ti)
+            || geo.countries[ai].isIsland
+            || geo.countries[ti].isIsland
+            || geo.countries[ai].supercontinent !== geo.countries[ti].supercontinent
+            || comps[ai] < 0
+            || comps[ai] !== comps[ti]
+          ) {
+            audit.crossSeaArmyHops += 1;
+          }
         }
       }
     }
@@ -1113,50 +260,42 @@ export function runSimulatedGame({
     'cumulativeDebt', 'swissFund', 'gdp', 'pop', 'le', 'pc',
   ];
 
-  for (let targetYear = 2001; targetYear <= 2100; targetYear += 1) {
-    const stepRng = makeRng((seed ^ Math.imul(targetYear, 2654435761)) >>> 0);
+  const sessionOps = {
+    switchPolicy: (slot, value) => sessionSwitchPolicy(session, slot, value),
+    openDraft: (pillar) => sessionOpenDraft(session, pillar),
+    pickDraft: (cardId, opts) => sessionPickDraft(session, cardId, opts),
+    resolveBlocFounder: (choice) => sessionResolveBlocFounder(session, choice),
+    executeAction: (actionId, payload) => sessionExecuteAction(session, actionId, payload),
+  };
 
-    if (driver === 'archetypes') {
-      stepArchetypeTurn(st, world, baseAgent, pivotState, stepRng, audit);
-    } else {
-      const prevLastDraft = Number(st.lastDraftYear ?? 2000);
-      const prevSinkCd = Number(st.sinkCooldownUntil ?? 0);
-      autoMaintainPolicies(st, world, agentId, stepRng);
-      const nextLastDraft = Number(st.lastDraftYear ?? 2000);
-      if (nextLastDraft > prevLastDraft) {
-        audit.draftCount += 1;
-        audit.lastDraftYear = nextLastDraft;
-      }
-      if (Number(st.sinkCooldownUntil ?? 0) > prevSinkCd) {
-        audit.sinkUses += 1;
-      }
+  while (session.phase !== 'ended') {
+    const targetYear = Number(st.year) + 1;
+    const autoRng = makeRng((yearRngSeed(session, targetYear) ^ AUTO_AGENT_SALT) >>> 0);
+    const activeStrat = driver === 'archetypes'
+      ? resolvePivotAgent(st, world, baseAgent, pivotState)
+      : agentId;
+
+    const prevLastDraft = Number(st.lastDraftYear ?? 2000);
+    const prevSinkCd = Number(st.sinkCooldownUntil ?? 0);
+    autoMaintainPolicies(st, world, activeStrat, autoRng, sessionOps);
+    inspectWorldLog();
+    if (session.phase === 'ended') break;
+    const nextLastDraft = Number(st.lastDraftYear ?? 2000);
+    if (nextLastDraft > prevLastDraft) {
+      audit.draftCount += 1;
+      audit.lastDraftYear = nextLastDraft;
+    }
+    if (Number(st.sinkCooldownUntil ?? 0) > prevSinkCd) {
+      audit.sinkUses += 1;
     }
 
-    stepCountryYear(st, {
-      ...world.getWorldCtx(iso3),
-      year: targetYear,
-      rng: stepRng,
-    });
-    if (withPeers) {
-      stepPeersYear(peers, world);
-    }
-    stepWorldYear(world, st, peers, stepRng);
-
+    const turn = beginYear(session);
     const pn = world.nations[iso3];
-    st.powerRank = world.powerRankMap[iso3] ?? st.powerRank;
-    st.prosperityRank = world.prosperityRankMap[iso3] ?? st.prosperityRank;
-    if (pn && pn.status !== 'active' && !st.dead) {
-      if (pn.status === 'fallen' || pn.status === 'annexed') {
-        audit.annexations += 1;
-      }
-      st.dead = true;
-      st.deathReason = (pn.status === 'nuked' || pn.status === 'submerged') ? pn.status : 'dissolved';
+    if (pn && (pn.status === 'fallen' || pn.status === 'annexed')) {
+      audit.annexations += 1;
     }
     if (st.deathReason === 'annexed') {
       audit.annexations += 1;
-    }
-    if (pn) {
-      applyPendingPeerSync(st, pn, world.frontierPerCapita);
     }
 
     // Track faction coup resets in historyLog
@@ -1177,15 +316,12 @@ export function runSimulatedGame({
 
     // Zero-annexation & singularity exclusivity across all 193 nations
     if (world.annexationCount2000_2026 !== 0) audit.annexations += 1;
-    const gs = world.geoState;
     let agiCount = 0;
     let supCount = 0;
     for (let i = 0; i < COUNTRIES_193.length; i += 1) {
       const c = COUNTRIES_193[i];
       const wn = world.nations[c.iso3];
-      const gn = gs.nations[i];
       if (wn?.status === 'fallen' || wn?.status === 'annexed') audit.annexations += 1;
-      if (gn?.status === 'fallen' || gn?.status === 'annexed') audit.annexations += 1;
       if (wn?.status === 'active' && wn.singularityTrack === 'agi') agiCount += 1;
       if (wn?.status === 'active' && wn.singularityTrack === 'superhuman') supCount += 1;
     }
@@ -1231,98 +367,83 @@ export function runSimulatedGame({
     if (targetYear % 10 === 0) {
       const cm = deriveCardMods(st.ownedCards || []);
       const extraHops = Math.max(0, Math.trunc(Number(cm.mods?.land_hops || 0)));
-      const bfsCheck = auditOverseasArmyContiguity(gs, pIdx, extraHops, st.army);
+      const bfsCheck = auditArmyContiguity(world, st.iso3, extraHops, st.army);
       audit.crossSeaArmyHops += bfsCheck.violations;
       audit.bfsNationsChecked += bfsCheck.checkedNations;
     }
     if (targetYear % 25 === 0) {
-      audit.vassalCycles += countVassalCycles(gs);
+      audit.vassalCycles += countVassalCycles(world);
     }
     if (targetYear % 20 === 0) {
       audit.moodChecks += 1;
-      const grid = computePublicMoodGrid(st, world.getWorldCtx(iso3));
+      const grid = computePublicMoodGrid(st, getWorldCtx(world, iso3));
       const pctSum = grid.breakdown.reduce((sum, item) => sum + item.pct, 0);
       if (grid.grid100.length !== 100 || pctSum !== 100 || grid.breakdown.length < 6 || grid.breakdown.length > 8) {
         audit.moodFailures += 1;
       }
     }
 
-    if (st.dead) {
-      deathYear = targetYear;
-      break;
-    }
-    if (targetYear >= 2100) {
+    if (turn.phase === 'ended') {
+      deathYear = st.dead ? Number(st.year) : null;
       break;
     }
 
-    // All 506 authored / 5,476 expanded narrative events
-    if (enableEvents) {
-      const { majorEvent, logs = [] } = pickYearlyEvents(st, world, stepRng);
-      for (let i = 0; i < logs.length; i += 1) {
-        applyAmbientLog(st, logs[i]);
+    if (turn.phase === 'choice') {
+      const majorEvent = turn.pending;
+      if (majorEvent.kind !== 'reflect' && majorEvent.type !== 'reflect') {
+        audit.majorEventCount += 1;
       }
-      if (logs.length > 0 && pn) {
-        syncCountryStateIntoNation(world, st, pn, true);
+      if (majorEvent.once) {
+        if (firedOnce.has(majorEvent.id)) audit.onceRepeats += 1;
+        firedOnce.add(majorEvent.id);
       }
-      if (majorEvent) {
-        if (majorEvent.kind !== 'reflect' && majorEvent.type !== 'reflect') {
-          audit.majorEventCount += 1;
+      if (majorEvent.kind) {
+        audit.kindEventsTotal += 1;
+        const prevY = lastKindYear.get(majorEvent.kind);
+        if (prevY !== undefined && targetYear - prevY < 8) {
+          audit.kindRepeatsUnder8 += 1;
         }
-        if (majorEvent.once) {
-          if (firedOnce.has(majorEvent.id)) audit.onceRepeats += 1;
-          firedOnce.add(majorEvent.id);
+        lastKindYear.set(majorEvent.kind, targetYear);
+      }
+      if (Array.isArray(majorEvent.options) && majorEvent.options.length > 0) {
+        const picked = chooseAutoOption(st, world, majorEvent, eventStrat, autoRng);
+        const preTreasury = st.treasury;
+        const preSwiss = st.swissFund;
+        const preLedger = st.secretLedger.length;
+        const resolved = resolveYearChoice(session, picked?.key);
+        const res = resolved.result;
+        const swissSpent = Math.max(0, preSwiss - st.swissFund);
+        const rawPosTreasury = Math.max(0, Number(picked?.effects?.treasury ?? 0));
+        const expectedPosTreasury = rawPosTreasury * EVENT_DELTA_SCALE + 0.05;
+        if ((picked?.cost?.swissFund ?? 0) > 0 && res.ok && !res.usedFallback) {
+          if (swissSpent > 0 && st.secretLedger.length <= preLedger) audit.swissLeakViolations += 1;
+          if (st.treasury > preTreasury + expectedPosTreasury) audit.swissLeakViolations += 1;
         }
-        if (majorEvent.kind) {
-          audit.kindEventsTotal += 1;
-          const prevY = lastKindYear.get(majorEvent.kind);
-          if (prevY !== undefined && targetYear - prevY < 8) {
-            audit.kindRepeatsUnder8 += 1;
-          }
-          lastKindYear.set(majorEvent.kind, targetYear);
+        if (res.scandalTriggered && swissSpent > 0 && st.secretLedger.length <= preLedger) {
+          audit.swissLeakViolations += 1;
         }
-        if (Array.isArray(majorEvent.options) && majorEvent.options.length > 0) {
-          const picked = chooseAutoOption(st, world, majorEvent, eventStrat, stepRng);
-          const preTreasury = st.treasury;
-          const preSwiss = st.swissFund;
-          const preLedger = st.secretLedger.length;
-          const res = resolveEventOption(st, world, majorEvent, picked?.key);
-          const swissSpent = Math.max(0, preSwiss - st.swissFund);
-          const rawPosTreasury = Math.max(0, Number(picked?.effects?.treasury ?? 0));
-          const expectedPosTreasury = rawPosTreasury * EVENT_DELTA_SCALE + 0.05;
-          if ((picked?.cost?.swissFund ?? 0) > 0 && res.ok && !res.usedFallback) {
-            if (swissSpent > 0 && st.secretLedger.length <= preLedger) audit.swissLeakViolations += 1;
-            if (st.treasury > preTreasury + expectedPosTreasury) audit.swissLeakViolations += 1;
-          }
-          if (res.scandalTriggered && swissSpent > 0 && st.secretLedger.length <= preLedger) {
-            audit.swissLeakViolations += 1;
-          }
-          if (pn) {
-            syncCountryStateIntoNation(world, st, pn, true);
-            refreshRankings(world);
-            st.powerRank = world.powerRankMap[iso3] ?? st.powerRank;
-            st.prosperityRank = world.prosperityRankMap[iso3] ?? st.prosperityRank;
-          }
-          if (st.dead) {
-            if (st.deathReason === 'annexed') audit.annexations += 1;
-            deathYear = targetYear;
-            break;
-          }
+        if (resolved.phase === 'ended') {
+          if (st.deathReason === 'annexed') audit.annexations += 1;
+          deathYear = st.dead ? Number(st.year) : null;
+          break;
         }
+      } else {
+        resolveYearChoice(session, null);
       }
     }
   }
 
   // Final cycle, worldLog & mood checks
-  audit.vassalCycles += countVassalCycles(world.geoState);
+  audit.vassalCycles += countVassalCycles(world);
   inspectWorldLog();
   audit.moodChecks += 1;
-  const endGrid = computePublicMoodGrid(st, world.getWorldCtx(iso3));
+  const endGrid = computePublicMoodGrid(st, getWorldCtx(world, iso3));
   const endPctSum = endGrid.breakdown.reduce((sum, item) => sum + item.pct, 0);
   if (endGrid.grid100.length !== 100 || endPctSum !== 100) {
     audit.moodFailures += 1;
   }
 
-  const ending = evaluateEnding(st, world.getWorldCtx(iso3));
+  const ending = evaluateEndingFor(world, st);
   const vr = ending.victoryReport;
   if (ending.id === 'annexed' || vr.legacyEndingId === 'annexed') {
     audit.annexations += 1;
@@ -1337,16 +458,12 @@ export function runSimulatedGame({
   const lastDraftYear = Number.isFinite(st.lastDraftYear) && st.lastDraftYear >= 2001
     ? st.lastDraftYear
     : audit.lastDraftYear;
-  const gs = world.geoState;
-  const finalVassals = (gs.vassalsOf[pIdx] || []).filter((vi) => gs.nations[vi]?.status === 'active').length;
+  const finalVassals = Number(world.nations[iso3]?.vassalCount ?? 0);
   const wondersCount = st.wonders instanceof Set ? st.wonders.size : (Array.isArray(st.wonders) ? st.wonders.length : 0);
   const holdsSingularity = (
     world.singularityHolders?.agi === iso3
     || world.singularityHolders?.superhuman === iso3
-    || world.singularityStarArk === iso3
-    || gs.singularityAgi === iso3
-    || gs.singularitySuperhuman === iso3
-    || gs.singularityStarArk === iso3
+    || world.singularityHolders?.starArk === iso3
   );
 
   return {
@@ -1393,11 +510,11 @@ export function runSimulatedGame({
     coupsSucceeded: Number(acc.coupsSucceeded || 0),
     puppetsWonWar: Number(acc.puppetsWonWar || 0),
     mediations: Number(acc.mediations || 0),
-    blocRank1Changes: Number(gs.blocRank1Changes || 0),
-    worldUsurpations: Number(gs.totalUsurpations || 0),
-    worldCustomBlocs: Number(gs.customBlocsCreated || 0),
-    worldCoups: Number(gs.totalCoups || 0),
-    worldStrikes: Number(gs.totalStrikes || 0),
+    blocRank1Changes: Number(world.blocRank1Changes || 0),
+    worldUsurpations: Number(world.totalUsurpations || 0),
+    worldCustomBlocs: Number(world.customBlocsCreated || 0),
+    worldCoups: Number(world.totalCoups || 0),
+    worldStrikes: Number(world.totalStrikes || 0),
     ...audit,
   };
 }

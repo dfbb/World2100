@@ -5,9 +5,9 @@
  */
 
 import { meetsWonderRequirements } from '../techs.js';
+import { techAtLeast } from '../contracts.js';
 
 const hasTrack = (track, minLvl) => (st) => Number(st?.techLevels?.[track] ?? 0) >= minLvl;
-const hasTech = (minTech) => (st) => Number(st?.tech ?? 0) >= minTech;
 
 function makeEra2TrackEvents(track, specs) {
   return specs.map((s) => ({
@@ -26,7 +26,7 @@ function makeEra2TrackEvents(track, specs) {
     weight: s.weight || 2.8,
     speakerRole: s.speakerRole || 'tech',
     fxKey: s.fxKey || null,
-    cond: s.cond || ((st) => hasTech(s.minTech)(st) && hasTrack(track, Math.max(0, s.level - 1))(st)),
+    cond: s.cond || ((st) => techAtLeast(s.minTech)(st) && hasTrack(track, Math.max(0, s.level - 1))(st)),
     options: s.options,
   }));
 }
@@ -565,7 +565,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.4,
     speakerRole: 'interior',
     fxKey: null,
-    cond: hasTech(75),
+    cond: techAtLeast(75),
     options: [
       { key: 'certify_wifi_free_quiet_towns', effects: { happiness: 5, stability: 4, prestige: 2, economy: -2 }, factions: { tradition: 8, scholars: 3, accel: -5 } },
       { key: 'wire_every_hilltop_with_6g', effects: { tech: 6, economy: 5, happiness: -3 }, factions: { accel: 7, tradition: -5 } },
@@ -653,7 +653,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.6,
     speakerRole: 'interior',
     fxKey: null,
-    cond: hasTech(80),
+    cond: techAtLeast(80),
     options: [
       { key: 'mandate_sunlight_break_timers', effects: { economy: 3, stability: 5, liberty: -2 }, factions: { tradition: 5, workers: 4 } },
       { key: 'tax_virtual_bliss_hours', effects: { treasury: 8, happiness: 4, economy: -3 }, factions: { capitalists: 4 } },
@@ -719,7 +719,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.7,
     speakerRole: 'diplomacy',
     fxKey: 'explosions/cartoon-pow',
-    cond: hasTech(62),
+    cond: techAtLeast(62),
     options: [
       { key: 'upgrade_post_quantum_keys', cost: { treasury: 6 }, effects: { tech: 5, stability: 4, prestige: 3 }, factions: { scholars: 5, hawks: 4 } },
       { key: 'feed_hilarious_fake_blueprints', effects: { prestige: 5, swissFund: 4, military: 2 }, factions: { hawks: 5 } },
@@ -741,7 +741,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.7,
     speakerRole: 'finance',
     fxKey: null,
-    cond: hasTech(55),
+    cond: techAtLeast(55),
     options: [
       { key: 'crash_program_open_hardware', cost: { treasury: 9 }, effects: { tech: 6, economy: 3, stability: 2 }, factions: { nationalists: 6, accel: 6 } },
       { key: 'negotiate_neutral_chip_corridor', effects: { economy: 4, prestige: 4 }, factions: { globalists: 7 } },
@@ -763,7 +763,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.6,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(65),
+    cond: techAtLeast(65),
     options: [
       { key: 'double_lab_housing_grants', cost: { treasury: 7 }, effects: { tech: 5, happiness: 4, prestige: 3 }, factions: { scholars: 7 } },
       { key: 'bribe_back_with_secret_grants', cost: { swissFund: 5 }, effects: { tech: 6, stability: 2 }, factions: { accel: 5 }, fallbackOption: { key: 'bribe_back_with_secret_grants', outcomeKey: 'fallbackOutcome', effects: { tech: -3, prestige: -2, stability: -2 } } },
@@ -785,7 +785,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.6,
     speakerRole: 'military',
     fxKey: 'explosions/big-explosion',
-    cond: hasTech(82),
+    cond: techAtLeast(82),
     options: [
       { key: 'sign_orbital_blind_spot_pact', effects: { prestige: 6, stability: 4 }, factions: { globalists: 6 } },
       { key: 'install_mirror_hull_coatings', cost: { treasury: 6 }, effects: { military: 5, tech: 4 }, factions: { hawks: 6 } },
@@ -807,7 +807,7 @@ const HIGH_TECH_COUNTERS = [
     weight: 2.5,
     speakerRole: 'broker',
     fxKey: 'explosions/cartoon-pow',
-    cond: hasTech(68),
+    cond: techAtLeast(68),
     options: [
       { key: 'prosecute_data_brokers_publicly', effects: { prestige: 4, stability: 3, liberty: 2, tech: -1 }, factions: { scholars: 6 } },
       { key: 'hush_leak_with_swiss_vault', cost: { swissFund: 6 }, effects: { stability: 4, tech: 3 }, factions: { accel: 4 }, fallbackOption: { key: 'hush_leak_with_swiss_vault', outcomeKey: 'fallbackOutcome', effects: { prestige: -5, stability: -3, liberty: 1 } } },
@@ -962,7 +962,7 @@ const ERA2_SINGULARITY_EVENTS = [
     weight: 2.7,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(55),
+    cond: techAtLeast(55),
     options: [
       { key: 'drill_ten_km_millimeter_wells', cost: { treasury: 16 }, effects: { ecology: 6, economy: 5, tech: 4 }, factions: { accel: 6, scholars: 5 } },
       { key: 'buy_cheap_grid_batteries', effects: { economy: 5, ecology: 3, stability: 2 }, factions: { capitalists: 5 } },
@@ -987,7 +987,7 @@ const ERA3_EVENTS = [
     weight: 3.4,
     speakerRole: 'tech',
     fxKey: 'explosions/plasma-explosion',
-    cond: hasTech(85),
+    cond: techAtLeast(85),
     options: [
       { key: 'bottle_magnetic_antimatter', cost: { treasury: 18 }, techLevels: { interstellar: 1 }, effects: { tech: 7, prestige: 6, stability: -2 }, factions: { accel: 8, scholars: 6 } },
       { key: 'sell_medical_positron_scans', effects: { treasury: 12, le: 1.5, economy: 5, happiness: 2 }, factions: { capitalists: 5 } },
@@ -1008,7 +1008,7 @@ const ERA3_EVENTS = [
     weight: 3.4,
     speakerRole: 'tech',
     fxKey: 'fire/meteor',
-    cond: hasTech(90),
+    cond: techAtLeast(90),
     options: [
       { key: 'fire_gigawatt_sail_to_proxima', cost: { treasury: 18 }, techLevels: { interstellar: 1 }, effects: { tech: 7, prestige: 8, ecology: -1 }, factions: { accel: 9, scholars: 7 } },
       { key: 'aim_lunar_radio_telescope', effects: { tech: 5, prestige: 5, stability: 2 }, factions: { scholars: 6 } },
@@ -1029,7 +1029,7 @@ const ERA3_EVENTS = [
     weight: 3.3,
     speakerRole: 'tech',
     fxKey: 'explosions/plasma-explosion',
-    cond: (st) => hasTech(105)(st) && hasTrack('interstellar', 1)(st),
+    cond: (st) => techAtLeast(105)(st) && hasTrack('interstellar', 1)(st),
     options: [
       { key: 'test_micro_warp_interferometer', cost: { treasury: 12 }, techLevels: { interstellar: 1 }, effects: { tech: 10, prestige: 9 }, setFlags: ['tech_breakthrough'], factions: { accel: 10 } },
       { key: 'patent_metamaterial_shields', effects: { economy: 7, treasury: 9, tech: 5 }, factions: { capitalists: 7 } },
@@ -1050,7 +1050,7 @@ const ERA3_EVENTS = [
     weight: 3.3,
     speakerRole: 'tech',
     fxKey: 'fire/meteor',
-    cond: (st) => hasTech(110)(st) && hasTrack('interstellar', 2)(st),
+    cond: (st) => techAtLeast(110)(st) && hasTrack('interstellar', 2)(st),
     options: [
       { key: 'launch_mercury_solar_swarm', cost: { treasury: 26 }, techLevels: { interstellar: 1 }, effects: { tech: 9, economy: 7, ecology: 5, prestige: 6, stability: -2 }, factions: { accel: 10, globalists: 5 } },
       { key: 'beam_power_to_earth_grids', effects: { ecology: 8, economy: 7, happiness: 5 }, factions: { workers: 7 } },
@@ -1091,7 +1091,7 @@ const ERA3_EVENTS = [
     weight: 3.5,
     speakerRole: 'tech',
     fxKey: 'explosions/firework-burst',
-    cond: (st) => hasTech(125)(st) && hasTrack('interstellar', 3)(st),
+    cond: (st) => techAtLeast(125)(st) && hasTrack('interstellar', 3)(st),
     options: [
       { key: 'christen_star_ark_colony_ship', cost: { treasury: 28 }, techLevels: { interstellar: 1 }, effects: { prestige: 12, tech: 10, economy: 5, stability: -3 }, setFlags: ['star_ark', 'tech_breakthrough'], addWonders: ['star_ark'], factions: { accel: 12, scholars: 8, tradition: -6 } },
       { key: 'keep_earth_garden_forever', effects: { ecology: 10, happiness: 9, stability: 7 }, factions: { tradition: 7, workers: 6 } },
@@ -1112,7 +1112,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'interior',
     fxKey: null,
-    cond: hasTech(115),
+    cond: techAtLeast(115),
     options: [
       { key: 'run_fair_skill_and_chef_lottery', cost: { treasury: 16 }, effects: { happiness: 5, stability: 4, prestige: 4, economy: -3 }, factions: { workers: 6, scholars: 5, capitalists: -7 } },
       { key: 'sell_vip_hibernation_berths', effects: { treasury: 24, economy: 5, tech: 2, prestige: -4, happiness: -3 }, factions: { capitalists: 8, workers: -5 } },
@@ -1133,7 +1133,7 @@ const ERA3_EVENTS = [
     weight: 2.6,
     speakerRole: 'broker',
     fxKey: null,
-    cond: hasTech(110),
+    cond: techAtLeast(110),
     options: [
       { key: 'ban_subconscious_dream_ads', cost: { treasury: 10 }, effects: { liberty: 6, happiness: 5, stability: 2, economy: -2 }, factions: { workers: 6, scholars: 5, capitalists: -5 } },
       { key: 'monetize_scenic_alpine_dreams', effects: { treasury: 18, economy: 6, tech: 2, liberty: -4 }, factions: { capitalists: 7 } },
@@ -1154,7 +1154,7 @@ const ERA3_EVENTS = [
     weight: 3.0,
     speakerRole: 'tech',
     fxKey: 'explosions/plasma-explosion',
-    cond: hasTech(135),
+    cond: techAtLeast(135),
     options: [
       { key: 'send_espresso_and_voyager_gold', cost: { treasury: 20 }, techLevels: { interstellar: 1 }, effects: { tech: 8, prestige: 8, happiness: 4, stability: -3 }, factions: { accel: 10, globalists: 7, hawks: -6 } },
       { key: 'log_data_and_seal_aperture', effects: { stability: 8, tech: 5, military: 3 }, factions: { scholars: 6, hawks: 5 } },
@@ -1195,7 +1195,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'tech',
     fxKey: 'fire/meteor',
-    cond: hasTech(95),
+    cond: techAtLeast(95),
     options: [
       { key: 'melt_through_europa_ice_crust', cost: { treasury: 14 }, effects: { tech: 7, prestige: 7, ecology: 2 }, factions: { scholars: 8, accel: 6 } },
       { key: 'protect_icy_moon_biosphere', effects: { prestige: 6, ecology: 6, stability: 1 }, factions: { globalists: 5 } },
@@ -1216,7 +1216,7 @@ const ERA3_EVENTS = [
     weight: 2.9,
     speakerRole: 'tech',
     fxKey: 'fire/meteor',
-    cond: hasTech(130),
+    cond: techAtLeast(130),
     options: [
       { key: 'anchor_oort_relay_lighthouse', cost: { treasury: 18 }, techLevels: { interstellar: 1 }, effects: { tech: 7, prestige: 8, economy: 3 }, factions: { accel: 8, scholars: 6 } },
       { key: 'archive_all_earth_folk_songs', effects: { prestige: 7, happiness: 6, stability: 2 }, factions: { tradition: 6, globalists: 5 } },
@@ -1238,7 +1238,7 @@ const ERA3_EVENTS = [
     weight: 3.2,
     speakerRole: 'tech',
     fxKey: 'explosions/plasma-explosion',
-    cond: hasTech(90),
+    cond: techAtLeast(90),
     options: [
       { key: 'rewire_cities_with_superconductors', cost: { treasury: 10 }, effects: { economy: 9, tech: 8, ecology: 6 }, factions: { accel: 8, capitalists: 6 } },
       { key: 'build_floating_maglev_highways', effects: { happiness: 6, prestige: 6, economy: 5 }, factions: { workers: 6 } },
@@ -1259,7 +1259,7 @@ const ERA3_EVENTS = [
     weight: 3.0,
     speakerRole: 'finance',
     fxKey: null,
-    cond: hasTech(105),
+    cond: techAtLeast(105),
     options: [
       { key: 'tax_vacuum_energy_generators', effects: { treasury: 16, economy: 6, tech: 6 }, factions: { capitalists: 6 } },
       { key: 'make_vacuum_energy_a_public_right', cost: { treasury: 8 }, effects: { happiness: 8, ecology: 7, economy: 4 }, factions: { workers: 8 } },
@@ -1280,7 +1280,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'finance',
     fxKey: 'explosions/cartoon-pow',
-    cond: hasTech(100),
+    cond: techAtLeast(100),
     options: [
       { key: 'audit_quantum_teleport_ledgers', effects: { treasury: 9, stability: 4, tech: 4 }, factions: { scholars: 5 } },
       { key: 'host_zero_latency_global_markets', effects: { economy: 7, prestige: 4 }, factions: { capitalists: 7 } },
@@ -1301,7 +1301,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(110),
+    cond: techAtLeast(110),
     options: [
       { key: 'fund_underground_halo_detectors', cost: { treasury: 16 }, effects: { tech: 8, prestige: 7 }, factions: { scholars: 9 } },
       { key: 'sell_gravitational_mineral_scans', effects: { treasury: 14, economy: 6 }, factions: { capitalists: 5 } },
@@ -1322,7 +1322,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(110),
+    cond: techAtLeast(110),
     options: [
       { key: 'upgrade_shapeshifting_apartments', cost: { treasury: 16 }, effects: { happiness: 6, economy: 5, tech: 5, stability: -2 }, factions: { accel: 7 } },
       { key: 'ban_morphing_office_desks', effects: { stability: 6, happiness: 2, prestige: 1 }, factions: { tradition: 6 } },
@@ -1343,7 +1343,7 @@ const ERA3_EVENTS = [
     weight: 2.7,
     speakerRole: 'finance',
     fxKey: 'explosions/cartoon-pow',
-    cond: hasTech(120),
+    cond: techAtLeast(120),
     options: [
       { key: 'ban_retrocausal_insider_trades', effects: { stability: 6, prestige: 4, economy: -1, tech: -2 }, factions: { scholars: 6, workers: 5, capitalists: -6 } },
       { key: 'collect_temporal_stamp_duty', effects: { treasury: 20, economy: 4, tech: 1, stability: -4 }, factions: { capitalists: 8 } },
@@ -1364,7 +1364,7 @@ const ERA3_EVENTS = [
     weight: 2.9,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(120),
+    cond: techAtLeast(120),
     options: [
       { key: 'float_container_ships_above_reefs', cost: { treasury: 14 }, effects: { economy: 7, ecology: 6, tech: 6 }, factions: { accel: 8, globalists: 5 } },
       { key: 'open_floating_alpine_parks', effects: { happiness: 8, prestige: 6, stability: 1 }, factions: { workers: 6 } },
@@ -1385,7 +1385,7 @@ const ERA3_EVENTS = [
     weight: 3.1,
     speakerRole: 'tech',
     fxKey: 'explosions/firework-burst',
-    cond: hasTech(130),
+    cond: techAtLeast(130),
     options: [
       { key: 'publish_unified_theory_openly', cost: { treasury: 12 }, effects: { prestige: 11, tech: 9, happiness: 4, military: -3 }, setFlags: ['tech_breakthrough'], factions: { scholars: 10, globalists: 7, hawks: -6 } },
       { key: 'classify_field_equations_for_defense', effects: { military: 11, tech: 8, stability: 2, prestige: -4 }, factions: { hawks: 10 } },
@@ -1406,7 +1406,7 @@ const ERA3_EVENTS = [
     weight: 2.6,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(95),
+    cond: techAtLeast(95),
     options: [
       { key: 'sync_deep_space_nav_beacons', cost: { treasury: 8 }, effects: { tech: 6, prestige: 4, economy: 4 }, factions: { accel: 6 } },
       { key: 'gift_perfect_watches_to_trains', effects: { happiness: 5, stability: 5 }, factions: { tradition: 5 } },
@@ -1427,7 +1427,7 @@ const ERA3_EVENTS = [
     weight: 2.5,
     speakerRole: 'interior',
     fxKey: 'explosions/firework-burst',
-    cond: hasTech(95),
+    cond: techAtLeast(95),
     options: [
       { key: 'paint_century_peace_auroras', effects: { happiness: 8, prestige: 6 }, factions: { globalists: 5, workers: 5 } },
       { key: 'harvest_ionosphere_static_charge', effects: { ecology: 5, economy: 4, tech: 4 }, factions: { accel: 5 } },
@@ -1509,7 +1509,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'tech',
     fxKey: null,
-    cond: hasTech(95),
+    cond: techAtLeast(95),
     options: [
       { key: 'enclose_arctic_garden_domes', cost: { treasury: 10 }, effects: { happiness: 7, ecology: 5, tech: 6 }, factions: { accel: 7 } },
       { key: 'restore_wild_wetland_sponges', effects: { ecology: 9, stability: 4 }, factions: { scholars: 6 } },
@@ -1614,7 +1614,7 @@ const ERA3_EVENTS = [
     weight: 2.7,
     speakerRole: 'finance',
     fxKey: null,
-    cond: hasTech(115),
+    cond: techAtLeast(115),
     options: [
       { key: 'grant_uploaded_minds_library_cards', cost: { treasury: 14 }, effects: { liberty: 5, happiness: 5, tech: 4 }, factions: { accel: 7, scholars: 6 } },
       { key: 'charge_cloud_immortality_hosting', effects: { treasury: 18, economy: 3, stability: 3 }, factions: { capitalists: 6 } },
@@ -1655,7 +1655,7 @@ const ERA3_EVENTS = [
     weight: 2.8,
     speakerRole: 'finance',
     fxKey: null,
-    cond: hasTech(105),
+    cond: techAtLeast(105),
     options: [
       { key: 'stamp_certified_human_made_seals', effects: { economy: 7, happiness: 7, prestige: 5 }, factions: { tradition: 7, workers: 7 } },
       { key: 'blend_ai_co_created_craft_fairs', effects: { economy: 6, tech: 6, happiness: 5 }, factions: { accel: 7 } },

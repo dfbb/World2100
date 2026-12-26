@@ -11,15 +11,11 @@ import {
   COLLAPSE_STABILITY_THRESHOLD,
   DEBT_BANKRUPTCY_RATIO,
   DEBT_BANKRUPTCY_STREAK,
-  DEBT_INTEREST_RATE,
   EARLY_LIBERTY_GRACE_END_YEAR,
-  HIGH_METRIC_FRICTION_MULT,
-  HIGH_METRIC_FRICTION_THRESHOLD,
   LIBERTY_REDLINE,
-  METRIC_KEYS,
   computeScandalLeakProb,
+  forecastCabinetYear,
   hasSeaLevelSurvival,
-  getPendingInertiaHints,
 } from '../engine/sim.js';
 import {
   POLICY_SLOTS,
@@ -34,39 +30,38 @@ import {
   TAX_HAVEN_OECD_START_STREAK,
   WORLD_VAULT_MIN_PRESTIGE,
   WORLD_VAULT_MAX_DEBT,
-  compileCausalGraph,
   computeWorldVaultDeltas,
   getTechTrackSum,
 } from '../data/causal_graph.js';
 import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { num, clamp } from '../data/contracts.js';
 import {
   canDraftPillar,
   deriveCardMods,
 } from '../engine/card_draft.js';
 import {
-  canExecuteStrategicAction,
   computeFreeVassalSlots,
-  computeVassalTributeAndOverext,
   getWorldGeo,
-  hasCoastalAccess,
 } from '../engine/geopolitics.js';
-import { checkPlayerSingularityUnlock } from '../engine/victory.js';
+import {
+  draftContextFor,
+  isWorld,
+  previewStrategicAction as worldPreviewStrategicAction,
+  singularityUnlockFor,
+} from '../engine/world_sim.js';
 import {
   buildPolicyBriefModel,
   buildSwissBriefModel,
 } from './policy_brief.js';
 
-const CAUSAL_GRAPH = compileCausalGraph();
 const TIMELINE = SIM_BALANCE.timeline;
 const DRAFT_BAL = SIM_BALANCE.draft;
 const FISCAL_BAL = SIM_BALANCE.fiscal;
 const GEO_BAL = SIM_BALANCE.geopolitics;
 const SING_BAL = SIM_BALANCE.singularity;
-const UPKEEP_BAL = SIM_BALANCE.upkeep;
 const VASSAL_BAL = SIM_BALANCE.vassal;
 
 const DRAFT_PILLARS = Object.freeze(['tech', 'secret', 'domestic', 'diplomacy']);
-const FRICTION_METRIC_KEYS = Object.freeze(METRIC_KEYS.filter((k) => k !== 'tech'));
 
 const SWISS_ACTION_AMOUNT = 8;
 const SHAKE_DURATION_YEARS = 2;
@@ -390,16 +385,6 @@ const METRIC_DISSENT_SPEC = Object.freeze({
   prestige: { key: 'advisor.dissent.prestige', roles: ['diplomacy', 'interior', 'military'] },
 });
 
-function num(val, fallback = 0) {
-  if (val === null || val === undefined || val === '') return fallback;
-  const n = Number(val);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function clamp(val, min, max) {
-  return Math.max(min, Math.min(max, num(val, min)));
-}
-
 function round1(val) {
   const n = Number(num(val, 0).toFixed(1));
   return Object.is(n, -0) ? 0 : n;
@@ -521,27 +506,11 @@ function countWarringNations(world) {
   return count;
 }
 
-function resolveGeoPlayerIdx(geoState, iso3) {
-  if (!geoState || !Array.isArray(geoState.nations) || typeof iso3 !== 'string' || !iso3) {
-    return -1;
-  }
-  const geo = getWorldGeo();
-  const mapped = geo?.idxByIso3?.[iso3];
-  if (Number.isInteger(mapped) && geoState.nations[mapped]?.iso3 === iso3) {
-    return mapped;
-  }
-  for (let i = 0; i < geoState.nations.length; i += 1) {
-    if (geoState.nations[i]?.iso3 === iso3) return i;
-  }
-  return -1;
-}
-
-function extractActiveVassals(geoState, playerIdx, safeSt, safeCtx, worldNation) {
+function extractActiveVassals(world, safeSt, safeCtx, worldNation) {
   const list = [];
-  if (geoState && playerIdx >= 0 && Array.isArray(geoState.vassalsOf?.[playerIdx])) {
-    for (const vIdx of geoState.vassalsOf[playerIdx]) {
-      const vn = geoState.nations?.[vIdx];
-      if (!vn || vn.status !== 'active') continue;
+  if (world?.nations && typeof world.nations === 'object' && safeSt.iso3) {
+    for (const vn of Object.values(world.nations)) {
+      if (!vn || vn.status !== 'active' || vn.overlordIso3 !== safeSt.iso3) continue;
       list.push({
         iso3: String(vn.iso3 || ''),
         loyalty: clamp(vn.vassalLoyalty ?? 68, 0, 100),
@@ -586,19 +555,11 @@ function extractActiveVassals(geoState, playerIdx, safeSt, safeCtx, worldNation)
   return { vassals: list, vassalCount, lowestLoyaltyVassal };
 }
 
-function findMaxAiTech(geoState, world, playerIso3, safeCtx) {
+function findMaxAiTech(world, playerIso3, safeCtx) {
   if (Number.isFinite(Number(safeCtx.aiMaxTech)) && safeCtx.aiMaxTech !== '' && safeCtx.aiMaxTech !== null) {
     return num(safeCtx.aiMaxTech, 0);
   }
   let best = 0;
-  if (geoState && Array.isArray(geoState.nations)) {
-    for (const n of geoState.nations) {
-      if (!n || n.status !== 'active' || n.iso3 === playerIso3 || n.isPlayer) continue;
-      const t = num(n.tech, 0);
-      if (t > best) best = t;
-    }
-    return best;
-  }
   if (world?.nations && typeof world.nations === 'object') {
     for (const n of Object.values(world.nations)) {
       if (!n || (n.status && n.status !== 'active') || n.iso3 === playerIso3 || n.isPlayer) continue;
@@ -690,258 +651,6 @@ function resolveEra(year) {
   return 3;
 }
 
-/**
- * Estimate annual metric deltas and net fiscal balance matching all deterministic
- * deductions performed in sim.js `stepCountryYear` (sim-v3.9).
- * Uses the 3-slot `SIM_POLICIES` causal graph (no removed tech passive yield),
- * drafted card annual yields/upkeep/mods, `activeProject` & wonder upkeep,
- * `world_vault` OECD decay (with `oecd_shield`), read-only bloc/vassal/trade dividends,
- * high-metric (>82) 0.55x friction, and the `year <= 2028` liberty redline grace period.
- *
- * @param {object} st
- * @param {object} [worldCtx]
- * @returns {{
- *   deltas: Record<string, number>,
- *   netFiscal: number,
- *   bureaucracyDrag: number,
- *   activeSynergies: Array<{ id: string, positive: boolean }>,
- *   inertiaHints: object,
- *   cardUpkeep: number,
- *   wonderUpkeep: number,
- *   projUpkeep: number,
- *   totalUpkeep: number,
- *   worldVaultDeltas: { treasury: number, economy: number, prestige?: number } | null
- * }}
- */
-export function estimateAnnualTrends(st, worldCtx = {}) {
-  const safeSt = st && typeof st === 'object' ? st : {};
-  const safeCtx = worldCtx && typeof worldCtx === 'object' ? worldCtx : {};
-  const world = safeCtx.world && typeof safeCtx.world === 'object' ? safeCtx.world : null;
-  const geoState = safeCtx.geoState || world?.geoState || null;
-  const evalYear = num(safeCtx.year ?? safeSt.year, TIMELINE.START_YEAR);
-  const meta = typeof safeSt.iso3 === 'string' ? COUNTRIES_BY_ISO3[safeSt.iso3] || null : null;
-  const resourceTags = collectResourceTags(safeSt, meta);
-
-  const cardMods = deriveCardMods(safeSt.ownedCards);
-  const mods = cardMods.mods || {};
-
-  const nuclearWinter = clamp(safeCtx.globalNuclearWinter ?? world?.nuclearWinter ?? 0, 0, 100);
-  const worldPowerRank = typeof safeSt.iso3 === 'string' ? world?.powerRankMap?.[safeSt.iso3] : undefined;
-  const powerRank = num(safeCtx.powerRank ?? worldPowerRank ?? safeSt.powerRank ?? safeSt.initPowerRank, 999);
-  const rawDrag = powerRank >= 1 && powerRank <= 10 ? (11 - powerRank) * 0.06 : 0;
-  const bureaucracyDrag = round4(rawDrag * (1 - clamp(num(mods.bureaucracy_relief, 0), 0, 0.70)));
-
-  // 1. Compiled causal DAG (metric edges + 3 SIM_POLICIES slots; tech passives disabled in causal_graph.js)
-  const dagDeltas = CAUSAL_GRAPH.evalStep(safeSt);
-  const rawSynergies = CAUSAL_GRAPH.evalSynergies(safeSt, cardMods);
-  const activeSynergies = rawSynergies.map((s) => ({
-    id: s.id,
-    positive: Boolean(s.positive),
-  }));
-
-  const deltas = {};
-  for (const k of METRIC_KEYS) {
-    deltas[k] = num(dagDeltas[k], 0);
-  }
-  let totalTreasuryDelta = num(dagDeltas.treasury, 0);
-
-  // Drafted card annual deltas
-  for (const [k, v] of Object.entries(cardMods.annual || {})) {
-    if (!Number.isFinite(v)) continue;
-    if (k === 'treasury') totalTreasuryDelta += v;
-    else if (k in deltas) deltas[k] += v;
-  }
-
-  // 6 attenuated cross-slot synergies (incl. world_vault OECD decay + oecd_shield)
-  for (const syn of rawSynergies) {
-    for (const [k, v] of Object.entries(syn.deltas || {})) {
-      if (!Number.isFinite(v)) continue;
-      if (k === 'treasury') totalTreasuryDelta += v;
-      else if (k in deltas) deltas[k] += v;
-    }
-  }
-
-  // Special rule-bender card conversions (sim.js:1587-1616)
-  const warsThisYear = num(safeCtx.warsThisYear ?? geoState?.warsThisYear, 0);
-  const coupsThisYear = num(safeCtx.coupsThisYear ?? geoState?.coupsThisYear, 0);
-  const revoltsThisYear = num(safeCtx.revoltsThisYear ?? geoState?.revoltsThisYear, 0);
-  const aiBreakthroughs = num(safeCtx.aiTechBreakthroughsThisYear ?? geoState?.aiTechBreakthroughsThisYear, 0);
-  const singAgiHolder = geoState?.singularityAgi ?? safeCtx.singularityHolders?.agi ?? world?.singularityHolders?.agi ?? null;
-  const singShHolder = geoState?.singularitySuperhuman ?? safeCtx.singularityHolders?.superhuman ?? world?.singularityHolders?.superhuman ?? null;
-
-  if (num(mods.war_profiteer, 0) > 0) {
-    totalTreasuryDelta += warsThisYear * num(mods.war_profiteer, 0) * 1.4;
-  }
-  if (num(mods.turmoil_siphon, 0) > 0) {
-    const turmoil = coupsThisYear + revoltsThisYear + warsThisYear * 0.5;
-    totalTreasuryDelta += turmoil * num(mods.turmoil_siphon, 0) * 1.15;
-  }
-  if (num(mods.open_science_share, 0) > 0) {
-    const share = num(mods.open_science_share, 0);
-    deltas.tech += aiBreakthroughs * share * 0.35;
-    if (singAgiHolder && singAgiHolder !== safeSt.iso3) deltas.tech += 0.45 * share;
-    if (singShHolder && singShHolder !== safeSt.iso3) deltas.tech += 0.45 * share;
-  }
-  const ecology = clamp(safeSt.ecology ?? 50, 0, 100);
-  if (num(mods.eco_export_rate, 0) > 0 && ecology > 55) {
-    totalTreasuryDelta += (ecology - 55) * num(mods.eco_export_rate, 0);
-  }
-  const lifeExp = num(safeSt.le, 65);
-  if (num(mods.le_tech_bonus, 0) > 0 && lifeExp > 72) {
-    deltas.tech += (lifeExp - 72) * num(mods.le_tech_bonus, 0);
-  }
-
-  // Bloc, vassal, and naval/land trade-escort dividends (strictly read-only, matches sim.js:1627-1685)
-  const pIdx = resolveGeoPlayerIdx(geoState, safeSt.iso3);
-  const geoNation = pIdx >= 0 ? geoState.nations[pIdx] : null;
-  const geoMeta = typeof safeSt.iso3 === 'string' ? getWorldGeo()?.byIso3?.[safeSt.iso3] || null : null;
-  const isIsland = geoMeta ? Boolean(geoMeta.isIsland) : resourceTags.has('island');
-  const stNavy = num(safeSt.navy, geoNation ? num(geoNation.navy, 0) : 0);
-  const stArmy = num(safeSt.army, geoNation ? num(geoNation.army, 0) : 0);
-
-  if (geoState && geoNation && geoNation.status === 'active') {
-    const pb = geoNation.blocId ? geoState.blocs?.[geoNation.blocId] : null;
-    if (pb && pb.active) {
-      const coh = clamp(pb.cohesion ?? 0, 0, 100) / 100;
-      const blocGdpShare = Math.max(0, num(pb.gdpShare, 0));
-      totalTreasuryDelta += blocGdpShare * 4.2 * coh * (1 + num(mods.bloc_trade_bonus, 0));
-      deltas.tech += 0.22 * coh;
-      if (pb.leaderIdx === pIdx) {
-        deltas.prestige += 0.45 * coh;
-      }
-    }
-    const isProxyHeavy = num(safeSt.victoryAcc?.coupsSucceeded, 0)
-      > num(safeSt.victoryAcc?.puppetsWonWar, 0) * 1.4;
-    const vRes = computeVassalTributeAndOverext(geoState, pIdx, mods, isProxyHeavy);
-    const coastalPort = hasCoastalAccess(geoState, pIdx);
-    const liveNavalDiv = (VASSAL_BAL.NAVAL_TRADE_DIVIDEND > 0 && coastalPort && stNavy >= 45)
-      ? ((stNavy - 40) / 60) * VASSAL_BAL.NAVAL_TRADE_DIVIDEND
-      : 0;
-    const liveLandDiv = (VASSAL_BAL.LAND_CORRIDOR_DIVIDEND > 0 && !isIsland && stArmy >= 48)
-      ? ((stArmy - 42) / 58) * VASSAL_BAL.LAND_CORRIDOR_DIVIDEND
-      : 0;
-    totalTreasuryDelta += vRes.tribute - (vRes.garrison + vRes.overextTreasury) + liveNavalDiv + liveLandDiv;
-    deltas.tech += vRes.techSpillover;
-    deltas.stability -= vRes.overextStab;
-    deltas.happiness -= vRes.overextHappy;
-
-    if (geoNation.overlordIdx >= 0) {
-      totalTreasuryDelta -= 2.4;
-      deltas.prestige -= 0.35;
-      deltas.liberty -= 0.25;
-    }
-  } else {
-    const coastalPort = geoMeta ? Boolean(geoMeta.isCoastal) : !resourceTags.has('landlocked');
-    if (VASSAL_BAL.NAVAL_TRADE_DIVIDEND > 0 && coastalPort && stNavy >= 45) {
-      totalTreasuryDelta += ((stNavy - 40) / 60) * VASSAL_BAL.NAVAL_TRADE_DIVIDEND;
-    }
-    if (VASSAL_BAL.LAND_CORRIDOR_DIVIDEND > 0 && !isIsland && stArmy >= 48) {
-      totalTreasuryDelta += ((stArmy - 42) / 58) * VASSAL_BAL.LAND_CORRIDOR_DIVIDEND;
-    }
-  }
-
-  // Aggressive warmonger fatigue penalty (sim.js:1687-1690)
-  const prestige = clamp(safeSt.prestige ?? 40, 0, 100);
-  if (num(safeSt.victoryAcc?.puppetsWonWar, 0) >= WAR_FATIGUE_PUPPET_THRESHOLD && prestige < WAR_FATIGUE_PRESTIGE_MAX) {
-    deltas.stability -= 1.15;
-    deltas.happiness -= 0.90;
-  }
-
-  // Ongoing upkeep sink from drafted cards + completed wonders + active timed project (sim.js:1693-1697)
-  const cardUpkeep = round4(num(cardMods.upkeep, 0));
-  const wonderUpkeep = round4(countEntries(safeSt.wonders) * UPKEEP_BAL.WONDER_ANNUAL_UPKEEP);
-  const projUpkeep = round4(safeSt.activeProject ? UPKEEP_BAL.PROJECT_ANNUAL_UPKEEP : 0);
-  const totalUpkeep = round4(cardUpkeep + wonderUpkeep + projUpkeep);
-  totalTreasuryDelta -= totalUpkeep;
-
-  // Tech growth multiplier & soft attenuation on passive tech_gamble (sim.js:1700-1708)
-  if (deltas.tech > 0 && num(mods.tech_gain_mult, 0) > 0) {
-    deltas.tech *= 1 + num(mods.tech_gain_mult, 0);
-  }
-  const tech = clamp(safeSt.tech ?? 40, 0, 200);
-  if (evalYear > TIMELINE.ERA2_YEAR && safeSt.policies?.budgetFocus === 'tech_gamble') {
-    const softCeil = 75 + getTechTrackSum(safeSt) * 11 + num(safeSt.picksByPillar?.tech, 0) * 12;
-    if (tech > softCeil && deltas.tech > 0) {
-      deltas.tech = Math.max(0, deltas.tech - 1.55);
-    }
-  }
-
-  // Top-10 bureaucracy drag (sim.js:1710)
-  deltas.economy -= bureaucracyDrag * 1.4;
-
-  // Nuclear winter ongoing penalty (sim.js:1711-1714)
-  if (nuclearWinter > 0) {
-    deltas.ecology -= nuclearWinter * 0.22;
-    deltas.happiness -= nuclearWinter * 0.14;
-  }
-
-  // Regime transition pain duration (sim.js:1717-1729)
-  const regimeDef = REGIME_DEFS[safeSt.policies?.regimeTrack] || REGIME_DEFS.parliament;
-  if (num(safeSt.regimePainYearsRemaining, 0) > 0 && regimeDef.transitionPainDeltas) {
-    for (const [k, v] of Object.entries(regimeDef.transitionPainDeltas)) {
-      if (!Number.isFinite(v)) continue;
-      if (k === 'treasury') totalTreasuryDelta += v / 3;
-      else if (k in deltas) deltas[k] += v / 3;
-    }
-  }
-
-  // High-end >82 positive delta 0.55x friction (sim.js:1734-1740)
-  for (const mk of FRICTION_METRIC_KEYS) {
-    const cur = num(safeSt[mk], 50);
-    if (deltas[mk] > 0 && cur > HIGH_METRIC_FRICTION_THRESHOLD) {
-      deltas[mk] *= HIGH_METRIC_FRICTION_MULT;
-    }
-  }
-
-  // Orthogonal liberty < 25 redline with year <= 2028 early reform grace (sim.js:1796-1808)
-  const liberty = clamp(safeSt.liberty ?? 50, 0, 100);
-  if (liberty < LIBERTY_REDLINE && evalYear > EARLY_LIBERTY_GRACE_END_YEAR) {
-    const nextStreak = Math.max(0, num(safeSt.lowLibertyStreak, 0)) + 1;
-    deltas.stability -= 0.20;
-    deltas.prestige -= 0.28;
-    if (nextStreak >= 3) {
-      deltas.happiness -= 0.22;
-    }
-    if (nextStreak > 25) {
-      deltas.stability -= Math.min(0.55, round4((nextStreak - 25) * 0.018));
-    }
-  }
-
-  // High-support / rank-1 protest vote deduction (sim.js:1817-1821)
-  const happiness = clamp(safeSt.happiness ?? 50, 0, 100);
-  const rank1Streak = num(safeSt.rank1Streak, 0);
-  if (happiness > 75 || rank1Streak >= 3) {
-    deltas.stability -= 0.4;
-  }
-
-  for (const k of METRIC_KEYS) {
-    deltas[k] = round4(deltas[k]);
-  }
-
-  // Normalized fiscal balance (sim.js:1243-1265)
-  const revDiff = ANNUAL_REVENUE_BASE * (num(regimeDef.treasuryEfficiency, 1.0) - 1.0);
-  const dragUpkeep = bureaucracyDrag * 4.5;
-  const debtInterest = Math.max(0, num(safeSt.cumulativeDebt, 0)) * DEBT_INTEREST_RATE;
-  const netFiscal = round4(revDiff + totalTreasuryDelta - dragUpkeep - debtInterest);
-
-  const worldVaultDeltas = safeSt.policies?.budgetFocus === 'tax_haven'
-    ? computeWorldVaultDeltas(safeSt, cardMods)
-    : null;
-
-  return {
-    deltas,
-    netFiscal,
-    bureaucracyDrag,
-    activeSynergies,
-    inertiaHints: getPendingInertiaHints(safeSt),
-    cardUpkeep,
-    wonderUpkeep,
-    projUpkeep,
-    totalUpkeep,
-    worldVaultDeltas,
-  };
-}
-
 function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const safeSt = st && typeof st === 'object' ? st : {};
   const safeCtx = worldCtx && typeof worldCtx === 'object' ? worldCtx : {};
@@ -949,7 +658,6 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const world = safeOpts.world && typeof safeOpts.world === 'object'
     ? safeOpts.world
     : (safeCtx.world && typeof safeCtx.world === 'object' ? safeCtx.world : null);
-  const geoState = safeOpts.geoState || safeCtx.geoState || world?.geoState || null;
   const meta = countryMeta && typeof countryMeta === 'object'
     ? countryMeta
     : (typeof safeSt.iso3 === 'string' ? COUNTRIES_BY_ISO3[safeSt.iso3] || null : null);
@@ -963,7 +671,6 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     ...safeCtx,
     year,
     world,
-    geoState,
     globalNuclearWinter: safeCtx.globalNuclearWinter ?? worldNuclearWinter,
     powerRank: safeCtx.powerRank ?? worldPowerRank,
     prosperityRank: safeCtx.prosperityRank ?? worldProsperityRank,
@@ -971,7 +678,7 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
 
   const cardMods = deriveCardMods(safeSt.ownedCards);
   const mods = cardMods.mods || {};
-  const trends = safeOpts._trends || estimateAnnualTrends(safeSt, effectiveCtx);
+  const trends = safeOpts._trends || forecastCabinetYear(safeSt, effectiveCtx);
   const activeSynIds = new Set(trends.activeSynergies.map((s) => s.id));
   const policies = safeSt.policies && typeof safeSt.policies === 'object' ? safeSt.policies : {};
   const techLevels = safeSt.techLevels && typeof safeSt.techLevels === 'object' ? safeSt.techLevels : {};
@@ -1028,26 +735,24 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const hasNukes = Boolean(safeSt.hasNukes ?? meta?.init2000?.hasNukes);
 
   const worldNation = typeof safeSt.iso3 === 'string' ? world?.nations?.[safeSt.iso3] || null : null;
-  const playerIdx = resolveGeoPlayerIdx(geoState, safeSt.iso3);
-  const geoNation = playerIdx >= 0 ? geoState.nations[playerIdx] : null;
-
-  const army = clamp(safeSt.army ?? geoNation?.army ?? worldNation?.army ?? 30, 0, 100);
-  const navy = clamp(safeSt.navy ?? geoNation?.navy ?? worldNation?.navy ?? 0, 0, 100);
-  const intel = clamp(safeSt.intel ?? geoNation?.intel ?? worldNation?.intel ?? 25, 5, 100);
   const geoMeta = typeof safeSt.iso3 === 'string' ? getWorldGeo()?.byIso3?.[safeSt.iso3] || null : null;
+  const draftCtx = isWorld(world) ? draftContextFor(world, safeSt) : null;
+  const playerIdx = draftCtx ? draftCtx.pIdx : (typeof safeSt.iso3 === 'string' && getWorldGeo()?.idxByIso3?.[safeSt.iso3] !== undefined ? getWorldGeo().idxByIso3[safeSt.iso3] : -1);
+
+  const army = clamp(safeSt.army ?? worldNation?.army ?? 30, 0, 100);
+  const navy = clamp(safeSt.navy ?? worldNation?.navy ?? 0, 0, 100);
+  const intel = clamp(safeSt.intel ?? worldNation?.intel ?? 25, 5, 100);
   const isIsland = geoMeta ? Boolean(geoMeta.isIsland) : resourceTags.has('island');
-  const coastalPort = geoState && playerIdx >= 0
-    ? hasCoastalAccess(geoState, playerIdx)
+  const coastalPort = draftCtx
+    ? Boolean(draftCtx.isCoastal)
     : (geoMeta ? Boolean(geoMeta.isCoastal) : !resourceTags.has('landlocked'));
 
   const isVassalized = Boolean(
-    (geoNation && geoNation.overlordIdx >= 0)
-    || safeSt.overlordIso3
+    safeSt.overlordIso3
     || worldNation?.overlordIso3,
   );
   const { vassals, vassalCount, lowestLoyaltyVassal } = extractActiveVassals(
-    geoState,
-    playerIdx,
+    world,
     safeSt,
     safeCtx,
     worldNation,
@@ -1055,15 +760,15 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const freeVassalSlots = computeFreeVassalSlots(powerRank, mods);
 
   // Active bloc metrics & usurpation ratio (strictly read-only)
-  const blocId = geoNation?.blocId ?? safeSt.blocId ?? worldNation?.blocId ?? safeCtx.blocId ?? null;
+  const blocId = worldNation?.blocId ?? safeSt.blocId ?? safeCtx.blocId ?? null;
   const rawBloc = blocId
-    ? (geoState?.blocs?.[blocId] || world?.blocs?.[blocId] || safeCtx.blocs?.[blocId] || null)
+    ? (world?.blocs?.[blocId] || safeCtx.blocs?.[blocId] || null)
     : null;
   const playerBloc = rawBloc && rawBloc.active !== false ? rawBloc : null;
   let blocMemberCount = 0;
   if (playerBloc) {
-    if (geoState && Array.isArray(geoState.nations)) {
-      for (const n of geoState.nations) {
+    if (world?.nations && typeof world.nations === 'object') {
+      for (const n of Object.values(world.nations)) {
         if (n && n.status === 'active' && n.blocId === playerBloc.id) blocMemberCount += 1;
       }
     } else {
@@ -1071,14 +776,12 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     }
   }
   const blocCohesion = playerBloc ? clamp(playerBloc.cohesion ?? 74, 0, 100) : 100;
-  const blocLeader = playerBloc
-    ? (
-      (Number.isInteger(playerBloc.leaderIdx) ? geoState?.nations?.[playerBloc.leaderIdx] : null)
-      || (playerBloc.leaderIso3 ? world?.nations?.[playerBloc.leaderIso3] : null)
-      || safeCtx.blocLeader
-      || null
-    )
+  const leaderIso3 = playerBloc
+    ? (playerBloc.leaderIso3 || (Number.isInteger(playerBloc.leaderIdx) ? getWorldGeo()?.countries?.[playerBloc.leaderIdx]?.iso3 : null))
     : null;
+  const blocLeader = (leaderIso3 ? world?.nations?.[leaderIso3] : null)
+    || safeCtx.blocLeader
+    || null;
   const isBlocLeader = Boolean(
     playerBloc && (
       (playerIdx >= 0 && playerBloc.leaderIdx === playerIdx)
@@ -1087,7 +790,7 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   );
   const playerPowerScore = Math.max(
     0,
-    num(safeCtx.powerScore ?? geoNation?.powerScore ?? worldNation?.powerScore ?? safeSt.powerScore, 0),
+    num(safeCtx.powerScore ?? worldNation?.powerScore ?? safeSt.powerScore, 0),
   );
   const leaderPowerScore = Math.max(
     0,
@@ -1103,8 +806,8 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     ? Math.max(0, Math.floor(num(explicitConflicts, 0)))
     : Math.max(
       0,
-      Math.floor(num(safeCtx.warsThisYear ?? geoState?.warsThisYear, 0))
-        + Math.floor(num(safeCtx.coupsThisYear ?? geoState?.coupsThisYear, 0)),
+      Math.floor(num(safeCtx.warsThisYear, 0))
+        + Math.floor(num(safeCtx.coupsThisYear, 0)),
     );
 
   const nuked = Boolean(
@@ -1156,12 +859,12 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     ? (year >= lastScandalYear && (year - lastScandalYear) <= SCANDAL_RECENT_YEARS)
     : hasEntry(safeSt.flags, 'scandal_exposed');
 
-  const antiCoupBonus = Math.max(0, num(mods.anti_coup, num(geoNation?.antiCoup, 0)));
+  const antiCoupBonus = Math.max(0, num(mods.anti_coup, num(worldNation?.antiCoup, 0)));
   const antiCoupRating = round1(intel * 0.55 + stability * 0.45 + antiCoupBonus * 100);
 
   const holders = safeCtx.singularityHolders || world?.singularityHolders || null;
-  const agiHolder = holders?.agi ?? geoState?.singularityAgi ?? null;
-  const shHolder = holders?.superhuman ?? geoState?.singularitySuperhuman ?? null;
+  const agiHolder = holders?.agi ?? null;
+  const shHolder = holders?.superhuman ?? null;
   const agiOpen = agiHolder == null;
   const superhumanOpen = shHolder == null;
   const hasOpenSingularitySlot = agiOpen || superhumanOpen;
@@ -1169,7 +872,7 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
   const sciencePicks = Math.max(0, Math.floor(num(cardMods.axisPickCounts?.science, 0)));
   const hasSingularityBypassFlag = (agiOpen && hasEntry(safeSt.flags, 'agi_ready'))
     || (superhumanOpen && hasEntry(safeSt.flags, 'superhuman_ready'));
-  const aiMaxTech = findMaxAiTech(geoState, world, safeSt.iso3, safeCtx);
+  const aiMaxTech = findMaxAiTech(world, safeSt.iso3, safeCtx);
   const aiApproachingSingularity = hasOpenSingularitySlot
     && singularityTrack == null
     && year >= SING_BAL.AI_SINGULARITY_START_YEAR - AI_SINGULARITY_WARN_YEARS_LEAD
@@ -1177,7 +880,7 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
 
   const stateWithYear = safeSt.year === year ? safeSt : { ...safeSt, year };
   const playerSingularityReadyTrack = hasOpenSingularitySlot && singularityTrack == null
-    ? checkPlayerSingularityUnlock(stateWithYear, geoState || { singularityAgi: agiHolder, singularitySuperhuman: shHolder }, cardMods)
+    ? singularityUnlockFor(world || { singularityHolders: { agi: agiHolder, superhuman: shHolder } }, stateWithYear, cardMods)
     : null;
 
   const activeProject = safeSt.activeProject && typeof safeSt.activeProject === 'object'
@@ -1203,8 +906,6 @@ function buildAdvisorContext(st, worldCtx = {}, countryMeta = null, opts = {}) {
     stateWithYear,
     worldCtx: safeCtx,
     world,
-    geoState,
-    geoNation,
     playerIdx,
     meta,
     year,
@@ -2223,9 +1924,9 @@ function gainsNegativeSynergy(briefModel, ids = null) {
 
 function previewStrategicAction(ctx, actionId) {
   if (!actionId) return { actionReady: null, actionReasonKey: null, cost: null };
-  if (ctx.geoState && ctx.playerIdx >= 0) {
+  if (isWorld(ctx.world) && ctx.playerIdx >= 0) {
     const payload = actionId === 'sovereign_sink' ? { axis: 'economic' } : {};
-    const check = canExecuteStrategicAction(actionId, ctx.stateWithYear, ctx.geoState, payload, ctx.cardMods);
+    const check = worldPreviewStrategicAction(ctx.world, ctx.stateWithYear, actionId, payload, ctx.cardMods);
     return {
       actionReady: Boolean(check?.ok),
       actionReasonKey: check?.ok ? null : (check?.reasonKey || null),

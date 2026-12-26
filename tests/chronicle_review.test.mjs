@@ -6,9 +6,17 @@ import { fileURLToPath } from 'node:url';
 
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../js/data/countries_193.js';
-import { evaluateEnding } from '../js/data/endings.js';
 import { createCountryState, recordHighlight, updateRankTelemetry } from '../js/engine/sim.js';
-import { createWorldState, refreshRankings, syncCountryStateIntoNation } from '../js/engine/world_sim.js';
+import {
+  createWorldState,
+  refreshRankings,
+  syncCountryStateIntoNation,
+  evaluateEndingFor,
+  reachabilityFor,
+  getWorldCtx,
+  resolveBlocFounder,
+  executeStrategicAction as worldExecuteStrategicAction,
+} from '../js/engine/world_sim.js';
 import { createPeers } from '../js/engine/peers.js';
 import { setLang, t, tBloc, tLane, tCard, tSinkWonder, countryName } from '../js/i18n/index.js';
 import {
@@ -21,7 +29,6 @@ import {
   BASELINE_BLOC_COLORS,
   NON_ALIGNED_COLOR,
   resolveBlocColor,
-  computeReachabilitySets,
   buildWorldMapModel,
   drawWorldMapCanvas,
   buildWorldMapPanelHtml,
@@ -34,7 +41,6 @@ import {
   buildSettlementSummaryHtml,
   buildPosterCanvas,
 } from '../js/ui/poster.js';
-import { setVassal, foundNewBloc, refreshBlocRankings } from '../js/engine/geopolitics.js';
 import { validateI18n, validateLocale, extractPlaceholders } from '../scripts/validate_i18n.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -160,7 +166,7 @@ describe('chronicle_review.js — buildCenturyReview', () => {
     world.nations[peers[0].iso3].status = 'dissolved';
     refreshRankings(world);
 
-    const ending = evaluateEnding(st, world);
+    const ending = evaluateEndingFor(world, st);
     const review = buildCenturyReview(st, world, peers, ending);
 
     assertNoNaNDeep(review, 'fullRunReview');
@@ -191,7 +197,7 @@ describe('chronicle_review.js — buildCenturyReview', () => {
       st.deathReason = reason;
       assert.equal(st.eraStamps.length, 1);
 
-      const ending = evaluateEnding(st, world);
+      const ending = evaluateEndingFor(world, st);
       const review = buildCenturyReview(st, world, [], ending);
 
       assertNoNaNDeep(review, `earlyDeath.${reason}`);
@@ -568,7 +574,7 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
     ];
 
     for (const sortBy of expectedDims) {
-      const res = buildDetailedRankings(world, st, peers, { sortBy, continent: 'all', status: 'all', query: '', lang: 'en' });
+      const res = buildDetailedRankings(world, st, peers, { sortBy, continent: 'all', status: 'all', query: '', resolveName: (c) => countryName(c.iso2, 'en') });
       assert.equal(res.rows.length, 193, `Expected 193 rows for ${sortBy}`);
       assert.equal(res.totalActive, 189);
       assert.equal(res.totalFallen, 4);
@@ -616,7 +622,7 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
     const continents = ['asia', 'europe', 'africa', 'americas', 'oceania'];
     let sumContinents = 0;
     for (const continent of continents) {
-      const cRes = buildDetailedRankings(world, st, peers, { continent, lang: 'en' });
+      const cRes = buildDetailedRankings(world, st, peers, { continent, resolveName: (c) => countryName(c.iso2, 'en') });
       assert.ok(cRes.rows.length > 0, `Empty continent ${continent}`);
       assert.ok(cRes.rows.every((r) => r.continent === continent));
       // Global rank delta stays stable under continent filtering
@@ -639,11 +645,11 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
 
     // Localized search (zh-CN name, ISO3, ISO2)
     const zhName = countryName('JP', 'zh-CN');
-    const byZh = buildDetailedRankings(world, st, peers, { query: zhName, lang: 'zh-CN' });
+    const byZh = buildDetailedRankings(world, st, peers, { query: zhName, resolveName: (c) => countryName(c.iso2, 'zh-CN') });
     assert.ok(byZh.rows.some((r) => r.iso3 === 'JPN'));
-    const byIso3 = buildDetailedRankings(world, st, peers, { query: 'jpn', lang: 'en' });
+    const byIso3 = buildDetailedRankings(world, st, peers, { query: 'jpn', resolveName: (c) => countryName(c.iso2, 'en') });
     assert.ok(byIso3.rows.some((r) => r.iso3 === 'JPN'));
-    const byIso2 = buildDetailedRankings(world, st, peers, { query: 'jp', lang: 'en' });
+    const byIso2 = buildDetailedRankings(world, st, peers, { query: 'jp', resolveName: (c) => countryName(c.iso2, 'en') });
     assert.ok(byIso2.rows.some((r) => r.iso3 === 'JPN'));
 
     // Dead player sync places player in fallen bucket without mutating world
@@ -660,7 +666,7 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
     for (const iso3 of ['TUV', 'POL', 'USA']) {
       const world = createWorldState(iso3, makeRng(3));
       const st = createCountryState(iso3, makeRng(3));
-      const res = buildDetailedRankings(world, st, [], { sortBy: 'power', lang: 'en' });
+      const res = buildDetailedRankings(world, st, [], { sortBy: 'power', resolveName: (c) => countryName(c.iso2, 'en') });
       assert.ok(res.sizeGroupPercentile >= 1 && res.sizeGroupPercentile <= 100, `Bad percentile for ${iso3}: ${res.sizeGroupPercentile}`);
       assert.equal(COUNTRIES_BY_ISO3[iso3].iso3, iso3);
     }
@@ -682,10 +688,26 @@ describe('chronicle_review.js — buildDetailedRankings', () => {
     refreshRankings(world);
 
     const expectedScore = Number(world.nations.JPN.powerScore.toFixed(2));
-    const res = buildDetailedRankings(world, st, [], { sortBy: 'power', lang: 'en' });
+    const res = buildDetailedRankings(world, st, [], { sortBy: 'power', resolveName: (c) => countryName(c.iso2, 'en') });
     const playerRow = res.rows[res.playerIndex];
     assert.equal(playerRow.iso3, 'JPN');
     assert.equal(playerRow.powerScore, expectedScore);
+  });
+
+  it('uses opts.resolveName for row names/query filtering and defaults to iso3 when omitted', () => {
+    const world = createWorldState('JPN', makeRng(17));
+    const st = createCountryState('JPN', makeRng(17));
+    const defaultRes = buildDetailedRankings(world, st, [], { sortBy: 'power' });
+    const defaultJpn = defaultRes.rows.find((r) => r.iso3 === 'JPN');
+    assert.equal(defaultJpn.name, 'JPN');
+
+    const customRes = buildDetailedRankings(world, st, [], {
+      sortBy: 'power',
+      query: 'rising-sun-test',
+      resolveName: (c) => (c.iso3 === 'JPN' ? 'Rising-Sun-Test' : c.iso3),
+    });
+    assert.deepEqual(customRes.rows.map((r) => r.iso3), ['JPN']);
+    assert.equal(customRes.rows[0].name, 'Rising-Sun-Test');
   });
 });
 
@@ -801,14 +823,14 @@ describe('chronicle_review.js — i18n, zero hardcoded Chinese, ar localized, an
     };
     st.tech = 90;
     st.treasury = 500;
-    stepCountryYear(st, { ...world.getWorldCtx('CHN'), year: 2031, rng: makeRng(703) });
+    stepCountryYear(st, { ...getWorldCtx(world, 'CHN'), year: 2031, rng: makeRng(703) });
     assert.ok(st.highlights.some((h) => h.kind === 'secret_project_complete' && h.projectId === 'space_elevator'));
 
     // coup_reset via stepCountryYear ultimatum deadline
     st.factions.hawks = 10;
     st.factionLowYears.hawks = 4;
     st.activeUltimatums.hawks = { issuedYear: 2030, deadlineYear: 2032 };
-    stepCountryYear(st, { ...world.getWorldCtx('CHN'), year: 2032, rng: makeRng(704) });
+    stepCountryYear(st, { ...getWorldCtx(world, 'CHN'), year: 2032, rng: makeRng(704) });
     assert.ok(st.highlights.some((h) => h.kind === 'coup_reset' && h.factionId === 'hawks'));
 
     // Event-driven wonder, nuke, war, crisis, choice, and singularity via resolveEventOption
@@ -996,11 +1018,6 @@ describe('sim-v3.9 Wave 4 — chronicle_review, world_map blocs/reach, poster 6-
     st.singularityTrack = 'agi';
     world.singularityHolders.agi = 'USA';
     world.singularityHolders.starArk = 'USA';
-    world.singularityStarArk = 'USA';
-    world.geoState.singularityAgi = 'USA';
-    world.geoState.singularityStarArk = 'USA';
-    world.geoState.blocRank1Changes = 3;
-    world.blocRank1Changes = 3;
     st.bondsIssued = 4;
     st.sinkUses = 2;
     st.sinkBonusByAxis = { science: 8, bloc: 5 };
@@ -1012,8 +1029,9 @@ describe('sim-v3.9 Wave 4 — chronicle_review, world_map blocs/reach, poster 6-
     st.victoryAcc.fiscalSpentSum = 420;
     recordHighlight(st, { year: 2089, kind: 'singularity', track: 'star_ark' });
     refreshRankings(world);
+    world.blocRank1Changes = 3;
 
-    const ending = evaluateEnding(st, world);
+    const ending = evaluateEndingFor(world, st);
     const review = buildCenturyReview(st, world, [], ending);
 
     assertNoNaNDeep(review, 'v39Review');
@@ -1074,19 +1092,40 @@ describe('sim-v3.9 Wave 4 — chronicle_review, world_map blocs/reach, poster 6-
     const rng = makeRng(3901);
     const world = createWorldState('DEU', rng);
     world.year = 2038;
-    const gs = world.geoState;
     // Give Germany strong navy + army to verify both naval and 2-hop land reach rings
-    const deuGn = gs.nations.find((n) => n.iso3 === 'DEU');
-    const braGn = gs.nations.find((n) => n.iso3 === 'BRA');
-    const uryGn = gs.nations.find((n) => n.iso3 === 'URY');
-    deuGn.navy = 68;
-    deuGn.army = 72;
-    // Found a custom bloc for Brazil and add a vassal link
-    const foundedId = foundNewBloc(gs, braGn.idx, makeRng(3902), { force: true, year: 2038 });
+    world.nations.DEU.navy = 68;
+    world.nations.DEU.army = 72;
+    refreshRankings(world);
+    // Found a custom bloc for Brazil and add a vassal link via public World APIs
+    const braSt = createCountryState('BRA', makeRng(3902));
+    braSt.year = 2038;
+    braSt.treasury = 500;
+    braSt.pc = 20;
+    braSt.army = 95;
+    braSt.military = 95;
+    braSt.tech = 90;
+    syncCountryStateIntoNation(world, braSt, world.nations.BRA, false);
+    const foundedRes = resolveBlocFounder(world, braSt, 'found', makeRng(3902), { force: true });
+    assert.equal(foundedRes.ok, true);
+    const foundedId = foundedRes.blocId;
     assert.ok(typeof foundedId === 'string' && foundedId.startsWith('custom_'));
-    setVassal(gs, braGn.idx, uryGn.idx, 75);
-    world.blocRankings = refreshBlocRankings(gs, 2038, null, { emitShiftNews: false });
-    world.blocs = gs.blocs;
+    const strikeRes = worldExecuteStrategicAction(
+      world,
+      braSt,
+      'military_strike',
+      { targetIso3: 'URY', mode: 'army' },
+      makeRng(3903),
+    );
+    assert.equal(strikeRes.ok, true);
+    if (world.nations.URY.overlordIso3 !== 'BRA') {
+      for (let s = 3904; s < 3930 && world.nations.URY.overlordIso3 !== 'BRA'; s += 1) {
+        braSt.actionCooldownUntil = 0;
+        braSt.treasury = 500;
+        braSt.pc = 20;
+        braSt.army = 95;
+        worldExecuteStrategicAction(world, braSt, 'military_strike', { targetIso3: 'URY', mode: 'army' }, makeRng(s));
+      }
+    }
     refreshRankings(world);
 
     // Distinct colors for all 5 baseline blocs + custom bloc + neutral parchment gray for non-aligned
@@ -1112,7 +1151,7 @@ describe('sim-v3.9 Wave 4 — chronicle_review, world_map blocs/reach, poster 6-
       assert.equal(b.name, tBloc({ id: b.id, customNameIndex: b.customNameIndex }).name);
     }
 
-    const reach = computeReachabilitySets(world, 'DEU');
+    const reach = reachabilityFor(world, 'DEU');
     assert.equal(reach.hasData, true);
     assert.equal(reach.navyMode, 'bluewater');
     assert.ok(reach.navyIso3.size > 20, 'Blue-water navy should reach coastal nations');
@@ -1185,7 +1224,6 @@ describe('sim-v3.9 Wave 4 — chronicle_review, world_map blocs/reach, poster 6-
     st.wonders.add('artificial_sun');
     st.wonders.add('pan_bloc_parliament');
     world.singularityHolders.starArk = 'USA';
-    world.singularityStarArk = 'USA';
 
     const hegemonEnding = {
       id: 'century_superpower',

@@ -2,11 +2,10 @@
  * Declarative causal DAG edges and 6 attenuated cross-slot synergy rules
  * aligned with sim/engine.py:997-1048 (sim-v3.9).
  *
- * NOTE: TECH_TRACKS.passiveDeltasPerLevel annual yield is intentionally DISABLED
- * here so tech levels never double-stack with the 112 drafted cards.
  * Compiled statically at initialization without dynamic code evaluation.
  */
 
+import { clamp } from './contracts.js';
 import { TECH_TRACKS, TECH_TRACK_IDS } from './techs.js';
 import { REGIME_DEFS } from './factions.js';
 import { SIM_BALANCE, SIM_POLICIES } from './sim_design.js';
@@ -23,9 +22,6 @@ export const SCANDAL_COOLDOWN_YEARS = FISCAL.SWISS_COOLDOWN_YEARS;
 export const SCANDAL_SCALE_STEP = FISCAL.SCANDAL_SCALE_STEP;
 export const SCANDAL_MAX_SCALE = FISCAL.SCANDAL_MAX_SCALE;
 
-/** @deprecated Kept for Wave 4 UI import compatibility until policy_brief.js upgrades. */
-export const ALLIED_RD_TECH_DISCOUNT = 0;
-
 const DELTA_KEYS = [
   'economy',
   'happiness',
@@ -41,12 +37,6 @@ const DELTA_KEYS = [
   'navy',
   'intel',
 ];
-
-function clamp(val, min, max) {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return min;
-  return Math.max(min, Math.min(max, num));
-}
 
 function createEmptyDeltas() {
   return {
@@ -279,33 +269,6 @@ export function evaluatePolicySynergies(st, cardMods = null) {
   return active;
 }
 
-/**
- * @deprecated Manual tech track upgrades were replaced by 4-pillar card drafting in sim-v3.9.
- * Retained as a compatibility export returning 0 until Wave 4 UI updates `policy_brief.js`.
- * @param {object} st
- * @returns {number}
- */
-export function getTechCostDiscount(st) {
-  void st;
-  return 0;
-}
-
-/**
- * @deprecated Manual tech track upgrades were replaced by 4-pillar card drafting in sim-v3.9.
- * Retained for Wave 4 UI import compatibility.
- * @param {object} st
- * @param {string} trackId
- * @returns {number}
- */
-export function getTechUpgradeCost(st, trackId) {
-  const track = TECH_TRACKS[trackId];
-  if (!track) return 0;
-  const lvl = getTechLevel(st, trackId);
-  if (lvl < 0 || lvl >= track.maxLevel) return 0;
-  const baseCost = Number(track.treasuryCostByLevel?.[lvl] ?? 0);
-  return Number.isFinite(baseCost) && baseCost > 0 ? Math.max(1, Math.round(baseCost)) : 0;
-}
-
 function compileEdgeFn(edge) {
   const { from, kind, pivot = 50, threshold = 50, cap = 200, slope, to } = edge;
   switch (kind) {
@@ -335,7 +298,6 @@ function compileEdgeFn(edge) {
 
 /**
  * Compile declarative causal edges, 3 policy slots, and 6 attenuated cross-slot synergies.
- * Note: `TECH_TRACKS.passiveDeltasPerLevel` annual yield is disabled to avoid double-stacking with cards.
  * @returns {{ evalStep(st: object): Record<string, number>, evalSynergies(st: object, cardMods?: object|null): Array<{ id: string, positive: boolean, deltas: Record<string, number>, factionDeltas: Record<string, number> }> }}
  */
 export function compileCausalGraph() {
@@ -356,8 +318,6 @@ export function compileCausalGraph() {
         addDeltas(out, table[choice]);
       }
     }
-
-    // TECH_TRACKS.passiveDeltasPerLevel intentionally disabled in sim-v3.9 (returns 0 annual yield).
 
     for (const k of DELTA_KEYS) {
       out[k] = Number(out[k].toFixed(4));

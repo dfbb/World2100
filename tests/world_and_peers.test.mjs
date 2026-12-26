@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { makeRng } from '../js/rng.js';
 import { COUNTRIES_193 } from '../js/data/countries_193.js';
 import { histVal } from '../js/data/world_history.js';
-import { evaluateEnding } from '../js/data/endings.js';
 import {
   createCountryState,
   stepCountryYear,
@@ -20,8 +19,23 @@ import {
   computePowerScore,
   computeProsperityScore,
   claimSingularityBonus,
-  releaseSingularityIfHeld,
+  getWorldCtx,
   syncCountryStateIntoNation,
+  isWorld,
+  snapshotWorld,
+  restoreWorld,
+  evaluateEndingFor,
+  evaluateVictoryFor,
+  singularityUnlockFor,
+  previewStrategicAction,
+  executeStrategicAction as worldExecuteStrategicAction,
+  draftContextFor,
+  resolveBlocFounder,
+  legalTargetsFor,
+  reachabilityFor,
+  auditArmyContiguity,
+  countVassalCycles,
+  getLandComponents,
 } from '../js/engine/world_sim.js';
 import {
   createPeers,
@@ -62,7 +76,7 @@ describe('world_sim.js and peers.js 2000-2026 historical lock & zero annexation'
     assert.equal(peerIsos.has('SGP'), false);
 
     for (let y = 2001; y <= 2026; y++) {
-      stepCountryYear(player, world.getWorldCtx('SGP'));
+      stepCountryYear(player, getWorldCtx(world, 'SGP'));
       stepPeersYear(peers, world);
       stepWorldYear(world, player, peers, rng);
 
@@ -102,7 +116,7 @@ describe('world_sim.js and peers.js 2000-2026 historical lock & zero annexation'
     assert.ok(maxEra1 / baseTechZero <= 1.320001, `Era 1 multiplier exceeded 1.32x: ${maxEra1 / baseTechZero}`);
 
     // Era 1 geopolitics is active (5 baseline blocs exposed, player SGP protected from AI strike/coup <= 2026)
-    assert.ok(world.geoState && world.blocs && Array.isArray(world.blocOrder));
+    assert.ok(world.blocs && Array.isArray(world.blocOrder));
     assert.ok(Array.isArray(world.blocRankings) && world.blocRankings.length >= 5);
     assert.equal(world.nations.SGP.overlordIdx, -1, 'Player must be protected from AI strikes/coups through 2026');
 
@@ -124,7 +138,7 @@ describe('peers.js snapshots, 2026+ unlock, and pre-death preservation', () => {
 
     // Advance through 2025: still cannot takeover
     for (let y = 2001; y <= 2025; y++) {
-      stepCountryYear(player, world.getWorldCtx('BRA'));
+      stepCountryYear(player, getWorldCtx(world, 'BRA'));
       stepPeersYear(peers, world);
       stepWorldYear(world, player, peers, rng);
     }
@@ -132,7 +146,7 @@ describe('peers.js snapshots, 2026+ unlock, and pre-death preservation', () => {
 
     // Advance to 2035: canTakeover=true with complete CountryState collections
     for (let y = 2026; y <= 2035; y++) {
-      stepCountryYear(player, world.getWorldCtx('BRA'));
+      stepCountryYear(player, getWorldCtx(world, 'BRA'));
       stepPeersYear(peers, world);
       stepWorldYear(world, player, peers, rng);
     }
@@ -148,21 +162,21 @@ describe('peers.js snapshots, 2026+ unlock, and pre-death preservation', () => {
     const restored = restoreCountryState(snap2035.snapshot);
     assert.ok(restored.flags instanceof Set);
     assert.ok(restored.wonders instanceof Set);
-    const stepRestored = stepCountryYear(restored, world.getWorldCtx(restored.iso3));
+    const stepRestored = stepCountryYear(restored, getWorldCtx(world, restored.iso3));
     assert.equal(Number.isFinite(restored.gdp), true);
     assert.equal(typeof stepRestored.dead, 'boolean');
 
     // Sync check: mutate peer[1] tech in 2036 and verify bidirectional sync to world.nations
     const targetPeer = peers[1];
     targetPeer.state.tech = 128;
-    stepCountryYear(player, world.getWorldCtx('BRA'));
+    stepCountryYear(player, getWorldCtx(world, 'BRA'));
     stepPeersYear(peers, world);
     stepWorldYear(world, player, peers, rng);
     assert.equal(world.nations[targetPeer.iso3].tech, targetPeer.state.tech);
 
     // Advance to 2041 cleanly
     for (let y = 2037; y <= 2041; y++) {
-      stepCountryYear(player, world.getWorldCtx('BRA'));
+      stepCountryYear(player, getWorldCtx(world, 'BRA'));
       stepPeersYear(peers, world);
       stepWorldYear(world, player, peers, rng);
     }
@@ -171,7 +185,7 @@ describe('peers.js snapshots, 2026+ unlock, and pre-death preservation', () => {
     // Kill peer[0] in 2042 via dissolution (zero annexation: even legacy 'fallen' maps to 'dissolved');
     // verify 2041 pre-death snapshot is preserved with full sim-v3.9 fields
     world.nations[peers[0].iso3].status = 'dissolved';
-    stepCountryYear(player, world.getWorldCtx('BRA'));
+    stepCountryYear(player, getWorldCtx(world, 'BRA'));
     stepPeersYear(peers, world);
     stepWorldYear(world, player, peers, rng);
 
@@ -193,7 +207,7 @@ describe('peers.js snapshots, 2026+ unlock, and pre-death preservation', () => {
     // Also test a peer dying via sim.js internal dissolution in 2043 after surviving 2042
     if (!peers[2].dead) {
       // Advance 1 step to make sure peers[2] is alive at 2042
-      stepCountryYear(player, world.getWorldCtx('BRA'));
+      stepCountryYear(player, getWorldCtx(world, 'BRA'));
       stepPeersYear(peers, world);
       stepWorldYear(world, player, peers, rng);
       const aliveYearBeforeDeath = peers[2].state.year;
@@ -241,10 +255,10 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     assert.ok(ratio >= 3 && ratio <= 5, `expected 3x-5x bonus, got ${ratio}`);
     assert.equal(world.nations.SGP.gdp, sgpBeforeGdp);
 
-    // Mark SGP fallen -> releaseSingularityIfHeld allows USA to claim 'agi'
+    // Mark SGP fallen -> stepWorldYear releases singularity allowing USA to claim 'agi'
     world.nations.SGP.status = 'fallen';
     world.nations.SGP.fallenTo = 'IDN';
-    releaseSingularityIfHeld(world, 'SGP');
+    stepWorldYear(world, null, [], makeRng(100));
     assert.equal(world.singularityHolders.agi, null);
     assert.equal(world.nations.SGP.singularityTrack, null);
     assert.equal(world.nations.SGP.singularityMult, 1);
@@ -309,7 +323,7 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     const world = createWorldState('SGP', rng);
     const player = createCountryState('SGP', makeRng(809));
     for (let y = 2001; y <= 2035; y++) {
-      stepCountryYear(player, world.getWorldCtx('SGP'));
+      stepCountryYear(player, getWorldCtx(world, 'SGP'));
       stepWorldYear(world, player, [], rng);
     }
 
@@ -318,7 +332,7 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     assert.equal(player.singularityMult, 1);
     assert.equal(player.wonders.has('agi_dominance'), false);
 
-    stepCountryYear(player, world.getWorldCtx('SGP'));
+    stepCountryYear(player, getWorldCtx(world, 'SGP'));
     stepWorldYear(world, player, [], rng);
 
     assert.equal(player.singularityTrack, 'agi');
@@ -327,8 +341,7 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     assert.equal(player.wonders.has('agi_dominance'), false);
     assert.equal(world.nations.SGP.wonders.includes('agi_dominance'), false);
     assert.equal(world.singularityHolders.agi, 'SGP');
-    assert.equal(world.geoState.singularityAgi, 'SGP');
-    assert.equal(evaluateEnding(player, world).id, 'agi_hegemon');
+    assert.equal(evaluateEndingFor(world, player).id, 'agi_hegemon');
   });
 
   it('enforces zero annexation, syncs peer war hits/cards/vassals, and preserves 2044 snapshot on 2045 nuclear death', () => {
@@ -386,8 +399,6 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     assert.equal(pDead.dead, false);
     assert.equal(pDead.snapshots.has(2045), true);
 
-    const gIdx = world.geoState.nations.findIndex((n) => n.iso3 === pDead.iso3);
-    world.geoState.nations[gIdx].status = 'nuked';
     world.nations[pDead.iso3].status = 'nuked';
     stepWorldYear(world, null, peers, rng);
     assert.equal(pDead.dead, true);
@@ -413,7 +424,7 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
 
     const startMs = performance.now();
     for (let y = 2001; y <= 2100; y++) {
-      stepCountryYear(player, world.getWorldCtx('KOR'));
+      stepCountryYear(player, getWorldCtx(world, 'KOR'));
       stepPeersYear(peers, world);
       stepWorldYear(world, player, peers, rng);
 
@@ -431,7 +442,7 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     assert.equal(world.era, 3);
     assert.ok(world.frontierPerCapita > 100_000);
     assert.ok(
-      (world.geoState.totalStrikes + world.geoState.totalCoups) > 0,
+      (world.totalStrikes + world.totalCoups) > 0,
       'expected AI geopolitical strikes/coups across 100 years',
     );
     assert.ok(
@@ -466,5 +477,257 @@ describe('world_sim.js exclusive SingularityBonus, ProsperityScore, and benchmar
     // Second star_ark builder does not overwrite the first holder
     syncCountryStateIntoNation(world, jpn, world.nations.JPN, true);
     assert.equal(world.singularityHolders.starArk, 'KOR');
+  });
+
+  it('supports isWorld, lossless snapshotWorld/restoreWorld parity, and external public-input sync', () => {
+    const w1 = createWorldState('USA', makeRng(801));
+    assert.equal(isWorld(w1), true);
+    assert.equal(isWorld({}), false);
+
+    const snap = snapshotWorld(w1);
+    const w2 = restoreWorld(snap, 'USA', 802);
+    assert.equal(isWorld(w2), true);
+    for (let y = 0; y < 5; y += 1) {
+      stepWorldYear(w1, null, null, makeRng(900 + y));
+      stepWorldYear(w2, null, null, makeRng(900 + y));
+    }
+    const s1 = snapshotWorld(w1);
+    const s2 = snapshotWorld(w2);
+    // Explicit rngSeed=802 overrides internal PRNG state; verify world state parity excluding _rngState
+    assert.notEqual(s2._rngState, s1._rngState);
+    delete s1._rngState;
+    delete s2._rngState;
+    assert.deepEqual(s2, s1);
+
+    const wExt = createWorldState('FRA', makeRng(803));
+    wExt.year = 2030;
+    wExt.singularityHolders.starArk = 'FRA';
+    wExt.nuclearWinter = 12;
+    stepWorldYear(wExt, null, null, makeRng(804));
+    assert.equal(wExt.singularityHolders.starArk, 'FRA');
+    assert.equal(wExt.nuclearWinter, 11.3);
+  });
+
+  it('keeps 1-arg restoreWorld(snapshotWorld(w)) behaviorally equivalent and hides internal geo map on getWorldCtx', () => {
+    const w = createWorldState('FRA', makeRng(1401));
+    w.year = 2030;
+    w.nuclearWinter = 18;
+    w.doomsdayClock = 63;
+    w.singularityHolders.starArk = 'FRA';
+
+    // Advance once using internal RNG so priv.rng state diverges from initial seed
+    stepWorldYear(w, null, null, null);
+    assert.equal(w.nations.FRA.isPlayer, true);
+    const ctx = getWorldCtx(w, 'FRA');
+    assert.equal(('geo' + 'State') in ctx, false);
+
+    // Mutate public fields right before snapshotting (including stale-mirror check)
+    w.nuclearWinter = 22;
+    w.doomsdayClock = 71;
+    w.singularityHolders.starArk = 'DEU';
+
+    const snap = snapshotWorld(w);
+    const restored = restoreWorld(snap);
+    assert.equal(restored.playerIso3, 'FRA');
+    assert.equal(restored.nations.FRA.isPlayer, true);
+    assert.equal(restored.nuclearWinter, 22);
+    assert.equal(restored.doomsdayClock, 71);
+    assert.equal(restored.singularityHolders.starArk, 'DEU');
+
+    // Stale internal starArk mirror inside snapshot must not overwrite newer public singularityHolders.starArk
+    const staleSnap = structuredClone(snap);
+    staleSnap.singularityHolders.starArk = 'JPN';
+    const restoredFromStale = restoreWorld(staleSnap);
+    assert.equal(restoredFromStale.singularityHolders.starArk, 'JPN');
+
+    const st = createCountryState('FRA', makeRng(1402));
+    st.year = w.year;
+    assert.deepEqual(
+      legalTargetsFor(restored, st, 'military_strike'),
+      legalTargetsFor(w, st, 'military_strike'),
+    );
+
+    // Stepping with internal PRNG (no explicit rng arg) produces identical snapshots
+    stepWorldYear(w, null, null, null);
+    stepWorldYear(restored, null, null, null);
+    assert.deepEqual(snapshotWorld(restored), snapshotWorld(w));
+  });
+
+  it('DP-1: evaluateEndingFor matches captured pre-T09 oracle for real World, {}, and { year: 2030 }', () => {
+    const w = createWorldState('USA', makeRng(901));
+    const st = createCountryState('USA', makeRng(901));
+    for (let y = 0; y < 30; y += 1) {
+      stepWorldYear(w, null, null, makeRng(910 + y));
+    }
+    st.year = w.year;
+
+    const realEnding = evaluateEndingFor(w, st);
+    assert.equal(realEnding.id, 'iron_conqueror');
+    assert.deepEqual(realEnding.victoryReport.axisScores, {
+      science: 1.48,
+      domination: 9.92,
+      economic: 3.47,
+      diplomatic: 8.46,
+      utopia: 0,
+    });
+    assert.equal(realEnding.victoryReport.blocScore, 22);
+    assert.equal(realEnding.victoryReport.playerBlocRank, 4);
+    assert.equal(realEnding.victoryReport.playerBlocId, 'us_bloc');
+    assert.equal(realEnding.victoryReport.rawOverall, 49.84);
+    assert.equal(realEnding.victoryReport.overallScore, 50);
+    assert.equal(realEnding.victoryReport.grade, 'C');
+    assert.equal(realEnding.victoryReport.topMargin, 1.46);
+    assert.equal(realEnding.victoryReport.blocRankings.length, 6);
+
+    for (const nonWorld of [{}, { year: 2030 }]) {
+      const e = evaluateEndingFor(nonWorld, st);
+      assert.equal(e.id, 'century_superpower');
+      assert.deepEqual(e.victoryReport.axisScores, {
+        science: 1.48,
+        domination: 7.1,
+        economic: 4.62,
+        diplomatic: 2.31,
+        utopia: 0,
+      });
+      assert.equal(e.victoryReport.rawOverall, 48.44);
+      assert.equal(e.victoryReport.overallScore, 48);
+      assert.equal(e.victoryReport.grade, 'C');
+      assert.equal(e.victoryReport.topMargin, 2.48);
+    }
+
+    assert.equal(evaluateVictoryFor(w, st).overallScore, 50);
+    assert.equal(singularityUnlockFor(w, st), null);
+  });
+
+  it('T10: exposes previewStrategicAction, executeStrategicAction (PMF-3 boundary), draftContextFor, and resolveBlocFounder', () => {
+    const w = createWorldState('USA', makeRng(1001));
+    const st = createCountryState('USA', makeRng(1001));
+    st.year = 2030;
+    w.year = 2030;
+    st.treasury = 120;
+    st.pc = 10;
+
+    const ctx = draftContextFor(w, st);
+    assert.equal(ctx.blocId, 'us_bloc');
+    assert.equal(ctx.isBlocLeader, true);
+    assert.equal(ctx.inTop2Bloc, true);
+    assert.equal(ctx.isCoastal, true);
+    assert.equal(ctx.isVassal, false);
+
+    // non-World static fallback
+    const nonWorldCtx = draftContextFor({}, st);
+    assert.equal(nonWorldCtx.isCoastal, true);
+    assert.equal(nonWorldCtx.inTop2Bloc, false);
+
+    // resolveBlocFounder('stay') clamps cohesion +6
+    w.blocs.us_bloc.cohesion = 97;
+    const stayRes = resolveBlocFounder(w, st, 'stay', makeRng(1002));
+    assert.equal(stayRes.ok, true);
+    assert.equal(w.blocs.us_bloc.cohesion, 100);
+
+    // resolveBlocFounder('found', ..., { force: true }) passes force through
+    const braW = createWorldState('BRA', makeRng(1003));
+    const braSt = createCountryState('BRA', makeRng(1003));
+    braSt.year = 2030;
+    braW.year = 2030;
+    const foundRes = resolveBlocFounder(braW, braSt, 'found', makeRng(1004), { force: true });
+    assert.equal(foundRes.ok, true);
+    assert.ok(foundRes.blocId);
+    assert.equal(braSt.customBlocFounded, true);
+
+    // previewStrategicAction matches executeStrategicAction and PMF-3 does not touch powerRankMap or historyLog
+    const rankMapBefore = structuredClone(w.powerRankMap);
+    const logLenBefore = st.historyLog.length;
+    const preview = previewStrategicAction(w, st, 'mediate', {});
+    const execRes = worldExecuteStrategicAction(w, st, 'mediate', {}, makeRng(1005));
+    assert.equal(execRes.ok, preview.ok);
+    assert.deepEqual(w.powerRankMap, rankMapBefore);
+    assert.equal(st.historyLog.length, logLenBefore);
+  });
+
+  it('T11: exposes legalTargetsFor (unfiltered, reads mods.land_hops) and reachabilityFor (optional forces)', () => {
+    const w = createWorldState('DEU', makeRng(1101));
+    const st = createCountryState('DEU', makeRng(1101));
+    st.year = 2048;
+    w.year = 2048;
+    st.army = 75;
+    st.navy = 75;
+
+    assert.equal(reachabilityFor({}, 'DEU').hasData, false);
+    const reachDefault = reachabilityFor(w, 'DEU', 0);
+    assert.equal(reachDefault.hasData, true);
+    const reachWithForces = reachabilityFor(w, 'DEU', 0, { army: 75, navy: 75 });
+    assert.equal(reachWithForces.navyMode, 'bluewater');
+
+    const baseTargets = legalTargetsFor(w, st, 'military_strike');
+    assert.equal(baseTargets.length, 192);
+    const sample = baseTargets[0];
+    for (const k of ['iso3', 'status', 'hasNukes', 'isPlayer', 'powerScore', 'sameBlocOrVassal', 'createsCycle', 'modeOptions', 'check']) {
+      assert.ok(k in sample, `missing field ${k}`);
+    }
+    const baseArmyCount = baseTargets.filter((t) => t.modeOptions.includes('army')).length;
+
+    st.ownedCards = ['p_heartland_empire'];
+    const boostedTargets = legalTargetsFor(w, st, 'military_strike');
+    const boostedArmyCount = boostedTargets.filter((t) => t.modeOptions.includes('army')).length;
+    assert.ok(boostedArmyCount > baseArmyCount, `expected land_hops=2 to widen army reach (${baseArmyCount} -> ${boostedArmyCount})`);
+  });
+
+  it('T12: exposes auditArmyContiguity (incl. targetIso3 oracle), countVassalCycles, getLandComponents, and public world counters', () => {
+    const w = createWorldState('USA', makeRng(1201));
+    assert.ok(getLandComponents().length === 193);
+    assert.equal(countVassalCycles(w), 0);
+    const cleanAudit = auditArmyContiguity(w, 'USA', 0, 50);
+    assert.equal(cleanAudit.violations, 0);
+    assert.ok(cleanAudit.checkedNations >= 1);
+
+    // Known cross-sea target (USA -> JPN) must report violations === 1
+    const crossSea = auditArmyContiguity(w, 'USA', 0, 50, 'JPN');
+    assert.equal(crossSea.violations, 1);
+    assert.equal(crossSea.checkedNations, 1);
+
+    // Post-strike contiguous vassal must still report violations === 0
+    const usaSt = createCountryState('USA', makeRng(1202));
+    usaSt.year = 2035;
+    usaSt.treasury = 500;
+    usaSt.pc = 20;
+    usaSt.army = 95;
+    w.year = 2035;
+    syncCountryStateIntoNation(w, usaSt, w.nations.USA, false);
+    const armyTarget = legalTargetsFor(w, usaSt, 'military_strike')
+      .find((t) => t.status === 'active' && !t.sameBlocOrVassal && !t.hasNukes && !t.createsCycle && t.modeOptions.includes('army') && t.check.ok);
+    assert.ok(armyTarget, 'expected a valid contiguous army strike target for USA');
+    const armyStrike = worldExecuteStrategicAction(w, usaSt, 'military_strike', { targetIso3: armyTarget.iso3, mode: 'army' }, makeRng(1203));
+    assert.equal(armyStrike.ok, true);
+    assert.equal(w.nations[armyTarget.iso3].overlordIso3, 'USA');
+    assert.equal(auditArmyContiguity(w, 'USA', 0, 95, armyTarget.iso3).violations, 0);
+
+    for (const k of ['totalUsurpations', 'customBlocsCreated', 'totalCoups', 'totalStrikes']) {
+      assert.ok(Object.keys(w).includes(k), `missing public counter ${k}`);
+    }
+    w.year = 2030;
+    for (let y = 0; y < 10; y += 1) {
+      stepWorldYear(w, null, null, makeRng(1210 + y));
+    }
+    for (const k of ['totalUsurpations', 'customBlocsCreated', 'totalCoups', 'totalStrikes']) {
+      assert.ok(Number.isInteger(w[k]) && w[k] >= 0, `counter ${k} must be a non-negative integer`);
+    }
+    assert.ok((w.totalStrikes + w.totalCoups) > 0, 'expected geopolitical counters to advance over 10 years');
+  });
+
+  it('T13: hides internal World properties and singularityStarArk mirror from public world object', () => {
+    const w = createWorldState('USA', makeRng(1301));
+    const keys = Object.keys(w);
+    const propNames = Object.getOwnPropertyNames(w);
+    const forbiddenProps = ['geo' + 'State', '_nationList', '_rng', 'getWorldCtx', 'singularityStarArk'];
+    for (const forbidden of forbiddenProps) {
+      assert.equal(keys.includes(forbidden), false, `Object.keys(world) must not include ${forbidden}`);
+      assert.equal(propNames.includes(forbidden), false, `world must not expose own property ${forbidden}`);
+      assert.equal(forbidden in w, false, `world must not expose ${forbidden}`);
+    }
+    const restored = restoreWorld(snapshotWorld(w), 'USA', 1302);
+    for (const forbidden of forbiddenProps) {
+      assert.equal(forbidden in restored, false, `restored world must not expose ${forbidden}`);
+    }
   });
 });

@@ -778,7 +778,7 @@ describe('card_draft: activateCard, swiss->swissFund, tech_grant, ledger, wonder
   });
 
   it('accelerates activeProject with project_speed and claims global unique star_ark singularity once', () => {
-    const world = { singularityStarArk: null };
+    const world = { singularityHolders: { agi: null, superhuman: null, starArk: null } };
     const st1 = makeMockState({ iso3: 'JPN', year: 2055, treasury: 200, pc: 8, tech: 120 });
     activateCard(st1, 's_star_ark');
     assert.equal(st1.activeProject.totalYears, 4);
@@ -787,17 +787,17 @@ describe('card_draft: activateCard, swiss->swissFund, tech_grant, ledger, wonder
     const fastMods = { mods: { project_speed: 1.0 } };
     const s1 = stepActiveProject(st1, fastMods, world);
     assert.equal(s1.completed, false);
-    assert.equal(world.singularityStarArk, null);
+    assert.equal(world.singularityHolders.starArk, null);
 
     const s2 = stepActiveProject(st1, fastMods, world);
     assert.equal(s2.completed, true);
     assert.equal(s2.wonderId, 'star_ark');
     assert.equal(s2.starArkClaimed, true);
-    assert.equal(world.singularityStarArk, 'JPN');
+    assert.equal(world.singularityHolders.starArk, 'JPN');
     assert.equal(st1.wonders.has('star_ark'), true);
     assert.equal(st1.flags.has('star_ark_complete'), true);
 
-    // Second country finishing star_ark does NOT overwrite world.singularityStarArk
+    // Second country finishing star_ark does NOT overwrite world.singularityHolders.starArk
     const st2 = makeMockState({ iso3: 'KOR', year: 2060, treasury: 200, pc: 8, tech: 130 });
     activateCard(st2, 's_star_ark');
     stepActiveProject(st2, fastMods, world);
@@ -805,7 +805,7 @@ describe('card_draft: activateCard, swiss->swissFund, tech_grant, ledger, wonder
     assert.equal(secondDone.completed, true);
     assert.equal(secondDone.wonderId, 'star_ark');
     assert.equal(secondDone.starArkClaimed, false);
-    assert.equal(world.singularityStarArk, 'JPN');
+    assert.equal(world.singularityHolders.starArk, 'JPN');
     // Hand-built activeProject without `progress` field still counts down accurately
     const stManual = makeMockState({
       iso3: 'DEU',

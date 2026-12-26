@@ -379,8 +379,8 @@ test('computeSphereGdp, computeVassalTributeAndOverext (with proxy 0.44x & divid
   const expectedSphere = usa.gdp + world.vassalsOf[usaIdx].reduce((s, vi) => s + world.nations[vi].gdp * 0.75, 0);
   assert.ok(Math.abs(computeSphereGdp(world, usaIdx) - expectedSphere) < 1e-3);
 
-  const regular = computeVassalTributeAndOverext(world, usaIdx, {}, false);
-  const proxy = computeVassalTributeAndOverext(world, usaIdx, {}, true);
+  const regular = computeVassalTributeAndOverext(world, usaIdx, {}, false, { army: usa.army, navy: usa.navy });
+  const proxy = computeVassalTributeAndOverext(world, usaIdx, {}, true, { army: usa.army, navy: usa.navy });
   assert.ok(regular.tribute > 0);
   assert.equal(regular.garrison, Math.round(8 * 0.68 * 1000) / 1000);
   assert.equal(regular.overextTreasury, Math.round((2 * 2.7 + 4 * 0.68) * 1000) / 1000);
@@ -790,4 +790,18 @@ test('serializeGeoState and restoreGeoState perform lossless independent JSON ro
   assert.notEqual(snap.nations[0].gdp, 999);
   assert.ok(!world.vassalsOf[geo.idxByIso3.BRA].includes(0));
   assert.notEqual(world.blocs[customId].cohesion, 11);
+});
+
+test('computeVassalTributeAndOverext defaults forces to geo nation army/navy when omitted', () => {
+  const geo = getWorldGeo();
+  const world = initGeoWorld(null, makeRng(777));
+  const idx = geo.idxByIso3.USA;
+  world.nations[idx].army = 75;
+  world.nations[idx].navy = 80;
+  const fromDefault = computeVassalTributeAndOverext(world, idx);
+  const fromExplicit = computeVassalTributeAndOverext(world, idx, {}, false, {
+    army: 75,
+    navy: 80,
+  });
+  assert.deepEqual(fromDefault, fromExplicit);
 });

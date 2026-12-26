@@ -10,8 +10,10 @@ import { ANNUAL_REVENUE_BASE, METRIC_KEYS } from '../engine/sim.js';
 import { FACTION_PAIRS, FACTION_IDS } from '../data/factions.js';
 import { TECH_TRACK_IDS } from '../data/techs.js';
 import { computePublicMoodGrid } from '../engine/mood.js';
+import { isWorld, getWorldCtx } from '../engine/world_sim.js';
 import { getOfficialPortraitUrl, resolveOfficialVariant } from './atlas.js';
 import { isReducedMotion } from './era_themes.js';
+import { clamp, escapeHtml } from '../data/contracts.js';
 import { formatSignedNumber } from './policy_brief.js';
 
 const SYM_PC = 'PC';
@@ -61,21 +63,6 @@ const FACTION_PAIR_BY_ID = new Map(
 );
 
 const APP_STATES = new WeakMap();
-
-function clamp(val, min, max) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return min;
-  return Math.min(max, Math.max(min, n));
-}
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function escapeAttrSelector(str) {
   return String(str ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -160,6 +147,8 @@ function getOrCreateAppState(appEl) {
       rafFn: null,
       cancelRafFn: null,
       nowFn: null,
+      setTimeoutFn: (...a) => globalThis.setTimeout(...a),
+      clearTimeoutFn: (...a) => globalThis.clearTimeout(...a),
       yearClock: null,
       lastYear: null,
       rolloverTimerId: null,
@@ -190,6 +179,8 @@ function applyTimingOpts(state, opts) {
   if (typeof opts.nowFn === 'function') state.nowFn = opts.nowFn;
   if (typeof opts.raf === 'function') state.rafFn = opts.raf;
   if (typeof opts.cancelRaf === 'function') state.cancelRafFn = opts.cancelRaf;
+  if (typeof opts.setTimeout === 'function') state.setTimeoutFn = opts.setTimeout;
+  if (typeof opts.clearTimeout === 'function') state.clearTimeoutFn = opts.clearTimeout;
 }
 
 function resolveNow(state, rafTs) {
@@ -682,15 +673,15 @@ export function ensureHudFxStage(doc, modalRoot) {
 function clearBubbleTimers(state) {
   const timers = state.bubbleTimers;
   if (timers.showTimer !== null) {
-    clearTimeout(timers.showTimer);
+    state.clearTimeoutFn(timers.showTimer);
     timers.showTimer = null;
   }
   if (timers.hideTimer !== null) {
-    clearTimeout(timers.hideTimer);
+    state.clearTimeoutFn(timers.hideTimer);
     timers.hideTimer = null;
   }
   if (timers.autoHideTimer !== null) {
-    clearTimeout(timers.autoHideTimer);
+    state.clearTimeoutFn(timers.autoHideTimer);
     timers.autoHideTimer = null;
   }
 }
@@ -717,18 +708,18 @@ export function resetHudFx(appEl) {
     state.rafId = null;
   }
   if (state.rolloverTimerId !== null) {
-    clearTimeout(state.rolloverTimerId);
+    state.clearTimeoutFn(state.rolloverTimerId);
     state.rolloverTimerId = null;
   }
   for (const tId of state.miscTimers) {
-    clearTimeout(tId);
+    state.clearTimeoutFn(tId);
   }
   state.miscTimers.clear();
 
   clearBubbleTimers(state);
 
   for (const f of state.floats) {
-    if (f.timerId !== null) clearTimeout(f.timerId);
+    if (f.timerId !== null) state.clearTimeoutFn(f.timerId);
     removeNode(f.el);
   }
   state.floats.length = 0;
@@ -808,11 +799,11 @@ function triggerRolloverFlash(appEl, state) {
   const wrap = appEl.querySelector?.('[data-hud="year-progress"]');
   if (!wrap) return;
   if (state.rolloverTimerId !== null) {
-    clearTimeout(state.rolloverTimerId);
+    state.clearTimeoutFn(state.rolloverTimerId);
     state.rolloverTimerId = null;
   }
   setClass(wrap, 'is-year-rollover', true);
-  state.rolloverTimerId = setTimeout(() => {
+  state.rolloverTimerId = state.setTimeoutFn(() => {
     state.rolloverTimerId = null;
     setClass(wrap, 'is-year-rollover', false);
   }, ROLLOVER_FLASH_MS);
@@ -1008,8 +999,8 @@ function extractSnapshot(appEl, vm, opts) {
   const moodLegend = {};
   const hasMoodNodes = (appEl.querySelectorAll?.('[data-num-key^="moodLegend:"]') || []).length > 0;
   if (hasMoodNodes) {
-    const worldCtx = typeof world.getWorldCtx === 'function'
-      ? world.getWorldCtx(st.iso3)
+    const worldCtx = isWorld(world)
+      ? getWorldCtx(world, st.iso3)
       : { year, globalNuclearWinter: Number(world.nuclearWinter ?? 0) };
     const grid = computePublicMoodGrid(st, worldCtx);
     for (const item of grid?.breakdown || []) {
@@ -1146,7 +1137,7 @@ function spawnCombatFloatEl(state, doc, modalRoot, win, {
   while (state.floats.length >= MAX_ALIVE_FLOATS) {
     const oldest = state.floats.shift();
     if (oldest) {
-      if (oldest.timerId !== null) clearTimeout(oldest.timerId);
+      if (oldest.timerId !== null) state.clearTimeoutFn(oldest.timerId);
       removeNode(oldest.el);
     }
   }
@@ -1198,7 +1189,7 @@ function spawnCombatFloatEl(state, doc, modalRoot, win, {
   }
 
   const record = { el: floatEl, createdAt: now, timerId: null };
-  record.timerId = setTimeout(() => {
+  record.timerId = state.setTimeoutFn(() => {
     const pos = state.floats.indexOf(record);
     if (pos >= 0) state.floats.splice(pos, 1);
     removeNode(floatEl);
@@ -1217,7 +1208,7 @@ function triggerResourceFlash(appEl, state, key, polarity, reduced) {
   setClass(cell, 'flash-neg', false);
   setClass(cell, 'flash-cost', false);
   setClass(cell, flashCls, true);
-  const tid = setTimeout(() => {
+  const tid = state.setTimeoutFn(() => {
     state.miscTimers.delete(tid);
     setClass(cell, flashCls, false);
   }, RESOURCE_FLASH_MS);
@@ -1800,11 +1791,11 @@ export function showOfficialBubble(appEl, modalRoot, model, mode = 'preview', an
   state.bubbleAnchor = anchorEl;
 
   if (safeMode === 'confirm') {
-    state.bubbleTimers.autoHideTimer = setTimeout(() => {
+    state.bubbleTimers.autoHideTimer = state.setTimeoutFn(() => {
       hideOfficialBubble(appEl, true);
     }, BUBBLE_CONFIRM_MS);
   } else if (safeMode === 'warn') {
-    state.bubbleTimers.autoHideTimer = setTimeout(() => {
+    state.bubbleTimers.autoHideTimer = state.setTimeoutFn(() => {
       hideOfficialBubble(appEl, true);
     }, BUBBLE_WARN_MS);
   }
@@ -1823,18 +1814,18 @@ export function schedulePreviewBubble(appEl, modalRoot, model, anchorEl, vm, imm
   if (!appEl || typeof appEl !== 'object' || !model) return;
   const state = getOrCreateAppState(appEl);
   if (state.bubbleTimers.showTimer !== null) {
-    clearTimeout(state.bubbleTimers.showTimer);
+    state.clearTimeoutFn(state.bubbleTimers.showTimer);
     state.bubbleTimers.showTimer = null;
   }
   if (state.bubbleTimers.hideTimer !== null) {
-    clearTimeout(state.bubbleTimers.hideTimer);
+    state.clearTimeoutFn(state.bubbleTimers.hideTimer);
     state.bubbleTimers.hideTimer = null;
   }
   if (immediate) {
     showOfficialBubble(appEl, modalRoot, model, 'preview', anchorEl, vm);
     return;
   }
-  state.bubbleTimers.showTimer = setTimeout(() => {
+  state.bubbleTimers.showTimer = state.setTimeoutFn(() => {
     state.bubbleTimers.showTimer = null;
     showOfficialBubble(appEl, modalRoot, model, 'preview', anchorEl, vm);
   }, BUBBLE_PREVIEW_DELAY_MS);
@@ -1850,17 +1841,17 @@ export function scheduleHidePreviewBubble(appEl, delayMs = 140) {
   const state = APP_STATES.get(appEl);
   if (!state) return;
   if (state.bubbleTimers.showTimer !== null) {
-    clearTimeout(state.bubbleTimers.showTimer);
+    state.clearTimeoutFn(state.bubbleTimers.showTimer);
     state.bubbleTimers.showTimer = null;
   }
   if (state.bubbleTimers.hideTimer !== null) {
-    clearTimeout(state.bubbleTimers.hideTimer);
+    state.clearTimeoutFn(state.bubbleTimers.hideTimer);
     state.bubbleTimers.hideTimer = null;
   }
   if (state.bubbleMode && state.bubbleMode !== 'preview') return;
 
   const wait = Math.max(0, Number(delayMs) || 0);
-  state.bubbleTimers.hideTimer = setTimeout(() => {
+  state.bubbleTimers.hideTimer = state.setTimeoutFn(() => {
     state.bubbleTimers.hideTimer = null;
     hideOfficialBubble(appEl, false);
   }, wait);
@@ -1876,18 +1867,18 @@ export function hideOfficialBubble(appEl, force = false) {
   const state = APP_STATES.get(appEl);
   if (!state) return;
   if (state.bubbleTimers.showTimer !== null) {
-    clearTimeout(state.bubbleTimers.showTimer);
+    state.clearTimeoutFn(state.bubbleTimers.showTimer);
     state.bubbleTimers.showTimer = null;
   }
   if (state.bubbleTimers.hideTimer !== null) {
-    clearTimeout(state.bubbleTimers.hideTimer);
+    state.clearTimeoutFn(state.bubbleTimers.hideTimer);
     state.bubbleTimers.hideTimer = null;
   }
   if (!force && state.bubbleMode && state.bubbleMode !== 'preview') {
     return;
   }
   if (state.bubbleTimers.autoHideTimer !== null) {
-    clearTimeout(state.bubbleTimers.autoHideTimer);
+    state.clearTimeoutFn(state.bubbleTimers.autoHideTimer);
     state.bubbleTimers.autoHideTimer = null;
   }
   if (state.bubbleEl) {

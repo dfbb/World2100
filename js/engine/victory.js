@@ -6,8 +6,12 @@
  * Strict invariant: NO 'shadow' victory axis; runtime legacyEndingId is NEVER 'annexed'.
  */
 
+import { COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { num } from '../data/contracts.js';
+import { BOTTOM_50_POP_ISO3, ENDINGS_BY_ID } from '../data/endings.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
 import { VICTORY_AXES } from '../data/cards_112.js';
+import { deriveCardMods } from './card_draft.js';
 
 const SC = SIM_BALANCE.scoring;
 const SG = SIM_BALANCE.singularity;
@@ -106,13 +110,6 @@ const AXIS_PREFERRED_ENDINGS = Object.freeze({
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
-}
-
-function num(v, fallback = 0) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback;
-  if (v === null || v === undefined || v === '') return fallback;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
 }
 
 function intNum(v, fallback = 0) {
@@ -1260,4 +1257,114 @@ export function evaluateVictory(st = {}, acc = null, cardMods = null, geoState =
     topMargin,
     subBadges: Object.freeze(subBadges),
   });
+}
+
+/**
+ * Determine whether a state qualifies as a small nation (2000 pop < 15M).
+ * @param {object} st
+ * @returns {boolean}
+ */
+export function isSmallNation(st) {
+  if (Number.isFinite(st?.initPop) && st.initPop > 0) {
+    return st.initPop < SMALL_NATION_POP_THRESHOLD;
+  }
+  const ref = st?.iso3 ? COUNTRIES_BY_ISO3[st.iso3] : null;
+  if (ref) return ref.init2000.pop < SMALL_NATION_POP_THRESHOLD;
+  if (Number.isFinite(st?.pop) && st.pop > 0) {
+    return st.pop < SMALL_NATION_POP_THRESHOLD;
+  }
+  return false;
+}
+
+/**
+ * Determine whether a state belongs to the 50 least-populous UN nations in 2000.
+ * @param {object} st
+ * @param {object} [world]
+ * @returns {boolean}
+ */
+export function isBottom50Pop(st, world) {
+  if (typeof world?.isBottom50Pop === 'function') {
+    return Boolean(world.isBottom50Pop(st?.iso3));
+  }
+  return BOTTOM_50_POP_ISO3.has(st?.iso3);
+}
+
+/**
+ * Evaluate multi-axis victory via `evaluateVictory()` and map its `legacyEndingId`
+ * onto the canonical 29-entry `ENDINGS` catalog (`annexed` is never emitted at runtime).
+ * Attaches the full frozen `victoryReport` to the returned ending object.
+ *
+ * @param {object} [st]
+ * @param {object|null} [geoArg]
+ * @param {{ cardMods?: object|null, acc?: object|null }} [opts]
+ * @returns {{ id: string, tier: string, priority: number, titleKey: string, summaryKey: string, keywords: string[], keywordKeys: string[], subBadges: Array<{ id: string, titleKey: string, tier: string }>, victoryReport: object }}
+ */
+export function evaluateEnding(st = {}, geoArg = null, opts = {}) {
+  if (!st || typeof st !== 'object') {
+    const fallback = ENDINGS_BY_ID.ordinary_century;
+    const emptyReport = evaluateVictory(
+      { stability: 55, happiness: 55, warsFought: 1 },
+      {},
+      deriveCardMods([]),
+      { bottom50PopIso3: BOTTOM_50_POP_ISO3 },
+    );
+    return {
+      id: fallback.id,
+      tier: fallback.tier,
+      priority: fallback.priority,
+      titleKey: fallback.titleKey,
+      summaryKey: fallback.summaryKey,
+      keywords: [...fallback.keywords],
+      keywordKeys: [...fallback.keywordKeys],
+      subBadges: [],
+      victoryReport: emptyReport,
+    };
+  }
+  const safeSt = st;
+  const resolvedGeo = geoArg && typeof geoArg === 'object'
+    ? (geoArg.bottom50PopIso3 instanceof Set ? geoArg : { ...geoArg, bottom50PopIso3: BOTTOM_50_POP_ISO3 })
+    : { bottom50PopIso3: BOTTOM_50_POP_ISO3 };
+
+  // Hydrate missing initPop from COUNTRIES_BY_ISO3 for lightweight test fixtures
+  const refCountry = safeSt.iso3 ? COUNTRIES_BY_ISO3[safeSt.iso3] : null;
+  const stForEval = refCountry && !Number.isFinite(safeSt.initPop)
+    ? { ...safeSt, initPop: refCountry.init2000.pop }
+    : safeSt;
+
+  const acc = opts?.acc ?? safeSt.victoryAcc ?? {
+    allyBlocYears: Number(safeSt.allyBlocYears ?? 0),
+    taxHavenYears: Number(safeSt.taxHavenStreak ?? 0),
+  };
+  const cardMods = opts?.cardMods ?? deriveCardMods(safeSt.ownedCards || []);
+
+  const victoryReport = evaluateVictory(stForEval, acc, cardMods, resolvedGeo);
+  const resolvedId = victoryReport.legacyEndingId === 'annexed'
+    ? 'dissolved'
+    : victoryReport.legacyEndingId;
+  const primary = ENDINGS_BY_ID[resolvedId] || ENDINGS_BY_ID.ordinary_century;
+
+  const subBadges = [];
+  for (const bid of victoryReport.subBadges || []) {
+    if (!bid || bid === 'annexed' || bid === primary.id || bid === 'ordinary_century') continue;
+    const def = ENDINGS_BY_ID[bid];
+    if (!def || def.tier === 'collapse') continue;
+    subBadges.push({
+      id: def.id,
+      titleKey: def.titleKey,
+      tier: def.tier,
+    });
+    if (subBadges.length >= 2) break;
+  }
+
+  return {
+    id: primary.id,
+    tier: primary.tier,
+    priority: primary.priority,
+    titleKey: primary.titleKey,
+    summaryKey: primary.summaryKey,
+    keywords: [...primary.keywords],
+    keywordKeys: [...primary.keywordKeys],
+    subBadges,
+    victoryReport,
+  };
 }

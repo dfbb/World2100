@@ -5,13 +5,16 @@
  */
 
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { clamp } from '../data/contracts.js';
 import { CARDS_112, LANE_SYNERGIES, SINK_WONDERS } from '../data/cards_112.js';
 import { POLICY_SLOTS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
-import { evaluateEnding } from '../data/endings.js';
 import { deriveCardMods } from './card_draft.js';
-import { evaluateVictory } from './victory.js';
-import { computePowerScore, computeProsperityScore } from './world_sim.js';
-import { countryName, getLang } from '../i18n/index.js';
+import {
+  computePowerScore,
+  computeProsperityScore,
+  evaluateVictoryFor,
+  evaluateEndingFor,
+} from './world_sim.js';
 
 const LARGE_NATION_POP_THRESHOLD = 80_000_000;
 
@@ -112,18 +115,8 @@ function roundTo(value, digits = 2) {
 }
 
 function resolveNationVassalCount(world, iso3, wn) {
-  const gs = world?.geoState;
-  if (gs && Array.isArray(gs.nations) && iso3) {
-    const gn = gs.nations.find((item) => item && item.iso3 === iso3);
-    if (gn && Number.isInteger(gn.idx)) {
-      const vlist = gs.vassalsOf?.[gn.idx] || [];
-      let count = 0;
-      for (let i = 0; i < vlist.length; i += 1) {
-        if (gs.nations[vlist[i]]?.status === 'active') count += 1;
-      }
-      return count;
-    }
-  }
+  void world;
+  void iso3;
   return Math.max(0, Math.round(firstFinite(wn?.vassalCount, 0)));
 }
 
@@ -155,12 +148,6 @@ const TP_PRIORITY = {
   choice: 30,
   origin: 10,
 };
-
-function clamp(value, min, max) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return min;
-  return Math.max(min, Math.min(max, n));
-}
 
 function firstFinite(...candidates) {
   for (let i = 0; i < candidates.length; i += 1) {
@@ -317,7 +304,7 @@ function getInitRankForDim(dim, iso3, wn) {
  * @param {object} world
  * @param {object} st
  * @param {Array<object>} [peers=[]]
- * @param {{ sortBy?: string, continent?: string, status?: string, query?: string, lang?: string }} [opts]
+ * @param {{ sortBy?: string, continent?: string, status?: string, query?: string, resolveName?: (country: object) => string }} [opts]
  * @returns {{ rows: Array<object>, totalActive: number, totalFallen: number, playerIndex: number, continentRank: number, continentTotal: number, sizeGroupPercentile: number }}
  */
 export function buildDetailedRankings(world, st, peers = [], opts = {}) {
@@ -326,7 +313,7 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
   const continentFilter = String(safeOpts.continent || 'all').trim().toLowerCase();
   const statusFilter = String(safeOpts.status || 'all').trim().toLowerCase();
   const query = String(safeOpts.query || '').trim().toLowerCase();
-  const lang = safeOpts.lang || getLang() || 'en';
+  const resolveName = typeof safeOpts.resolveName === 'function' ? safeOpts.resolveName : (c) => c.iso3;
 
   const evalYear = clamp(Math.round(firstFinite(st?.year, world?.year, 2000)), 2000, 2100);
   const playerIso3 = st?.iso3 || world?.playerIso3 || null;
@@ -432,7 +419,7 @@ export function buildDetailedRankings(world, st, peers = [], opts = {}) {
       iso3: c.iso3,
       iso2: c.iso2,
       continent: c.continent,
-      name: countryName(c.iso2, lang),
+      name: resolveName(c),
       rank: 0,
       globalRank: 0,
       initRank: getInitRankForDim(sortBy, c.iso3, wn),
@@ -1126,7 +1113,7 @@ export function buildCenturyReview(st, world = null, peers = [], ending = null) 
   const peakGdp = Math.max(initGdp, finalGdp, firstFinite(safeSt.peakGdp, finalGdp));
   const peakGdpYear = clamp(Math.round(firstFinite(safeSt.peakGdpYear, endYear)), 2000, endYear);
 
-  const resolvedEnding = ending && ending.id ? ending : evaluateEnding(safeSt, safeWorld);
+  const resolvedEnding = ending && ending.id ? ending : evaluateEndingFor(safeWorld, safeSt);
   const endingId = resolvedEnding?.id || 'ordinary_century';
   const endingTier = resolvedEnding?.tier || 'default';
 
@@ -1389,18 +1376,7 @@ function buildV39ReviewData(safeSt, safeWorld, wn, resolvedEnding, iso3, isDead)
     : null;
   if (!rawReport || !rawReport.axisScores) {
     try {
-      const worldCtx = typeof safeWorld.getWorldCtx === 'function'
-        ? safeWorld.getWorldCtx(iso3)
-        : safeWorld;
-      const geoArg = safeWorld?.geoState
-        ? {
-            ...safeWorld.geoState,
-            blocRankings: Array.isArray(safeWorld.blocRankings) ? safeWorld.blocRankings : undefined,
-            singularityHolders: safeWorld.singularityHolders || worldCtx?.singularityHolders || {},
-            singularityStarArk: safeWorld.singularityStarArk ?? safeWorld.geoState.singularityStarArk ?? null,
-          }
-        : worldCtx;
-      rawReport = evaluateVictory(safeSt, acc, cardMods, geoArg);
+      rawReport = evaluateVictoryFor(safeWorld, safeSt, { acc, cardMods });
     } catch {
       rawReport = null;
     }
@@ -1528,29 +1504,24 @@ function buildV39ReviewData(safeSt, safeWorld, wn, resolvedEnding, iso3, isDead)
   }
 
   const holders = safeWorld.singularityHolders || {};
-  const gs = safeWorld.geoState || {};
   const holdsAgi = Boolean(
     !isDead && (
       safeSt.singularityTrack === 'agi'
       || wn?.singularityTrack === 'agi'
-      || (iso3 && (holders.agi === iso3 || gs.singularityAgi === iso3))
+      || (iso3 && holders.agi === iso3)
     ),
   );
   const holdsSuperhuman = Boolean(
     !isDead && (
       safeSt.singularityTrack === 'superhuman'
       || wn?.singularityTrack === 'superhuman'
-      || (iso3 && (holders.superhuman === iso3 || gs.singularitySuperhuman === iso3))
+      || (iso3 && holders.superhuman === iso3)
     ),
   );
   const holdsStarArk = Boolean(
     !isDead && (
       safeSt.singularityTrack === 'star_ark'
-      || (iso3 && (
-        holders.starArk === iso3
-        || safeWorld.singularityStarArk === iso3
-        || gs.singularityStarArk === iso3
-      ))
+      || (iso3 && holders.starArk === iso3)
     ),
   );
   const singularities = [];
@@ -1599,7 +1570,7 @@ function buildV39ReviewData(safeSt, safeWorld, wn, resolvedEnding, iso3, isDead)
     ?? (wn?.bloc && wn.bloc !== 'non_aligned' ? wn.bloc : null);
   const blocId = rawBlocId && rawBlocId !== 'non_aligned' ? String(rawBlocId) : null;
   const playerBlocRow = blocId ? rawBlocs.find((b) => b && b.id === blocId) || null : null;
-  const blocMeta = blocId ? (safeWorld.blocs?.[blocId] || gs.blocs?.[blocId] || null) : null;
+  const blocMeta = blocId ? (safeWorld.blocs?.[blocId] || null) : null;
   const blocRank = blocId
     ? Math.max(0, Math.round(firstFinite(rawReport?.playerBlocRank, playerBlocRow?.rank, blocMeta?.rank, 0)))
     : 0;
@@ -1616,7 +1587,7 @@ function buildV39ReviewData(safeSt, safeWorld, wn, resolvedEnding, iso3, isDead)
   const currentVassals = resolveNationVassalCount(safeWorld, iso3, wn);
   const blocRank1Changes = Math.max(
     0,
-    Math.round(firstFinite(safeWorld.blocRank1Changes, gs.blocRank1Changes, 0)),
+    Math.round(firstFinite(safeWorld.blocRank1Changes, 0)),
   );
 
   const geopolitics = {

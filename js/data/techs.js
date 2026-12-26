@@ -1,8 +1,6 @@
 /**
  * Static 6 tech tracks metadata, era multipliers, and globally-exclusive Singularity slots.
  * Thresholds and multipliers read directly from SIM_BALANCE.singularity (sim-v3.9).
- * Note: passiveDeltasPerLevel is retained strictly as metadata; annual passive yield is disabled
- * in causal_graph.js so it never double-stacks with the 112 drafted cards.
  */
 
 import { SIM_BALANCE } from './sim_design.js';
@@ -24,7 +22,6 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [35, 50, 68, 86, 105],
     treasuryCostByLevel: [8, 12, 16, 22, 28],
-    passiveDeltasPerLevel: { tech: 0.35, economy: 0.25, treasury: 0.25 },
   },
   robotics: {
     id: 'robotics',
@@ -34,7 +31,6 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [35, 50, 68, 86, 105],
     treasuryCostByLevel: [8, 12, 16, 22, 28],
-    passiveDeltasPerLevel: { economy: 0.35, military: 0.15, treasury: 0.25 },
   },
   biotech: {
     id: 'biotech',
@@ -44,7 +40,6 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [35, 50, 68, 86, 105],
     treasuryCostByLevel: [8, 12, 16, 22, 28],
-    passiveDeltasPerLevel: { happiness: 0.25, ecology: 0.15 },
   },
   fusion: {
     id: 'fusion',
@@ -54,7 +49,6 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [40, 58, 76, 94, 112],
     treasuryCostByLevel: [10, 14, 18, 24, 30],
-    passiveDeltasPerLevel: { ecology: 0.4, economy: 0.3, treasury: 0.35 },
   },
   space: {
     id: 'space',
@@ -64,7 +58,6 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [40, 58, 76, 94, 112],
     treasuryCostByLevel: [10, 14, 18, 24, 30],
-    passiveDeltasPerLevel: { prestige: 0.4, tech: 0.25 },
   },
   interstellar: {
     id: 'interstellar',
@@ -74,7 +67,6 @@ export const TECH_TRACKS = {
     maxLevel: 5,
     minTechByLevel: [95, 115, 135, 155, 175],
     treasuryCostByLevel: [16, 22, 28, 36, 44],
-    passiveDeltasPerLevel: { prestige: 0.6, tech: 0.5 },
   },
 };
 

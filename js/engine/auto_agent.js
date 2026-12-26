@@ -10,6 +10,7 @@
 import { makeRng } from '../rng.js';
 import { CARDS_BY_ID, PILLARS } from '../data/cards_112.js';
 import { POLICY_SLOTS, SMALL_NATION_POP_THRESHOLD } from '../data/factions.js';
+import { SIM_BALANCE } from '../data/sim_design.js';
 import {
   applyEffects,
   switchPolicy,
@@ -22,18 +23,16 @@ import {
   activateCard,
   deriveCardMods,
 } from './card_draft.js';
+import { computeFreeVassalSlots } from './geopolitics.js';
 import {
-  getWorldGeo,
-  hasCoastalAccess,
-  getMilitaryReachable,
-  isSameBlocOrVassal,
-  wouldCreateCycle,
-  computeFreeVassalSlots,
-  canExecuteStrategicAction,
-  executeStrategicAction,
-  foundNewBloc,
-} from './geopolitics.js';
-import { createWorldNewsHandler } from './world_sim.js';
+  isWorld,
+  draftContextFor,
+  resolveBlocFounder,
+  previewStrategicAction,
+  executeStrategicAction as worldExecuteStrategicAction,
+  legalTargetsFor,
+  reachabilityFor,
+} from './world_sim.js';
 import { getAvailableOptions } from './event_runner.js';
 
 const STRATEGY_WEIGHTS = {
@@ -181,6 +180,398 @@ const SEA_LEVEL_CARD_IDS = new Set([
   'd_eden_charter',
 ]);
 
+const DEFAULT_RARITY_BONUS = Object.freeze({
+  common: 0.0,
+  uncommon: 0.25,
+  rare: 0.55,
+  legendary: 0.85,
+});
+
+const BUDGET_KEYS = Object.freeze(Object.keys(POLICY_SLOTS.budgetFocus.options));
+
+function isProfile(strategy) {
+  return Boolean(strategy && typeof strategy === 'object');
+}
+
+function scoreCardForProfile(card, agent, ctx) {
+  if (agent.greedyRaw) {
+    let raw = 0;
+    for (const [k, v] of Object.entries(card.annual || {})) {
+      raw += k === 'treasury' ? Number(v) * 0.6 : Number(v);
+    }
+    for (const v of Object.values(card.instant || {})) {
+      raw += Number(v) * 0.08;
+    }
+    for (const v of Object.values(card.mods || {})) {
+      raw += Number(v) * 2.5;
+    }
+    raw += (DEFAULT_RARITY_BONUS[card.rarity] ?? 0) * 0.7;
+    if (card.wonder_id) raw += 1.6;
+    return raw;
+  }
+
+  let s = Number(agent.axisWeights?.[card.axis] ?? 0);
+  s += Number(agent.laneWeights?.[card.lane] ?? 0);
+  s += Number(DEFAULT_RARITY_BONUS[card.rarity] ?? 0);
+
+  const lc = Number(ctx.laneCounts?.[card.lane] ?? 0);
+  if (lc === 1) s += 2.1;
+  else if (lc >= 2) s += 1.8;
+
+  if (ctx.stability < 36 && Number(card.annual?.stability ?? 0) > 0) s += 3.5;
+  if (ctx.liberty < 30 && Number(card.annual?.liberty ?? 0) < -0.5) s -= 2.2;
+  if (ctx.treasury < 25 && Number(card.annual?.treasury ?? 0) > 1.0) s += 2.6;
+  if (ctx.ecology < 35 && Number(card.annual?.ecology ?? 0) > 0.5) s += 2.0;
+  if (ctx.happiness < 38 && Number(card.annual?.happiness ?? 0) > 0.5) s += 2.4;
+
+  const setFlags = card.set_flags || [];
+  if (
+    ctx.seaLevelRisk
+    && !ctx.hasSeaSave
+    && ctx.year >= 2030
+    && (setFlags.includes('cloud_nation') || setFlags.includes('digital_ark') || SEA_LEVEL_CARD_IDS.has(card.id))
+  ) {
+    s += ctx.year >= 2048 ? 24.0 : 14.0;
+  }
+  if (card.wonder_id && (card.axis === agent.targetVictory || agent.targetVictory === 'bloc')) {
+    s += 0.5;
+  }
+  if (agent.id === 'dom_navy' && card.lane === 'land') s -= 2.5;
+  if (agent.id === 'dom_army' && card.lane === 'naval') s -= 2.5;
+  if (!ctx.isCoastal && card.lane === 'naval') s -= 4.0;
+  return s;
+}
+
+function draftCardForProfile(st, world, agent, safeRng, ops = null) {
+  const year = Number(st.year ?? world?.year ?? 2000);
+  if (year < 2001) return null;
+  let cardMods = deriveCardMods(st.ownedCards || []);
+  const geoCtx = draftContextFor(world, st);
+  const coastalPort = geoCtx.isCoastal;
+  const blocId = geoCtx.blocId;
+  const playerBloc = geoCtx.bloc;
+  const pIdx = geoCtx.pIdx;
+  const reserveCash = (agent.strikeEagerness > 0.5 || agent.coupEagerness > 0.6) ? 10 : 6;
+  const picks = st.picksByPillar || { tech: 0, secret: 0, domestic: 0, diplomacy: 0 };
+  const primaryPillar = agent.pillarPriority[0];
+  const baseOrder = [...agent.pillarPriority].sort((a, b) => {
+    const ka = Number(picks[a] || 0) - (a === primaryPillar ? 0.9 : 0.0);
+    const kb = Number(picks[b] || 0) - (b === primaryPillar ? 0.9 : 0.0);
+    return ka - kb;
+  });
+  const needSeaSave = Boolean(st.seaLevelRisk && year >= 2040 && !hasSeaLevelSurvival(st));
+  const pillarOrder = needSeaSave
+    ? ['secret', 'domestic', ...baseOrder.filter((p) => p !== 'secret' && p !== 'domestic')]
+    : baseOrder;
+
+  for (let i = 0; i < pillarOrder.length; i += 1) {
+    const pillar = pillarOrder[i];
+    const check = canDraftPillar(st, pillar, cardMods, {
+      blocId,
+      lockSecretDuringProject: true,
+      reserveCash,
+    });
+    if (!check.ok) continue;
+    const optionIds = typeof ops?.openDraft === 'function'
+      ? (ops.openDraft(pillar)?.optionIds || [])
+      : drawThreeOptions(st, pillar, geoCtx, safeRng);
+    if (!optionIds || optionIds.length === 0) continue;
+
+    let pickedId;
+    if (agent.randomPick) {
+      pickedId = optionIds[safeRng.int(0, optionIds.length)];
+    } else {
+      let bestId = optionIds[0];
+      let bestScore = -Infinity;
+      const scoreCtx = {
+        treasury: Number(st.treasury ?? 0),
+        stability: Number(st.stability ?? 50),
+        ecology: Number(st.ecology ?? 50),
+        happiness: Number(st.happiness ?? 50),
+        liberty: Number(st.liberty ?? 50),
+        isCoastal: coastalPort,
+        seaLevelRisk: Boolean(st.seaLevelRisk),
+        hasSeaSave: hasSeaLevelSurvival(st),
+        year,
+        laneCounts: cardMods.laneCounts || {},
+      };
+      for (let j = 0; j < optionIds.length; j += 1) {
+        const cid = optionIds[j];
+        const card = CARDS_BY_ID[cid];
+        if (!card) continue;
+        const sc = scoreCardForProfile(card, agent, scoreCtx) + safeRng.float(-0.18, 0.18);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestId = cid;
+        }
+      }
+      pickedId = bestId;
+    }
+
+    const inTop2Bloc = geoCtx.inTop2Bloc;
+    const isBlocLeader = geoCtx.isBlocLeader;
+    const isVassal = geoCtx.isVassal;
+    const blocFounderChoice = (inTop2Bloc && !agent.wantsBlocFound) ? 'stay' : 'found';
+    const res = typeof ops?.pickDraft === 'function'
+      ? ops.pickDraft(pickedId, {
+        optionIds,
+        blocFounderChoice,
+        forceFoundBloc: true,
+      })
+      : activateCard(st, pickedId, {
+        year,
+        cardMods,
+        geoCtx,
+        optionIds,
+        blocId,
+        bloc: playerBloc,
+        inTop2Bloc,
+        isBlocLeader,
+        isVassal,
+        playerIdx: pIdx,
+        world,
+        blocFounderChoice,
+        onFoundBloc: () => {
+          resolveBlocFounder(world, st, 'found', safeRng, { force: true });
+        },
+      });
+    if (res?.ok && res.blocFounderNeedsChoice && typeof ops?.resolveBlocFounder === 'function') {
+      ops.resolveBlocFounder(blocFounderChoice);
+    }
+    return res?.ok ? res : null;
+  }
+  return null;
+}
+
+function strategicActionForProfile(st, world, agent, safeRng, ops = null) {
+  const pn = world.nations?.[st.iso3];
+  if (!pn) return null;
+  const pIdx = draftContextFor(world, st).pIdx;
+  const year = Number(st.year ?? world.year ?? 2000);
+  const cardMods = deriveCardMods(st.ownedCards || []);
+  const execAction = (actionId, payload) => (
+    typeof ops?.executeAction === 'function'
+      ? ops.executeAction(actionId, payload)
+      : worldExecuteStrategicAction(world, st, actionId, payload, safeRng, cardMods)
+  );
+  let lastResult = null;
+
+  if (pn.overlordIdx >= 0 && agent.wantsIndependence && previewStrategicAction(world, st, 'break_free', {}, cardMods).ok) {
+    lastResult = execAction('break_free', {});
+  }
+  if (agent.wantsBlocJoin && pn.blocId === null && pn.overlordIdx < 0 && previewStrategicAction(world, st, 'join_bloc', {}, cardMods).ok) {
+    lastResult = execAction('join_bloc', {});
+  }
+  if (agent.targetVictory === 'bloc') {
+    if (previewStrategicAction(world, st, 'switch_bloc', {}, cardMods).ok) {
+      lastResult = execAction('switch_bloc', {});
+    }
+    if (previewStrategicAction(world, st, 'bloc_summit', { isAi: true }, cardMods).ok) {
+      lastResult = execAction('bloc_summit', { isAi: true });
+    }
+  }
+  if (agent.wantsBlocFound && previewStrategicAction(world, st, 'found_bloc', {}, cardMods).ok) {
+    const stayInTop = agent.id === 'diplo_bloc_leader' && pn.blocId && world.blocs[pn.blocId]?.rank <= 2;
+    if (!stayInTop) {
+      lastResult = execAction('found_bloc', {});
+    }
+  }
+  if (agent.wantsMediation && previewStrategicAction(world, st, 'mediate', {}, cardMods).ok) {
+    lastResult = execAction('mediate', {});
+  }
+
+  const curVassals = Number(pn.vassalCount ?? 0);
+  const rank = pn.powerRank > 0 ? pn.powerRank : 193;
+  const freeSlots = computeFreeVassalSlots(rank, cardMods.mods || {});
+  if (pn.overlordIdx < 0 && curVassals < freeSlots + 2) {
+    let didOp = false;
+    if (
+      agent.strikeEagerness > 0
+      && st.treasury >= SIM_BALANCE.vassal.VASSAL_BASE_STRIKE_COST_TREASURY + 8
+      && st.pc >= 2
+      && safeRng.chance(agent.strikeEagerness * 0.52)
+    ) {
+      const extraHops = Math.max(0, Math.trunc(Number(cardMods.mods?.land_hops || 0)));
+      const reach = reachabilityFor(world, st.iso3, extraHops, { army: st.army, navy: st.navy });
+
+      let domain = null;
+      if (agent.preferDomain === 'navy' && reach.navyIso3.size > 0) domain = 'navy';
+      else if (agent.preferDomain === 'army' && reach.armyIso3.size > 0) domain = 'army';
+      else if (reach.navyIso3.size > 0 && (st.navy >= st.army || reach.armyIso3.size === 0)) domain = 'navy';
+      else if (reach.armyIso3.size > 0) domain = 'army';
+
+      if (domain) {
+        const pool = domain === 'navy' ? reach.navyIso3 : reach.armyIso3;
+        const targetByIso = new Map(
+          legalTargetsFor(world, st, 'military_strike', { skipCheck: true, cardMods }).map((r) => [r.iso3, r]),
+        );
+        let bestTarget = null;
+        let bestGap = Infinity;
+        for (const tIso of pool) {
+          const tn = targetByIso.get(tIso);
+          if (
+            !tn
+            || tn.status !== 'active'
+            || tn.overlordIdx === pIdx
+            || tn.hasNukes
+            || tn.sameBlocOrVassal
+            || tn.createsCycle
+            || tn.powerScore >= pn.powerScore * 0.72
+          ) {
+            continue;
+          }
+          const gap = Math.abs(tn.powerScore - pn.powerScore * 0.25);
+          if (gap < bestGap) {
+            bestGap = gap;
+            bestTarget = tn;
+          }
+        }
+        if (bestTarget) {
+          const payload = { targetIso3: bestTarget.iso3, mode: domain, isAi: true };
+          if (previewStrategicAction(world, st, 'military_strike', payload, cardMods).ok) {
+            const res = execAction('military_strike', payload);
+            if (res.ok) {
+              didOp = true;
+              lastResult = res;
+            }
+          }
+        }
+      }
+    }
+
+    if (!didOp && agent.coupEagerness > 0 && st.pc >= 2 && safeRng.chance(agent.coupEagerness * 0.55)) {
+      const swissCd = Number(st.swissCooldownUntil || 0);
+      const useSwiss = st.swissFund >= SIM_BALANCE.vassal.VASSAL_BASE_COUP_COST_SWISS && year >= swissCd;
+      const canTreasury = st.treasury >= SIM_BALANCE.vassal.VASSAL_BASE_COUP_COST_TREASURY + 8;
+      if (useSwiss || canTreasury) {
+        let bestTarget = null;
+        let bestScore = Infinity;
+        const coupRecords = legalTargetsFor(world, st, 'coup_vassal', { skipCheck: true, cardMods });
+        for (let r = 0; r < coupRecords.length; r += 1) {
+          const tn = coupRecords[r];
+          if (
+            !tn
+            || tn.status !== 'active'
+            || tn.overlordIdx === pIdx
+            || tn.hasNukes
+            || tn.sameBlocOrVassal
+            || tn.createsCycle
+            || tn.powerScore >= pn.powerScore * 0.85
+          ) {
+            continue;
+          }
+          const score = tn.stability + tn.intel * 0.4 + (tn.overlordIdx < 0 ? 0 : (tn.vassalLoyalty - 45));
+          if (score < bestScore) {
+            bestScore = score;
+            bestTarget = tn;
+          }
+        }
+        if (bestTarget) {
+          const payload = {
+            targetIso3: bestTarget.iso3,
+            payWith: useSwiss ? 'swiss' : 'treasury',
+            isAi: true,
+          };
+          if (previewStrategicAction(world, st, 'coup_vassal', payload, cardMods).ok) {
+            lastResult = execAction('coup_vassal', payload);
+          }
+        }
+      }
+    }
+  }
+
+  if (agent.id === 'econ_leverage' && year >= 2022 && year % 4 === 0 && st.cumulativeDebt < 195) {
+    if (previewStrategicAction(world, st, 'issue_bond', {}, cardMods).ok) {
+      lastResult = execAction('issue_bond', {});
+    }
+  }
+
+  if (!agent.randomPick) {
+    const sinkAxis = agent.targetVictory === 'any' ? 'economic' : agent.targetVictory;
+    const sinkPayload = { axis: sinkAxis, isAi: true };
+    if (previewStrategicAction(world, st, 'sovereign_sink', sinkPayload, cardMods).ok) {
+      lastResult = execAction('sovereign_sink', sinkPayload);
+    }
+  }
+
+  return lastResult;
+}
+
+function maintainPoliciesForProfile(st, world, agent, safeRng, ops = null) {
+  const year = Number(st.year ?? world?.year ?? 2000);
+  const techCap = year < SIM_BALANCE.timeline.ERA2_YEAR ? 100 : 200;
+  const doSwitchPolicy = typeof ops?.switchPolicy === 'function'
+    ? (slot, value) => ops.switchPolicy(slot, value)
+    : (slot, value) => switchPolicy(st, slot, value);
+
+  // 1. Baseline policy maintenance (3 slots via switchPolicy)
+  if (agent.randomPick) {
+    if (safeRng.chance(0.08) && Number(st.pc ?? 0) >= 1) {
+      const nextB = safeRng.pick(BUDGET_KEYS);
+      if (nextB && nextB !== st.policies?.budgetFocus) {
+        doSwitchPolicy('budgetFocus', nextB);
+      }
+    }
+  } else {
+    let desiredBudget = agent.budget;
+    if (agent.useTaxPingpong) {
+      desiredBudget = (st.treasury > 95 && st.tech < techCap - 10) ? 'tech_gamble' : 'tax_haven';
+    } else if (st.stability < 26 && st.happiness < 34 && st.treasury >= 16 && !agent.highRisk) {
+      desiredBudget = 'welfare';
+    } else if (st.stability < 22 && !agent.highRisk) {
+      desiredBudget = 'balanced';
+    } else if (st.cumulativeDebt > 110 && !hasFlag(st, 'debt_leverage')) {
+      desiredBudget = st.economy < 55 ? 'balanced' : 'industry';
+    } else if (st.treasury < 14 && (desiredBudget === 'welfare' || desiredBudget === 'tech_gamble' || desiredBudget === 'military')) {
+      desiredBudget = st.ecology >= 42 ? 'industry' : 'balanced';
+    }
+    if (desiredBudget && st.policies?.budgetFocus !== desiredBudget) {
+      doSwitchPolicy('budgetFocus', desiredBudget);
+    }
+    if (agent.diplo && st.policies?.diploStance !== agent.diplo) {
+      doSwitchPolicy('diploStance', agent.diplo);
+    }
+    if (
+      agent.preferredRegime
+      && st.policies?.regimeTrack !== agent.preferredRegime
+      && year >= 2002
+      && Number(st.pc ?? 0) >= 5
+      && Number(st.stability ?? 0) >= 48
+    ) {
+      doSwitchPolicy('regimeTrack', agent.preferredRegime);
+    }
+  }
+
+  if (year < 2001) return;
+
+  // 2. Active 1-of-3 card draft across 4 pillars
+  draftCardForProfile(st, world, agent, safeRng, ops);
+
+  // 3. Strategic geopolitical & fiscal actions
+  if (isWorld(world)) {
+    strategicActionForProfile(st, world, agent, safeRng, ops);
+  }
+
+  // 4. Covert ultimatum relief using swissFund
+  if (st.activeUltimatums && Object.keys(st.activeUltimatums).length > 0) {
+    const shouldSpend = !agent.randomPick || safeRng.chance(0.28);
+    const ledgerLen = Array.isArray(st.secretLedger) ? st.secretLedger.length : 0;
+    const maxLedger = agent.randomPick ? 8 : 4;
+    if (shouldSpend && Number(st.swissFund ?? 0) >= 8 && ledgerLen < maxLedger) {
+      const threatened = Object.keys(st.activeUltimatums).find((fid) => Number(st.factions?.[fid] ?? 50) < 28);
+      if (threatened) {
+        const spent = spendSwissFund(st, 8, `agent.appease_${threatened}`);
+        if (spent.ok) {
+          applyEffects(st, {}, { [threatened]: 14 });
+          if (Number(st.factions?.[threatened] ?? 0) >= 30) {
+            delete st.activeUltimatums[threatened];
+          }
+        }
+      }
+    }
+  }
+}
+
 function normalizeStrategyKey(strategy) {
   if (strategy === 'science') return 'tech';
   if (strategy === 'domination') return 'expansion';
@@ -204,25 +595,6 @@ function hasFlag(st, key) {
   if (f instanceof Set) return f.has(key);
   if (Array.isArray(f)) return f.includes(key);
   return Boolean(f[key]);
-}
-
-function buildGeoCtxForState(st, world) {
-  const geo = getWorldGeo();
-  const idx = st?.iso3 && geo.idxByIso3[st.iso3] !== undefined ? geo.idxByIso3[st.iso3] : -1;
-  const meta = idx >= 0 ? geo.countries[idx] : null;
-  const gs = world?.geoState || null;
-  const isCoastal = gs && idx >= 0
-    ? hasCoastalAccess(gs, idx)
-    : Boolean(meta ? meta.isCoastal : !(st?.resourceTag || []).includes('landlocked'));
-  const isIsland = Boolean(meta ? meta.isIsland : (st?.resourceTag || []).includes('island'));
-  const gn = gs && idx >= 0 ? gs.nations?.[idx] : null;
-  return {
-    isCoastal,
-    hasCoastalAccess: isCoastal,
-    isIsland,
-    isLandlocked: !isCoastal,
-    blocId: gn?.blocId ?? st?.blocId ?? null,
-  };
 }
 
 function scoreOption(st, world, opt, strategy, rng) {
@@ -331,6 +703,9 @@ function scoreOption(st, world, opt, strategy, rng) {
  * @returns {object | null}
  */
 export function chooseAutoOption(st, world = {}, ev, strategy = 'balanced', rng = null) {
+  if (isProfile(strategy)) {
+    return chooseAutoOption(st, world, ev, strategy.eventStrategy || 'balanced', rng);
+  }
   const rawOptions = Array.isArray(ev?.options) ? ev.options : [];
   if (rawOptions.length === 0) return null;
 
@@ -421,21 +796,21 @@ function scoreDraftCard(st, card, cardMods, strategy, rng) {
  * @param {object} [rng]
  * @returns {object | null}
  */
-export function autoDraftCard(st, world = {}, strategy = 'balanced', rng = null) {
+export function autoDraftCard(st, world = {}, strategy = 'balanced', rng = null, ops = null) {
   if (!st || st.dead) return null;
   const safeRng = resolveRng(st, rng);
+  if (isProfile(strategy)) {
+    return draftCardForProfile(st, world, strategy, safeRng, ops);
+  }
   const year = Number(st.year ?? world?.year ?? 2000);
   if (year < 2001) return null;
   if (strategy === 'random' && !safeRng.chance(0.45)) return null;
 
   const cardMods = deriveCardMods(st.ownedCards || []);
-  const geoCtx = buildGeoCtxForState(st, world);
-  const gs = world?.geoState || null;
-  const geo = getWorldGeo();
-  const pIdx = st.iso3 && geo.idxByIso3[st.iso3] !== undefined ? geo.idxByIso3[st.iso3] : -1;
-  const gn = gs && pIdx >= 0 ? gs.nations?.[pIdx] : null;
-  const blocId = gn?.blocId ?? st.blocId ?? null;
-  const playerBloc = blocId && gs?.blocs?.[blocId]?.active ? gs.blocs[blocId] : null;
+  const geoCtx = draftContextFor(world, st);
+  const blocId = geoCtx.blocId;
+  const playerBloc = geoCtx.bloc;
+  const pIdx = geoCtx.pIdx;
 
   const baseOrder = strategy === 'random'
     ? [...PILLARS].sort(() => safeRng.float(-1, 1))
@@ -460,7 +835,9 @@ export function autoDraftCard(st, world = {}, strategy = 'balanced', rng = null)
   }
   if (!chosenPillar) return null;
 
-  const optionIds = drawThreeOptions(st, chosenPillar, geoCtx, safeRng);
+  const optionIds = typeof ops?.openDraft === 'function'
+    ? (ops.openDraft(chosenPillar)?.optionIds || [])
+    : drawThreeOptions(st, chosenPillar, geoCtx, safeRng);
   if (!optionIds || optionIds.length === 0) return null;
 
   let bestId = optionIds[0];
@@ -474,49 +851,38 @@ export function autoDraftCard(st, world = {}, strategy = 'balanced', rng = null)
     }
   }
 
-  const inTop2Bloc = Boolean(playerBloc && Number(playerBloc.rank) > 0 && Number(playerBloc.rank) <= 2);
-  const isBlocLeader = Boolean(playerBloc && pIdx >= 0 && playerBloc.leaderIdx === pIdx);
-  const isVassal = Boolean(gn && gn.overlordIdx >= 0);
-  const onNews = world && typeof world === 'object' ? createWorldNewsHandler(world, year) : null;
+  const inTop2Bloc = geoCtx.inTop2Bloc;
+  const isBlocLeader = geoCtx.isBlocLeader;
+  const isVassal = geoCtx.isVassal;
 
-  const res = activateCard(st, bestId, {
-    year,
-    cardMods,
-    geoCtx,
-    optionIds,
-    blocId,
-    bloc: playerBloc,
-    inTop2Bloc,
-    isBlocLeader,
-    isVassal,
-    playerIdx: pIdx,
-    world,
-    blocFounderChoice: inTop2Bloc ? 'stay' : 'found',
-    onFoundBloc: () => {
-      if (gs && pIdx >= 0) {
-        const bid = foundNewBloc(gs, pIdx, safeRng, { onNews, year });
-        if (bid) {
-          st.customBlocFounded = true;
-          st.blocId = bid;
-        }
-      }
-    },
-  });
-  if (res.ok && res.starArkClaimed && world && typeof world === 'object') {
-    world.singularityStarArk = st.iso3;
-    if (!world.singularityHolders) {
-      world.singularityHolders = { agi: null, superhuman: null, starArk: null };
-    }
-    world.singularityHolders.starArk = st.iso3;
-    if (gs && gs.singularityStarArk == null) {
-      gs.singularityStarArk = st.iso3;
-    }
+  const blocFounderChoice = inTop2Bloc ? 'stay' : 'found';
+  const res = typeof ops?.pickDraft === 'function'
+    ? ops.pickDraft(bestId, { optionIds, blocFounderChoice })
+    : activateCard(st, bestId, {
+      year,
+      cardMods,
+      geoCtx,
+      optionIds,
+      blocId,
+      bloc: playerBloc,
+      inTop2Bloc,
+      isBlocLeader,
+      isVassal,
+      playerIdx: pIdx,
+      world,
+      blocFounderChoice,
+      onFoundBloc: () => {
+        resolveBlocFounder(world, st, 'found', safeRng);
+      },
+    });
+  if (res?.ok && res.blocFounderNeedsChoice && typeof ops?.resolveBlocFounder === 'function') {
+    ops.resolveBlocFounder(blocFounderChoice);
   }
-  return res.ok ? res : null;
+  return res?.ok ? res : null;
 }
 
 /**
- * Attempt strategic geopolitical or fiscal engineering actions when `world.geoState` is present.
+ * Attempt strategic geopolitical or fiscal engineering actions when `world` is present.
  * Enforces AI soft-risk filters (curVassals < freeSlots + 2, skip nuclear targets, power ratio gate).
  * @param {object} st
  * @param {object} [world]
@@ -524,31 +890,38 @@ export function autoDraftCard(st, world = {}, strategy = 'balanced', rng = null)
  * @param {object} [rng]
  * @returns {object | null}
  */
-export function autoStrategicAction(st, world = {}, strategy = 'balanced', rng = null) {
-  const gs = world?.geoState;
-  if (!st || st.dead || !gs || !Array.isArray(gs.nations)) return null;
+export function autoStrategicAction(st, world = {}, strategy = 'balanced', rng = null, ops = null) {
+  if (!st || st.dead || !isWorld(world)) return null;
   const safeRng = resolveRng(st, rng);
-  const geo = getWorldGeo();
-  const pIdx = st.iso3 && geo.idxByIso3[st.iso3] !== undefined ? geo.idxByIso3[st.iso3] : -1;
+  const geoCtx = draftContextFor(world, st);
+  const pIdx = geoCtx.pIdx;
   if (pIdx < 0) return null;
-  const pn = gs.nations[pIdx];
+  const pn = world.nations?.[st.iso3];
   if (!pn || pn.status !== 'active') return null;
+
+  if (isProfile(strategy)) {
+    return strategicActionForProfile(st, world, strategy, safeRng, ops);
+  }
 
   const year = Number(st.year ?? world.year ?? 2000);
   const cardMods = deriveCardMods(st.ownedCards || []);
-  const onNews = createWorldNewsHandler(world, year);
   const normStrat = normalizeStrategyKey(strategy);
   const targetAxis = STRATEGY_TO_AXIS[strategy] || 'economic';
+  const execAction = (actionId, payload) => (
+    typeof ops?.executeAction === 'function'
+      ? ops.executeAction(actionId, payload)
+      : worldExecuteStrategicAction(world, st, actionId, payload, safeRng, cardMods)
+  );
 
   // 1. Break free if vassalized and capable
-  if (pn.overlordIdx >= 0 && canExecuteStrategicAction('break_free', st, gs, {}, cardMods).ok) {
-    return executeStrategicAction('break_free', st, gs, {}, safeRng, onNews, cardMods);
+  if (pn.overlordIdx >= 0 && previewStrategicAction(world, st, 'break_free', {}, cardMods).ok) {
+    return execAction('break_free', {});
   }
 
   // 2. Sovereign treasury sink (AI prefers wonder when year >= 2042 and quota < 2)
   const sinkPayload = { axis: targetAxis, buildWonder: true, isAi: true };
-  if (canExecuteStrategicAction('sovereign_sink', st, gs, sinkPayload, cardMods).ok) {
-    return executeStrategicAction('sovereign_sink', st, gs, sinkPayload, safeRng, onNews, cardMods);
+  if (previewStrategicAction(world, st, 'sovereign_sink', sinkPayload, cardMods).ok) {
+    return execAction('sovereign_sink', sinkPayload);
   }
 
   // 3. Join bloc when unaligned (non-isolationists)
@@ -557,9 +930,9 @@ export function autoStrategicAction(st, world = {}, strategy = 'balanced', rng =
     && pn.overlordIdx < 0
     && st.policies?.diploStance !== 'isolation'
     && (normStrat !== 'random' || safeRng.chance(0.15))
-    && canExecuteStrategicAction('join_bloc', st, gs, {}, cardMods).ok
+    && previewStrategicAction(world, st, 'join_bloc', {}, cardMods).ok
   ) {
-    return executeStrategicAction('join_bloc', st, gs, {}, safeRng, onNews, cardMods);
+    return execAction('join_bloc', {});
   }
 
   // 4. Issue bond cautiously under debt_leverage or severe Era 2/3 cash crunch
@@ -567,52 +940,55 @@ export function autoStrategicAction(st, world = {}, strategy = 'balanced', rng =
     year >= 2022
     && ((hasFlag(st, 'debt_leverage') && Number(st.cumulativeDebt ?? 0) < 95 && safeRng.chance(0.25))
       || (normStrat === 'tax_haven' && Number(st.treasury ?? 0) < 12 && Number(st.cumulativeDebt ?? 0) < 80))
-    && canExecuteStrategicAction('issue_bond', st, gs, {}, cardMods).ok
+    && previewStrategicAction(world, st, 'issue_bond', {}, cardMods).ok
   ) {
-    return executeStrategicAction('issue_bond', st, gs, {}, safeRng, onNews, cardMods);
+    return execAction('issue_bond', {});
   }
 
   // 5. Diplomatic mediation / bloc summit
   if (
     (normStrat === 'diplomatic' || normStrat === 'balanced' || normStrat === 'tech' || normStrat === 'utopia')
-    && canExecuteStrategicAction('mediate', st, gs, {}, cardMods).ok
+    && previewStrategicAction(world, st, 'mediate', {}, cardMods).ok
     && safeRng.chance(0.55)
   ) {
-    return executeStrategicAction('mediate', st, gs, {}, safeRng, onNews, cardMods);
+    return execAction('mediate', {});
   }
   if (
     pn.blocId
     && (normStrat === 'diplomatic' || normStrat === 'balanced' || normStrat === 'tech')
     && Number(st.treasury ?? 0) >= 24
-    && canExecuteStrategicAction('bloc_summit', st, gs, {}, cardMods).ok
+    && previewStrategicAction(world, st, 'bloc_summit', {}, cardMods).ok
     && safeRng.chance(0.35)
   ) {
-    return executeStrategicAction('bloc_summit', st, gs, {}, safeRng, onNews, cardMods);
+    return execAction('bloc_summit', {});
   }
 
   // 6. Aggressive puppet strike / coup for military & expansion agents (respecting AI soft-risk filters)
   if ((normStrat === 'military' || normStrat === 'expansion') && year >= 2008) {
-    const curVassals = (gs.vassalsOf[pIdx] || []).filter((vi) => gs.nations[vi]?.status === 'active').length;
+    const curVassals = Number(pn.vassalCount ?? 0);
     const rank = pn.powerRank > 0 ? pn.powerRank : 193;
     const freeSlots = computeFreeVassalSlots(rank, cardMods.mods || {});
     if (curVassals < freeSlots + 2 && Number(st.treasury ?? 0) >= 22 && safeRng.chance(0.30)) {
       const extraHops = Math.max(0, Math.trunc(Number(cardMods.mods?.land_hops || 0)));
-      const { army: armyT, navy: navyT } = getMilitaryReachable(gs, pIdx, extraHops);
-      const useNavy = (Number(st.navy ?? 0) >= Number(st.army ?? 0) && navyT.size > 0)
-        || (armyT.size === 0 && navyT.size > 0);
+      const reach = reachabilityFor(world, st.iso3, extraHops);
+      const useNavy = (Number(st.navy ?? 0) >= Number(st.army ?? 0) && reach.navyIso3.size > 0)
+        || (reach.armyIso3.size === 0 && reach.navyIso3.size > 0);
       const mode = useNavy ? 'navy' : 'army';
-      const pool = useNavy ? navyT : armyT;
+      const pool = useNavy ? reach.navyIso3 : reach.armyIso3;
+      const byIso = new Map(
+        legalTargetsFor(world, st, 'military_strike', { skipCheck: true, cardMods }).map((r) => [r.iso3, r]),
+      );
       let bestTarget = null;
       let bestPower = Infinity;
-      for (const ti of pool) {
-        const tn = gs.nations[ti];
+      for (const tIso of pool) {
+        const tn = byIso.get(tIso);
         if (
           !tn
           || tn.status !== 'active'
           || tn.hasNukes
           || (tn.isPlayer && year <= 2026)
-          || isSameBlocOrVassal(gs, pIdx, ti)
-          || wouldCreateCycle(gs, pIdx, ti)
+          || tn.sameBlocOrVassal
+          || tn.createsCycle
           || tn.powerScore >= pn.powerScore * 0.72
         ) {
           continue;
@@ -624,8 +1000,8 @@ export function autoStrategicAction(st, world = {}, strategy = 'balanced', rng =
       }
       if (bestTarget) {
         const payload = { targetIso3: bestTarget.iso3, mode, isAi: true };
-        if (canExecuteStrategicAction('military_strike', st, gs, payload, cardMods).ok) {
-          return executeStrategicAction('military_strike', st, gs, payload, safeRng, onNews, cardMods);
+        if (previewStrategicAction(world, st, 'military_strike', payload, cardMods).ok) {
+          return execAction('military_strike', payload);
         }
       }
     }
@@ -703,29 +1079,36 @@ function pickDesiredDiploStance(st, strategy, rng) {
  * @param {string} [strategy='balanced']
  * @param {object} [rng]
  */
-export function autoMaintainPolicies(st, world = {}, strategy = 'balanced', rng = null) {
+export function autoMaintainPolicies(st, world = {}, strategy = 'balanced', rng = null, ops = null) {
   if (!st || st.dead) return;
   const safeRng = resolveRng(st, rng);
+  if (isProfile(strategy)) {
+    maintainPoliciesForProfile(st, world, strategy, safeRng, ops);
+    return;
+  }
   const year = Number(st.year ?? world?.year ?? 2000);
   const norm = normalizeStrategyKey(strategy);
+  const doSwitchPolicy = typeof ops?.switchPolicy === 'function'
+    ? (slot, value) => ops.switchPolicy(slot, value)
+    : (slot, value) => switchPolicy(st, slot, value);
 
   // 1. Attempt annual 4-pillar card draft (replaces legacy manual tech & secretProject paths)
-  autoDraftCard(st, world, strategy, safeRng);
+  autoDraftCard(st, world, strategy, safeRng, ops);
 
-  // 2. Strategic geopolitical & fiscal actions (when world.geoState is present)
-  if (world?.geoState) {
-    autoStrategicAction(st, world, strategy, safeRng);
+  // 2. Strategic geopolitical & fiscal actions (when world is a World)
+  if (isWorld(world)) {
+    autoStrategicAction(st, world, strategy, safeRng, ops);
   }
 
   // 3. Policy slots (budgetFocus, diploStance, regimeTrack) respecting PC & cooldown gates
   const desiredBudget = pickDesiredBudgetFocus(st, strategy, safeRng);
   if (desiredBudget && st.policies?.budgetFocus !== desiredBudget) {
-    switchPolicy(st, 'budgetFocus', desiredBudget);
+    doSwitchPolicy('budgetFocus', desiredBudget);
   }
 
   const desiredDiplo = pickDesiredDiploStance(st, strategy, safeRng);
   if (desiredDiplo && st.policies?.diploStance !== desiredDiplo) {
-    switchPolicy(st, 'diploStance', desiredDiplo);
+    doSwitchPolicy('diploStance', desiredDiplo);
   }
 
   // Optional regime transition only when stable & high PC
@@ -733,12 +1116,12 @@ export function autoMaintainPolicies(st, world = {}, strategy = 'balanced', rng 
     const regimes = Object.keys(POLICY_SLOTS.regimeTrack.options);
     const pickRegime = safeRng.pick(regimes);
     if (pickRegime && st.policies?.regimeTrack !== pickRegime) {
-      switchPolicy(st, 'regimeTrack', pickRegime);
+      doSwitchPolicy('regimeTrack', pickRegime);
     }
   } else if (norm === 'tech' && year >= 2020 && st.policies?.regimeTrack !== 'technocracy' && Number(st.pc ?? 0) >= 7 && Number(st.stability ?? 0) >= 62) {
-    switchPolicy(st, 'regimeTrack', 'technocracy');
+    doSwitchPolicy('regimeTrack', 'technocracy');
   } else if (norm === 'tax_haven' && year >= 2015 && st.policies?.regimeTrack === 'commune' && Number(st.pc ?? 0) >= 6) {
-    switchPolicy(st, 'regimeTrack', 'parliament');
+    doSwitchPolicy('regimeTrack', 'parliament');
   }
 
   // 4. Covert ultimatum relief using swissFund when crisis threatens collapse (8 swiss -> +14 approval)

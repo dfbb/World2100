@@ -5,6 +5,7 @@
  */
 
 import { makeRng } from '../rng.js';
+import { clamp } from '../data/contracts.js';
 import { ALL_EVENTS, EVENTS_BY_ID } from '../data/events/index.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
 import { SINGULARITY_POWER_MULT } from '../data/techs.js';
@@ -88,10 +89,6 @@ const AMBIENT_MACRO_KEYS = Object.freeze([
   'prestige',
   'ecology',
 ]);
-
-function clampNum(v, lo, hi) {
-  return Math.min(hi, Math.max(lo, v));
-}
 
 function hasSetEntry(collection, item) {
   if (!collection) return false;
@@ -448,7 +445,7 @@ export function applyAmbientLog(st, ev) {
     if (!Object.hasOwn(raw, key)) continue;
     const val = raw[key];
     if (Number.isFinite(val) && val !== 0) {
-      const c = clampNum(val, -2, 2);
+      const c = clamp(val, -2, 2);
       if (c !== 0) deltas[key] = c;
     }
   }
@@ -457,7 +454,7 @@ export function applyAmbientLog(st, ev) {
     if (!Object.hasOwn(raw, key)) continue;
     const val = raw[key];
     if (Number.isFinite(val) && val !== 0) {
-      const c = clampNum(val, lo, hi);
+      const c = clamp(val, lo, hi);
       if (c !== 0) deltas[key] = c;
     }
   }
@@ -1089,18 +1086,12 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
         world.nations[st.iso3]._survivalSecured = true;
       }
       if (w === 'star_ark' && world && typeof world === 'object') {
-        const starTaken = world.singularityStarArk != null
-          || world.singularityHolders?.starArk != null
-          || world.geoState?.singularityStarArk != null;
+        const starTaken = world.singularityHolders?.starArk != null;
         if (!starTaken) {
-          world.singularityStarArk = st.iso3;
           if (!world.singularityHolders) {
             world.singularityHolders = { agi: null, superhuman: null, starArk: null };
           }
           world.singularityHolders.starArk = st.iso3;
-          if (world.geoState) {
-            world.geoState.singularityStarArk = st.iso3;
-          }
         }
       }
     } else {
@@ -1152,8 +1143,7 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   if (singularity) {
     const track = singularity.track;
     const sciPicks = Number(cardMods.axisPickCounts?.science ?? 0);
-    const geoProp = track === 'agi' ? 'singularityAgi' : 'singularitySuperhuman';
-    const slotHolder = world?.singularityHolders?.[track] ?? world?.geoState?.[geoProp] ?? null;
+    const slotHolder = world?.singularityHolders?.[track] ?? null;
     const slotFree = slotHolder == null;
     if (sciPicks >= SINGULARITY_MIN_SCIENCE_CARDS && slotFree && world?.nations?.[st.iso3]) {
       singularityClaimed = claimSingularityBonus(world, st.iso3, track, SINGULARITY_POWER_MULT);
@@ -1181,11 +1171,9 @@ export function resolveEventOption(st, world = {}, ev, optionKey) {
   if (worldEffects && world && typeof world === 'object') {
     if (Number.isFinite(worldEffects.nuclearWinterDelta)) {
       world.nuclearWinter = Math.max(0, Math.min(100, Number(world.nuclearWinter ?? 0) + worldEffects.nuclearWinterDelta));
-      if (world.geoState) world.geoState.nuclearWinter = world.nuclearWinter;
     }
     if (Number.isFinite(worldEffects.doomsdayDelta)) {
       world.doomsdayClock = Math.max(5, Math.min(100, Number(world.doomsdayClock ?? 15) + worldEffects.doomsdayDelta));
-      if (world.geoState) world.geoState.doomsdayClock = world.doomsdayClock;
     }
   }
 

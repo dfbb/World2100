@@ -11,15 +11,11 @@
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
 import { SIM_BALANCE } from '../data/sim_design.js';
 import { t, tBloc, countryName, getLang, getDir, biDiNum } from '../i18n/index.js';
-import { computePowerScore, computeProsperityScore } from '../engine/world_sim.js';
-import {
-  getWorldGeo,
-  getNavyReachable,
-  getArmyReachable,
-  hasCoastalAccess,
-  isSameBlocOrVassal,
-} from '../engine/geopolitics.js';
+import { computePowerScore, computeProsperityScore, reachabilityFor } from '../engine/world_sim.js';
+import { getWorldGeo } from '../engine/geopolitics.js';
 import { getWorldMapUrl, renderSpriteHtml } from './atlas.js';
+import { clamp, escapeHtml } from '../data/contracts.js';
+import { NUCLEAR_WINTER_THEME_THRESHOLD } from './era_themes.js';
 
 let activeWorldMapState = null;
 
@@ -70,15 +66,6 @@ const LAND_BLOBS = Object.freeze([
   [0.825, 0.73, 0.068, 0.082, -0.15, 'rgba(188, 206, 176, 0.78)'],
 ]);
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function normalizeRankMode(rankMode) {
   if (rankMode === 'prosperity') return 'prosperity';
   if (rankMode === 'blocs') return 'blocs';
@@ -94,12 +81,6 @@ function normalizeReachMode(reachMode) {
   if (reachMode === 'navy') return 'navy';
   if (reachMode === 'land' || reachMode === 'army') return 'land';
   return 'off';
-}
-
-function clamp(val, min, max) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return min;
-  return Math.max(min, Math.min(max, n));
 }
 
 function resolveCustomBlocColorIndex(blocId, explicitIndex = null) {
@@ -150,7 +131,7 @@ function resolveNationBlocId(nation, world) {
   if (!nation) return null;
   const raw = nation.blocId ?? (nation.bloc && nation.bloc !== 'non_aligned' ? nation.bloc : null);
   if (!raw || raw === 'non_aligned') return null;
-  const blocsMap = world?.blocs || world?.geoState?.blocs;
+  const blocsMap = world?.blocs;
   if (blocsMap && Object.hasOwn(blocsMap, raw) && blocsMap[raw]?.active === false) {
     return null;
   }
@@ -160,16 +141,11 @@ function resolveNationBlocId(nation, world) {
 function isSingularityHolder(nation, world) {
   if (!nation) return false;
   const holders = world?.singularityHolders || {};
-  const gs = world?.geoState || {};
   const iso = nation.iso3;
   return Boolean(
     holders.agi === iso
     || holders.superhuman === iso
     || holders.starArk === iso
-    || world?.singularityStarArk === iso
-    || gs.singularityAgi === iso
-    || gs.singularitySuperhuman === iso
-    || gs.singularityStarArk === iso
     || nation.singularityTrack
     || nation.hasStarArk,
   );
@@ -189,7 +165,7 @@ function resolveNationColor(nation, world, colorMode = 'bloc', relScore = 0) {
   }
   const blocId = resolveNationBlocId(nation, world);
   if (!blocId) return NON_ALIGNED_COLOR;
-  const blocMeta = world?.blocs?.[blocId] || world?.geoState?.blocs?.[blocId] || null;
+  const blocMeta = world?.blocs?.[blocId] || null;
   const customIdx = Number.isInteger(blocMeta?.customNameIndex) ? blocMeta.customNameIndex : null;
   return resolveBlocColor(blocId, customIdx);
 }
@@ -197,46 +173,21 @@ function resolveNationColor(nation, world, colorMode = 'bloc', relScore = 0) {
 function extractVassalLinks(world) {
   const links = [];
   const seen = new Set();
-  const gs = world?.geoState;
   const nations = world?.nations || {};
-
-  if (gs && Array.isArray(gs.nations) && gs.nations.length > 0) {
-    for (let i = 0; i < gs.nations.length; i += 1) {
-      const gn = gs.nations[i];
-      if (!gn || gn.status !== 'active') continue;
-      if (!Number.isInteger(gn.overlordIdx) || gn.overlordIdx < 0) continue;
-      const ov = gs.nations[gn.overlordIdx];
-      if (!ov || ov.status !== 'active' || ov.iso3 === gn.iso3) continue;
-      const key = `${ov.iso3}->${gn.iso3}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const ovBlocId = ov.blocId || resolveNationBlocId(nations[ov.iso3], world);
-      const blocMeta = gs.blocs?.[ovBlocId] || world?.blocs?.[ovBlocId] || null;
-      links.push({
-        overlordIso3: ov.iso3,
-        vassalIso3: gn.iso3,
-        blocId: ovBlocId || null,
-        color: resolveBlocColor(ovBlocId, Number.isInteger(blocMeta?.customNameIndex) ? blocMeta.customNameIndex : null),
-      });
-    }
-    return links;
-  }
-
-  for (const c of COUNTRIES_193) {
-    const n = nations[c.iso3];
-    if (!n || (n.status && n.status !== 'active')) continue;
-    const ovIso = n.overlordIso3;
-    if (!ovIso || ovIso === c.iso3) continue;
-    const ov = nations[ovIso];
-    if (ov && ov.status && ov.status !== 'active') continue;
-    const key = `${ovIso}->${c.iso3}`;
+  const list = Object.values(nations);
+  for (let i = 0; i < list.length; i += 1) {
+    const vn = list[i];
+    if (!vn || vn.status !== 'active' || !vn.overlordIso3) continue;
+    const ov = nations[vn.overlordIso3];
+    if (!ov || ov.status !== 'active' || ov.iso3 === vn.iso3) continue;
+    const key = `${ov.iso3}->${vn.iso3}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const ovBlocId = resolveNationBlocId(ov, world);
     const blocMeta = world?.blocs?.[ovBlocId] || null;
     links.push({
-      overlordIso3: ovIso,
-      vassalIso3: c.iso3,
+      overlordIso3: ov.iso3,
+      vassalIso3: vn.iso3,
       blocId: ovBlocId || null,
       color: resolveBlocColor(ovBlocId, Number.isInteger(blocMeta?.customNameIndex) ? blocMeta.customNameIndex : null),
     });
@@ -244,97 +195,9 @@ function extractVassalLinks(world) {
   return links;
 }
 
-/**
- * Compute pure naval and land (1-hop vs 2-hop+) reachability sets for `playerIso3` via `geopolitics.js`.
- * Safe to call on minimal mock worlds lacking `geoState`.
- * @param {object} world
- * @param {string|null} playerIso3
- * @param {number} [extraHops=0]
- * @returns {{ navyIso3: Set<string>, army1Iso3: Set<string>, army2Iso3: Set<string>, armyIso3: Set<string>, allyIso3: Set<string>, navyMode: 'bluewater'|'regional'|'none', portBorrowed: boolean, hasData: boolean }}
- */
-export function computeReachabilitySets(world, playerIso3, extraHops = 0) {
-  const empty = {
-    navyIso3: new Set(),
-    army1Iso3: new Set(),
-    army2Iso3: new Set(),
-    armyIso3: new Set(),
-    allyIso3: new Set(),
-    navyMode: 'none',
-    portBorrowed: false,
-    hasData: false,
-  };
-  const gs = world?.geoState;
-  const iso = playerIso3 || world?.playerIso3 || null;
-  if (!gs || !Array.isArray(gs.nations) || !iso) return empty;
-
-  const geo = getWorldGeo();
-  const idx = geo.idxByIso3?.[iso];
-  if (!Number.isInteger(idx) || !gs.nations[idx] || gs.nations[idx].status !== 'active') return empty;
-
-  const gp = SIM_BALANCE.geopolitics || {};
-  const pn = gs.nations[idx];
-  const isCoastal = Boolean(geo.countries[idx]?.isCoastal);
-  const coastalAccess = hasCoastalAccess(gs, idx);
-  const portBorrowed = !isCoastal && coastalAccess;
-  const effNavy = isCoastal ? Number(pn.navy ?? 0) : Math.min(Number(pn.navy ?? 0), 46);
-  const blueThresh = Number(gp.NAVY_BLUEWATER_THRESHOLD ?? 55);
-  const regThresh = Number(gp.NAVY_REGIONAL_THRESHOLD ?? 38);
-
-  let navyMode = 'none';
-  if (coastalAccess && effNavy >= blueThresh) navyMode = 'bluewater';
-  else if (coastalAccess && effNavy >= regThresh) navyMode = 'regional';
-
-  const navyIdx = getNavyReachable(gs, idx);
-  const army1Idx = getArmyReachable(gs, idx, 0, 0, true);
-  const armyAllIdx = getArmyReachable(gs, idx, extraHops);
-
-  const navyIso3 = new Set();
-  const army1Iso3 = new Set();
-  const army2Iso3 = new Set();
-  const armyIso3 = new Set();
-  const allyIso3 = new Set();
-
-  const markAlly = (ti, tIso) => {
-    if (isSameBlocOrVassal(gs, idx, ti)) allyIso3.add(tIso);
-  };
-
-  for (const ti of navyIdx) {
-    const tIso = gs.nations[ti]?.iso3;
-    if (!tIso) continue;
-    navyIso3.add(tIso);
-    markAlly(ti, tIso);
-  }
-  for (const ti of army1Idx) {
-    const tIso = gs.nations[ti]?.iso3;
-    if (!tIso) continue;
-    army1Iso3.add(tIso);
-    armyIso3.add(tIso);
-    markAlly(ti, tIso);
-  }
-  for (const ti of armyAllIdx) {
-    const tIso = gs.nations[ti]?.iso3;
-    if (!tIso) continue;
-    armyIso3.add(tIso);
-    if (!army1Iso3.has(tIso)) army2Iso3.add(tIso);
-    markAlly(ti, tIso);
-  }
-
-  return {
-    navyIso3,
-    army1Iso3,
-    army2Iso3,
-    armyIso3,
-    allyIso3,
-    navyMode,
-    portBorrowed,
-    hasData: true,
-  };
-}
-
 function buildRankedBlocEntries(world, targetIso) {
   const lang = getLang();
-  const gs = world?.geoState || null;
-  const blocsMap = world?.blocs || gs?.blocs || {};
+  const blocsMap = world?.blocs || {};
   const nations = world?.nations || {};
   const rawList = Array.isArray(world?.blocRankings) && world.blocRankings.length > 0
     ? world.blocRankings
@@ -356,7 +219,7 @@ function buildRankedBlocEntries(world, targetIso) {
     const leaderIso3 = String(
       b.leaderIso3
       || b.leader
-      || (Number.isInteger(b.leaderIdx) ? gs?.nations?.[b.leaderIdx]?.iso3 : '')
+      || (Number.isInteger(b.leaderIdx) ? getWorldGeo().countries[b.leaderIdx]?.iso3 : '')
       || meta.originalLeaderIso3
       || b.originalLeader
       || '',
@@ -563,7 +426,7 @@ export function buildWorldMapModel(world, playerIso3 = null, rankMode = 'power',
   const blocs = buildRankedBlocEntries(safeWorld, targetIso);
   const playerBlocEntry = blocs.find((b) => b.playerRole !== 'none') || null;
   const vassalLinks = extractVassalLinks(safeWorld);
-  const reach = computeReachabilitySets(safeWorld, targetIso, Number(opts?.extraHops ?? 0));
+  const reach = reachabilityFor(safeWorld, targetIso, Number(opts?.extraHops ?? 0));
   const activeBlocLegend = blocs.slice(0, 8).map((b) => ({
     id: b.id,
     name: b.name,
@@ -714,19 +577,19 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
   );
 
   // Soft parchment ocean backdrop (ash tone during nuclear winter)
-  ctx.fillStyle = nuclearWinter >= 20 ? '#31373d' : '#cfe2e8';
+  ctx.fillStyle = nuclearWinter >= NUCLEAR_WINTER_THEME_THRESHOLD ? '#31373d' : '#cfe2e8';
   ctx.fillRect(0, 0, w, h);
 
   if (hasBackdropImg) {
     ctx.save();
-    ctx.globalAlpha = nuclearWinter >= 20 ? 0.65 : 0.96;
+    ctx.globalAlpha = nuclearWinter >= NUCLEAR_WINTER_THEME_THRESHOLD ? 0.65 : 0.96;
     try {
       ctx.drawImage(options.backdropImage, 0, 0, w, h);
     } catch {
       // Fallback safely if image cannot be drawn
     }
     ctx.restore();
-    if (nuclearWinter >= 20) {
+    if (nuclearWinter >= NUCLEAR_WINTER_THEME_THRESHOLD) {
       ctx.save();
       ctx.fillStyle = 'rgba(28, 32, 38, 0.36)';
       ctx.fillRect(0, 0, w, h);
@@ -736,7 +599,7 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
 
   // Gentle grid graticules (non-political)
   ctx.save();
-  ctx.strokeStyle = nuclearWinter >= 20 ? 'rgba(200,210,220,0.1)' : 'rgba(29, 78, 95, 0.1)';
+  ctx.strokeStyle = nuclearWinter >= NUCLEAR_WINTER_THEME_THRESHOLD ? 'rgba(200,210,220,0.1)' : 'rgba(29, 78, 95, 0.1)';
   ctx.lineWidth = 1;
   for (let gx = 1; gx < 6; gx += 1) {
     ctx.beginPath();
@@ -755,7 +618,7 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
   // M1 fallback fuzzy organic borderless continents (omitted when M2 cartoon map backdrop is loaded)
   if (!hasBackdropImg) {
     for (const [cxn, cyn, rxn, ryn, rot, fill] of LAND_BLOBS) {
-      const blobFill = nuclearWinter >= 20 ? 'rgba(110, 114, 108, 0.65)' : fill;
+      const blobFill = nuclearWinter >= NUCLEAR_WINTER_THEME_THRESHOLD ? 'rgba(110, 114, 108, 0.65)' : fill;
       drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w, ryn * h, rot, blobFill);
       drawFuzzyBlob(ctx, cxn * w, cyn * h, rxn * w * 1.12, ryn * h * 1.12, rot, 'rgba(180, 198, 165, 0.22)');
     }
@@ -789,7 +652,7 @@ export function drawWorldMapCanvas(canvas, world, playerIso3 = null, options = {
   }
 
   const reach = reachMode !== 'off'
-    ? computeReachabilitySets(world, activeTarget, Number(options?.extraHops ?? 0))
+    ? reachabilityFor(world, activeTarget, Number(options?.extraHops ?? 0))
     : null;
   const showNavy = Boolean(reach && (reachMode === 'all' || reachMode === 'navy'));
   const showLand = Boolean(reach && (reachMode === 'all' || reachMode === 'land'));

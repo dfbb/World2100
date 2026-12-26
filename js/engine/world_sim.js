@@ -12,6 +12,7 @@
 
 import { makeRng } from '../rng.js';
 import { COUNTRIES_193, COUNTRIES_BY_ISO3 } from '../data/countries_193.js';
+import { clamp, round2 } from '../data/contracts.js';
 import { histVal } from '../data/world_history.js';
 import { SIM_BLOCS_BY_ID, SIM_BALANCE } from '../data/sim_design.js';
 import { SINGULARITY_POWER_MULT } from '../data/techs.js';
@@ -19,7 +20,13 @@ import { BOTTOM_50_POP_ISO3 } from '../data/endings.js';
 import { serializeCountryState, recordHighlight } from './sim.js';
 import { deriveCardMods } from './card_draft.js';
 import {
+  checkPlayerSingularityUnlock,
+  evaluateEnding,
+  evaluateVictory,
+} from './victory.js';
+import {
   PORT_BORROW_NAVY_CAP,
+  bindWorldGeo,
   getWorldGeo,
   initGeoWorld,
   refreshBlocRankings,
@@ -27,20 +34,43 @@ import {
   computeNationPowerV39,
   computeFreeVassalSlots,
   hasCoastalAccess,
+  getNavyReachable,
+  getArmyReachable,
+  isSameBlocOrVassal,
+  wouldCreateCycle,
   releaseVassal,
   rebuildVassalLists,
+  restoreGeoState,
+  canExecuteStrategicAction as geoCanExecuteStrategicAction,
+  executeStrategicAction as geoExecuteStrategicAction,
+  foundNewBloc,
 } from './geopolitics.js';
 
 const TL = SIM_BALANCE.timeline;
+const WORLD_PRIVATES = new WeakMap();
 
-function clamp(val, min, max) {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return min;
-  return Math.max(min, Math.min(max, num));
+export function isWorld(value) {
+  return Boolean(value && typeof value === 'object' && WORLD_PRIVATES.has(value));
 }
 
-function round2(val) {
-  return Math.round(Number(val) * 100) / 100;
+function getWorldGeoInternal(world) {
+  const priv = WORLD_PRIVATES.get(world);
+  return priv?.geo ?? null;
+}
+
+function syncPublicInputsToGeo(world) {
+  const priv = WORLD_PRIVATES.get(world);
+  const gs = priv?.geo ?? null;
+  if (!gs || !world) return gs;
+  if (world.singularityHolders && typeof world.singularityHolders === 'object') {
+    const h = world.singularityHolders;
+    if (h.agi !== undefined) gs.singularityAgi = h.agi;
+    if (h.superhuman !== undefined) gs.singularitySuperhuman = h.superhuman;
+    gs.singularityStarArk = h.starArk ?? null;
+  }
+  if (Number.isFinite(world.nuclearWinter)) gs.nuclearWinter = world.nuclearWinter;
+  if (Number.isFinite(world.doomsdayClock)) gs.doomsdayClock = world.doomsdayClock;
+  return gs;
 }
 
 function getEra(year) {
@@ -178,8 +208,9 @@ export function computeProsperityScore(n) {
 }
 
 function getNationList(world) {
-  if (Array.isArray(world?._nationList) && world._nationList.length === 193) {
-    return world._nationList;
+  const priv = WORLD_PRIVATES.get(world);
+  if (Array.isArray(priv?.nationList) && priv.nationList.length === 193) {
+    return priv.nationList;
   }
   return Object.values(world?.nations || {});
 }
@@ -216,7 +247,7 @@ function nationHoldsSingularity(world, n) {
   if (!n || !isActiveNation(n)) return false;
   const h = world?.singularityHolders;
   if (h && (h.agi === n.iso3 || h.superhuman === n.iso3)) return true;
-  const gs = world?.geoState;
+  const gs = getWorldGeoInternal(world);
   return Boolean(gs && (gs.singularityAgi === n.iso3 || gs.singularitySuperhuman === n.iso3));
 }
 
@@ -225,19 +256,17 @@ function syncSingularityHolders(world) {
   if (!world.singularityHolders) {
     world.singularityHolders = { agi: null, superhuman: null, starArk: null };
   }
-  const gs = world.geoState;
+  const gs = getWorldGeoInternal(world);
   if (!gs) {
-    world.singularityStarArk = world.singularityHolders.starArk ?? world.singularityStarArk ?? null;
-    world.singularityHolders.starArk = world.singularityStarArk;
+    world.singularityHolders.starArk = world.singularityHolders.starArk ?? null;
     return;
   }
   const agi = world.singularityHolders.agi ?? gs.singularityAgi ?? null;
   const sh = world.singularityHolders.superhuman ?? gs.singularitySuperhuman ?? null;
-  const star = world.singularityStarArk ?? world.singularityHolders.starArk ?? gs.singularityStarArk ?? null;
+  const star = world.singularityHolders.starArk ?? gs.singularityStarArk ?? null;
   world.singularityHolders.agi = agi;
   world.singularityHolders.superhuman = sh;
   world.singularityHolders.starArk = star;
-  world.singularityStarArk = star;
   gs.singularityAgi = agi;
   gs.singularitySuperhuman = sh;
   gs.singularityStarArk = star;
@@ -276,8 +305,8 @@ function pushNationMacroToGeo(world, n, gn) {
  * Mirror geopolitical state from `world.geoState` onto `world.nations` and top-level `world` aliases.
  * @param {object} world
  */
-export function syncGeoToWorld(world) {
-  const gs = world?.geoState;
+function syncGeoToWorld(world) {
+  const gs = getWorldGeoInternal(world);
   if (!gs || !world?.nations) return;
 
   for (let i = 0; i < gs.nations.length; i += 1) {
@@ -289,6 +318,7 @@ export function syncGeoToWorld(world) {
     wn.overlordIdx = Number.isInteger(gn.overlordIdx) ? gn.overlordIdx : -1;
     wn.overlordIso3 = wn.overlordIdx >= 0 ? (gs.nations[wn.overlordIdx]?.iso3 ?? null) : null;
     wn.vassalLoyalty = round2(Number(gn.vassalLoyalty ?? 68));
+    wn.vassalRevoltStreak = Number(gn.vassalRevoltStreak ?? 0);
     wn.vassalCount = countActiveVassals(gs, gn.idx);
     wn.army = round2(clamp(gn.army ?? wn.army ?? 30, 0, 100));
     wn.navy = round2(clamp(gn.navy ?? wn.navy ?? 0, 0, 100));
@@ -315,19 +345,22 @@ export function syncGeoToWorld(world) {
   world.blocs = gs.blocs;
   world.blocOrder = gs.blocOrder;
   world.blocRank1Changes = gs.blocRank1Changes;
+  world.totalUsurpations = Number(gs.totalUsurpations ?? 0);
+  world.customBlocsCreated = Number(gs.customBlocsCreated ?? 0);
+  world.totalCoups = Number(gs.totalCoups ?? 0);
+  world.totalStrikes = Number(gs.totalStrikes ?? 0);
   if (!world.singularityHolders) {
     world.singularityHolders = { agi: null, superhuman: null, starArk: null };
   }
   world.singularityHolders.agi = gs.singularityAgi ?? null;
   world.singularityHolders.superhuman = gs.singularitySuperhuman ?? null;
   world.singularityHolders.starArk = gs.singularityStarArk ?? null;
-  world.singularityStarArk = gs.singularityStarArk ?? null;
 }
 
 export function refreshRankings(world) {
   const list = getNationList(world);
   const year = Number(world.year ?? 2000);
-  const gs = world.geoState;
+  const gs = syncPublicInputsToGeo(world);
 
   if (gs && Array.isArray(gs.nations) && gs.nations.length === 193) {
     syncSingularityHolders(world);
@@ -449,14 +482,14 @@ export function refreshRankings(world) {
  * @param {object} world
  * @param {string} iso3
  */
-export function releaseSingularityIfHeld(world, iso3) {
+function releaseSingularityIfHeld(world, iso3) {
   if (!world || !iso3) return;
+  const gs = syncPublicInputsToGeo(world);
   const holders = world.singularityHolders;
   if (holders) {
     if (holders.agi === iso3) holders.agi = null;
     if (holders.superhuman === iso3) holders.superhuman = null;
   }
-  const gs = world.geoState;
   if (gs) {
     if (gs.singularityAgi === iso3) gs.singularityAgi = null;
     if (gs.singularitySuperhuman === iso3) gs.singularitySuperhuman = null;
@@ -500,7 +533,7 @@ export function claimSingularityBonus(world, iso3, track, mult = SINGULARITY_POW
     world.singularityHolders = { agi: null, superhuman: null, starArk: null };
   }
 
-  const gs = world.geoState;
+  const gs = syncPublicInputsToGeo(world);
   const geoProp = track === 'agi' ? 'singularityAgi' : 'singularitySuperhuman';
   const currentHolderIso = world.singularityHolders[track] ?? gs?.[geoProp] ?? null;
   if (currentHolderIso) {
@@ -541,12 +574,11 @@ export function claimSingularityBonus(world, iso3, track, mult = SINGULARITY_POW
 export function getWorldCtx(world, iso3) {
   const n = world?.nations?.[iso3];
   const year = Number(world?.year ?? 2000);
-  const gs = world?.geoState ?? null;
+  const gs = syncPublicInputsToGeo(world);
   return {
     year,
     era: world?.era ?? getEra(year),
     world,
-    geoState: gs,
     blocs: world?.blocs ?? gs?.blocs ?? {},
     blocOrder: world?.blocOrder ?? gs?.blocOrder ?? [],
     blocRankings: world?.blocRankings ?? [],
@@ -562,7 +594,6 @@ export function getWorldCtx(world, iso3) {
     powerRanks: world?.powerRanks || [],
     prosperityRanks: world?.prosperityRanks || [],
     singularityHolders: world?.singularityHolders || { agi: null, superhuman: null, starArk: null },
-    singularityStarArk: world?.singularityStarArk ?? world?.singularityHolders?.starArk ?? gs?.singularityStarArk ?? null,
     annexed: false,
     nuked: Boolean(n?.status === 'nuked'),
     worldStatus: n?.status === 'fallen' ? 'dissolved' : (n?.status ?? 'active'),
@@ -571,6 +602,527 @@ export function getWorldCtx(world, iso3) {
 }
 
 export const WORLD_LOG_LIMIT = 240;
+
+function buildVictoryGeoArg(world) {
+  if (!isWorld(world)) return null;
+  const gs = syncPublicInputsToGeo(world);
+  if (!gs) return null;
+  const holders = world.singularityHolders || {};
+  return {
+    ...gs,
+    bottom50PopIso3: BOTTOM_50_POP_ISO3,
+    powerRanks: Array.isArray(world.powerRanks) && world.powerRanks.length > 0 ? world.powerRanks : undefined,
+    prosperityRanks: Array.isArray(world.prosperityRanks) && world.prosperityRanks.length > 0 ? world.prosperityRanks : undefined,
+    singularityHolders: holders,
+    singularityAgi: gs.singularityAgi ?? holders.agi ?? null,
+    singularitySuperhuman: gs.singularitySuperhuman ?? holders.superhuman ?? null,
+    singularityStarArk: gs.singularityStarArk ?? holders.starArk ?? null,
+    blocRankings: Array.isArray(world.blocRankings) ? world.blocRankings : undefined,
+  };
+}
+
+export function evaluateVictoryFor(world, st, opts = {}) {
+  const cardMods = opts?.cardMods ?? deriveCardMods(st?.ownedCards || []);
+  const acc = opts?.acc ?? st?.victoryAcc ?? null;
+  return evaluateVictory(st, acc, cardMods, buildVictoryGeoArg(world));
+}
+
+export function evaluateEndingFor(world, st, opts = {}) {
+  const geoArg = isWorld(world) ? buildVictoryGeoArg(world) : { bottom50PopIso3: BOTTOM_50_POP_ISO3 };
+  return evaluateEnding(st, geoArg, opts);
+}
+
+export function singularityUnlockFor(world, st, cardMods) {
+  const geoArg = isWorld(world)
+    ? buildVictoryGeoArg(world)
+    : (world && typeof world === 'object' ? world : null);
+  return checkPlayerSingularityUnlock(st, geoArg, cardMods);
+}
+
+export function previewStrategicAction(world, st, actionId, payload = {}, cardMods = null) {
+  if (!isWorld(world) || !st || st.dead) {
+    return {
+      ok: false,
+      reasonKey: 'action.reason.invalid_state',
+      cost: { treasury: 0, pc: 0, swiss: 0, debt: 0 },
+      warnings: [],
+      previewProb: null,
+      modeOptions: [],
+      summitMode: null,
+    };
+  }
+  const gs = syncPublicInputsToGeo(world);
+  if (!gs) {
+    return {
+      ok: false,
+      reasonKey: 'action.reason.invalid_state',
+      cost: { treasury: 0, pc: 0, swiss: 0, debt: 0 },
+      warnings: [],
+      previewProb: null,
+      modeOptions: [],
+      summitMode: null,
+    };
+  }
+  return geoCanExecuteStrategicAction(
+    actionId,
+    st,
+    gs,
+    payload,
+    cardMods ?? deriveCardMods(st.ownedCards || []),
+  );
+}
+
+export function executeStrategicAction(world, st, actionId, payload = {}, rng, cardMods = null) {
+  if (!isWorld(world) || !st || st.dead) {
+    return {
+      ok: false,
+      reasonKey: 'action.reason.invalid_state',
+      outcome: 'rejected',
+      logKey: null,
+      logVars: {},
+      deltas: {},
+      playerNuked: false,
+    };
+  }
+  const gs = syncPublicInputsToGeo(world);
+  if (!gs) {
+    return {
+      ok: false,
+      reasonKey: 'action.reason.invalid_state',
+      outcome: 'rejected',
+      logKey: null,
+      logVars: {},
+      deltas: {},
+      playerNuked: false,
+    };
+  }
+  const year = Number(st.year ?? world.year ?? 2000);
+  const onNews = createWorldNewsHandler(world, year);
+  const res = geoExecuteStrategicAction(
+    actionId,
+    st,
+    gs,
+    payload,
+    rng,
+    onNews,
+    cardMods ?? deriveCardMods(st.ownedCards || []),
+  );
+  if (!res.ok) return res;
+  if (res.playerNuked) {
+    st.dead = true;
+    st.deathReason = 'nuked';
+  }
+  syncGeoToWorld(world);
+  return res;
+}
+
+export function draftContextFor(world, st) {
+  const geo = getWorldGeo();
+  const iso3 = st?.iso3;
+  const pIdx = iso3 && geo.idxByIso3[iso3] !== undefined ? geo.idxByIso3[iso3] : -1;
+  const meta = pIdx >= 0 ? geo.countries[pIdx] : null;
+  const gs = isWorld(world) ? syncPublicInputsToGeo(world) : null;
+  const gn = gs && pIdx >= 0 ? gs.nations?.[pIdx] : null;
+  const isCoastal = gs && pIdx >= 0
+    ? hasCoastalAccess(gs, pIdx)
+    : Boolean(meta ? meta.isCoastal : !(st?.resourceTag || []).includes('landlocked'));
+  const isIsland = Boolean(meta ? meta.isIsland : (st?.resourceTag || []).includes('island'));
+  const blocId = gn?.blocId ?? st?.blocId ?? null;
+  const bloc = blocId && gs?.blocs?.[blocId]?.active ? gs.blocs[blocId] : null;
+  return {
+    isCoastal,
+    hasCoastalAccess: isCoastal,
+    isIsland,
+    isLandlocked: !isCoastal,
+    pIdx,
+    blocId,
+    bloc,
+    inTop2Bloc: Boolean(bloc && Number(bloc.rank) > 0 && Number(bloc.rank) <= 2),
+    isBlocLeader: Boolean(bloc && pIdx >= 0 && bloc.leaderIdx === pIdx),
+    isVassal: Boolean(gn ? gn.overlordIdx >= 0 : st?.overlordIso3),
+  };
+}
+
+export function resolveBlocFounder(world, st, choice, rng, opts = {}) {
+  const ctx = draftContextFor(world, st);
+  if (choice === 'stay') {
+    if (ctx.bloc && typeof ctx.bloc === 'object') {
+      ctx.bloc.cohesion = clamp(Number(ctx.bloc.cohesion ?? 0) + 6, 0, 100);
+    }
+    if (isWorld(world)) syncGeoToWorld(world);
+    return { ok: true, reason: null, blocId: ctx.blocId };
+  }
+  if (choice !== 'found') {
+    return { ok: false, reason: 'invalid_choice', blocId: ctx.blocId };
+  }
+  if (!isWorld(world) || ctx.pIdx < 0) {
+    return { ok: false, reason: 'invalid_world', blocId: ctx.blocId };
+  }
+  const gs = syncPublicInputsToGeo(world);
+  const year = Number(st?.year ?? world.year ?? 2000);
+  const onNews = createWorldNewsHandler(world, year);
+  const bid = foundNewBloc(gs, ctx.pIdx, rng, {
+    ...(opts?.force ? { force: true } : {}),
+    onNews,
+    year,
+  });
+  if (bid) {
+    st.customBlocFounded = true;
+    st.blocId = bid;
+  }
+  syncGeoToWorld(world);
+  return { ok: Boolean(bid), reason: bid ? null : 'found_bloc_failed', blocId: bid ?? ctx.blocId };
+}
+
+export function reachabilityFor(world, iso3, extraHops = 0, forces = null) {
+  const empty = {
+    navyIso3: new Set(),
+    army1Iso3: new Set(),
+    army2Iso3: new Set(),
+    armyIso3: new Set(),
+    allyIso3: new Set(),
+    navyMode: 'none',
+    portBorrowed: false,
+    hasData: false,
+  };
+  if (!isWorld(world)) return empty;
+  const gs = syncPublicInputsToGeo(world);
+  const iso = iso3 || world.playerIso3 || null;
+  if (!gs || !Array.isArray(gs.nations) || !iso) return empty;
+
+  const geo = getWorldGeo();
+  const idx = geo.idxByIso3?.[iso];
+  if (!Number.isInteger(idx) || !gs.nations[idx] || gs.nations[idx].status !== 'active') return empty;
+
+  const gp = SIM_BALANCE.geopolitics || {};
+  const pn = gs.nations[idx];
+  const isCoastal = Boolean(geo.countries[idx]?.isCoastal);
+  const coastalAccess = hasCoastalAccess(gs, idx);
+  const portBorrowed = !isCoastal && coastalAccess;
+  const liveNavy = forces && Number.isFinite(Number(forces.navy)) ? Number(forces.navy) : Number(pn.navy ?? 0);
+  const liveArmy = forces && Number.isFinite(Number(forces.army)) ? Number(forces.army) : Number(pn.army ?? 0);
+  const effNavy = isCoastal ? liveNavy : Math.min(liveNavy, 46);
+  const blueThresh = Number(gp.NAVY_BLUEWATER_THRESHOLD ?? 55);
+  const regThresh = Number(gp.NAVY_REGIONAL_THRESHOLD ?? 38);
+
+  let navyMode = 'none';
+  if (coastalAccess && effNavy >= blueThresh) navyMode = 'bluewater';
+  else if (coastalAccess && effNavy >= regThresh) navyMode = 'regional';
+
+  const navyIdx = getNavyReachable(gs, idx, forces ? liveNavy : null);
+  const army1Idx = getArmyReachable(gs, idx, 0, forces ? liveArmy : 0, true);
+  const armyAllIdx = getArmyReachable(gs, idx, extraHops, forces ? liveArmy : null);
+
+  const navyIso3 = new Set();
+  const army1Iso3 = new Set();
+  const army2Iso3 = new Set();
+  const armyIso3 = new Set();
+  const allyIso3 = new Set();
+
+  const markAlly = (ti, tIso) => {
+    if (isSameBlocOrVassal(gs, idx, ti)) allyIso3.add(tIso);
+  };
+
+  for (const ti of navyIdx) {
+    const tIso = gs.nations[ti]?.iso3;
+    if (!tIso) continue;
+    navyIso3.add(tIso);
+    markAlly(ti, tIso);
+  }
+  for (const ti of army1Idx) {
+    const tIso = gs.nations[ti]?.iso3;
+    if (!tIso) continue;
+    army1Iso3.add(tIso);
+    armyIso3.add(tIso);
+    markAlly(ti, tIso);
+  }
+  for (const ti of armyAllIdx) {
+    const tIso = gs.nations[ti]?.iso3;
+    if (!tIso) continue;
+    armyIso3.add(tIso);
+    if (!army1Iso3.has(tIso)) army2Iso3.add(tIso);
+    markAlly(ti, tIso);
+  }
+
+  return {
+    navyIso3,
+    army1Iso3,
+    army2Iso3,
+    armyIso3,
+    allyIso3,
+    navyMode,
+    portBorrowed,
+    hasData: true,
+  };
+}
+
+export function legalTargetsFor(world, st, actionId, opts = {}) {
+  if (!isWorld(world) || !st || (actionId !== 'military_strike' && actionId !== 'coup_vassal')) return [];
+  const gs = syncPublicInputsToGeo(world);
+  if (!gs || !Array.isArray(gs.nations)) return [];
+  const geo = getWorldGeo();
+  const pIdx = geo.idxByIso3[st.iso3];
+  if (pIdx === undefined || pIdx < 0 || !gs.nations[pIdx]) return [];
+  const pn = gs.nations[pIdx];
+  if (pn.status !== 'active') return [];
+
+  const cardMods = opts.cardMods || deriveCardMods(st.ownedCards || []);
+  const mods = cardMods?.mods || {};
+  const liveNavy = Number(st.navy ?? pn.navy ?? 0);
+  const liveArmy = Number(st.army ?? pn.army ?? 0);
+  const extraHops = Math.max(0, Math.trunc(Number(mods.land_hops || 0)));
+
+  let navySet = null;
+  let armySet = null;
+  let armyOneHop = null;
+  if (actionId === 'military_strike') {
+    navySet = hasCoastalAccess(gs, pIdx) ? getNavyReachable(gs, pIdx, liveNavy) : new Set();
+    armySet = getArmyReachable(gs, pIdx, extraHops, liveArmy, true);
+    armyOneHop = getArmyReachable(gs, pIdx, 0, 0, true);
+  }
+
+  const out = [];
+  for (let i = 0; i < gs.nations.length; i += 1) {
+    if (i === pIdx) continue;
+    const tn = gs.nations[i];
+    if (!tn) continue;
+    const meta = geo.countries[i];
+    const iso3 = tn.iso3 || meta?.iso3 || '';
+    const iso2 = (COUNTRIES_BY_ISO3[iso3]?.iso2 || meta?.iso2 || 'un').toLowerCase();
+    const sameBlocOrVassal = isSameBlocOrVassal(gs, pIdx, i);
+    const createsCycle = wouldCreateCycle(gs, pIdx, i);
+    const modeOptions = [];
+    if (actionId === 'military_strike') {
+      if (navySet.has(i)) modeOptions.push('navy');
+      if (armySet.has(i)) modeOptions.push('army');
+    }
+    const chosenMode = actionId === 'military_strike' && modeOptions.length > 0
+      ? (opts.mode && modeOptions.includes(opts.mode)
+        ? opts.mode
+        : (modeOptions.includes('navy') && (!modeOptions.includes('army') || liveNavy >= liveArmy) ? 'navy' : 'army'))
+      : null;
+
+    let check = null;
+    if (!opts.skipCheck && (actionId === 'coup_vassal' || modeOptions.length > 0)) {
+      const payload = actionId === 'military_strike'
+        ? { targetIso3: iso3, mode: chosenMode }
+        : { targetIso3: iso3, payWith: opts.payWith === 'treasury' ? 'treasury' : 'swiss' };
+      check = geoCanExecuteStrategicAction(actionId, st, gs, payload, cardMods);
+    }
+    const probPct = check && Number.isFinite(check.previewProb) ? Math.round(check.previewProb * 100) : null;
+    const blocId = tn.blocId ?? null;
+    const bloc = blocId ? (gs.blocs?.[blocId] ?? null) : null;
+    const overlordIso3 = tn.overlordIdx >= 0 ? (gs.nations[tn.overlordIdx]?.iso3 ?? null) : null;
+
+    out.push({
+      idx: i,
+      iso3,
+      iso2,
+      status: tn.status,
+      hasNukes: Boolean(tn.hasNukes),
+      isPlayer: Boolean(tn.isPlayer),
+      powerRank: Number(tn.powerRank || meta?.initPowerRank || 193),
+      powerScore: Number(tn.powerScore ?? 0),
+      stability: Number(tn.stability ?? 0),
+      intel: Number(tn.intel ?? 0),
+      vassalLoyalty: Number(tn.vassalLoyalty ?? 0),
+      overlordIdx: Number.isInteger(tn.overlordIdx) ? tn.overlordIdx : -1,
+      overlordIso3,
+      blocId,
+      bloc,
+      sameBlocOrVassal,
+      createsCycle,
+      modeOptions,
+      armyOneHop: Boolean(armyOneHop && armyOneHop.has(i)),
+      chosenMode,
+      probPct,
+      warnings: check?.warnings || [],
+      check,
+    });
+  }
+  return out;
+}
+
+let cachedLandComponents = null;
+
+export function getLandComponents() {
+  if (cachedLandComponents) return cachedLandComponents;
+  const geo = getWorldGeo();
+  const n = geo.countries.length;
+  const comp = new Int16Array(n);
+  comp.fill(-1);
+  let nextComp = 0;
+  const queue = [];
+  for (let i = 0; i < n; i += 1) {
+    if (comp[i] >= 0 || geo.countries[i].isIsland || geo.countries[i].supercontinent === 'oceania') {
+      continue;
+    }
+    const cid = nextComp++;
+    comp[i] = cid;
+    queue.length = 0;
+    queue.push(i);
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      const nbs = geo.landNeighbors[cur];
+      for (let j = 0; j < nbs.length; j += 1) {
+        const nb = nbs[j];
+        if (comp[nb] >= 0 || geo.countries[nb].isIsland) continue;
+        comp[nb] = cid;
+        queue.push(nb);
+      }
+    }
+  }
+  cachedLandComponents = comp;
+  return comp;
+}
+
+function strictContiguousLandBfs(geoState, attIdx, extraHops = 0, armyOverride = null, ignoreNationBonus = false, excludeVassalIdx = -1) {
+  const out = new Set();
+  const geo = getWorldGeo();
+  const attMeta = geo.countries[attIdx];
+  const attNation = geoState.nations[attIdx];
+  if (!attMeta || !attNation || attNation.status !== 'active' || attMeta.isIsland) {
+    return out;
+  }
+  const rawArmy = armyOverride !== null ? Number(armyOverride) : Number(attNation.army);
+  const nationBonus = ignoreNationBonus ? 0 : Math.max(0, Math.trunc(Number(attNation.landHopsBonus || 0)));
+  const maxHops = 1
+    + (rawArmy >= SIM_BALANCE.geopolitics.ARMY_TWO_HOP_THRESHOLD ? 1 : 0)
+    + Math.max(0, Math.trunc(Number(extraHops || 0)))
+    + nationBonus;
+
+  const owned = new Set();
+  for (const vi of geoState.vassalsOf[attIdx] || []) {
+    if (vi === excludeVassalIdx) continue;
+    if (geoState.nations[vi]?.status === 'active') owned.add(vi);
+  }
+
+  const best = new Int16Array(geo.countries.length);
+  best.fill(999);
+  best[attIdx] = 0;
+  const qNode = [attIdx];
+  const qDist = [0];
+  let head = 0;
+  while (head < qNode.length) {
+    const cur = qNode[head];
+    const dist = qDist[head];
+    head += 1;
+    if (dist >= maxHops) continue;
+    const nbs = geo.landNeighbors[cur];
+    for (let i = 0; i < nbs.length; i += 1) {
+      const nb = nbs[i];
+      const nbMeta = geo.countries[nb];
+      if (nb === attIdx || !nbMeta || nbMeta.isIsland) continue;
+      if (nbMeta.supercontinent !== attMeta.supercontinent) continue;
+      if (geoState.nations[nb]?.status !== 'active') continue;
+      const isOwned = owned.has(nb);
+      const nd = dist + (isOwned ? 0 : 1);
+      if (nd <= maxHops && nd < best[nb]) {
+        best[nb] = nd;
+        if (!isOwned) out.add(nb);
+        qNode.push(nb);
+        qDist.push(nd);
+      }
+    }
+  }
+  return out;
+}
+
+export function countVassalCycles(world) {
+  if (!isWorld(world)) return 0;
+  const geoState = syncPublicInputsToGeo(world);
+  if (!geoState) return 0;
+  const n = geoState.nations.length;
+  const state = new Uint8Array(n); // 0=unvisited, 1=visiting, 2=done
+  let cycles = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (state[i] !== 0) continue;
+    let cur = i;
+    const trail = [];
+    while (cur >= 0 && cur < n && state[cur] === 0) {
+      state[cur] = 1;
+      trail.push(cur);
+      cur = Number.isInteger(geoState.nations[cur]?.overlordIdx)
+        ? geoState.nations[cur].overlordIdx
+        : -1;
+    }
+    if (cur >= 0 && cur < n && state[cur] === 1) {
+      cycles += 1;
+    }
+    for (let k = 0; k < trail.length; k += 1) {
+      state[trail[k]] = 2;
+    }
+  }
+  return cycles;
+}
+
+export function auditArmyContiguity(world, iso3, extraHops = 0, army = null, targetIso3 = null) {
+  if (!isWorld(world)) return { violations: 0, checkedNations: 0 };
+  const geoState = syncPublicInputsToGeo(world);
+  if (!geoState) return { violations: 0, checkedNations: 0 };
+  const geo = getWorldGeo();
+  const playerIdx = geo.idxByIso3[iso3];
+  if (!Number.isInteger(playerIdx) || playerIdx < 0) {
+    return { violations: 0, checkedNations: 0 };
+  }
+  const comps = getLandComponents();
+
+  if (targetIso3 !== null && targetIso3 !== undefined) {
+    const targetIdx = geo.idxByIso3[targetIso3];
+    if (!Number.isInteger(targetIdx) || targetIdx < 0) {
+      return { violations: 1, checkedNations: 1 };
+    }
+    const oracle = strictContiguousLandBfs(geoState, playerIdx, extraHops, army, true, targetIdx);
+    const bad = Boolean(
+      geo.countries[playerIdx].isIsland
+      || geo.countries[targetIdx].isIsland
+      || comps[playerIdx] < 0
+      || comps[playerIdx] !== comps[targetIdx]
+      || !oracle.has(targetIdx),
+    );
+    return { violations: bad ? 1 : 0, checkedNations: 1 };
+  }
+
+  let violations = 0;
+  let checkedNations = 0;
+
+  const pGot = getArmyReachable(geoState, playerIdx, extraHops, army, true);
+  const pOracle = strictContiguousLandBfs(geoState, playerIdx, extraHops, army, true);
+  checkedNations += 1;
+  for (const ti of pGot) {
+    if (!pOracle.has(ti) || geo.countries[ti].isIsland || comps[playerIdx] < 0 || comps[ti] !== comps[playerIdx]) {
+      violations += 1;
+    }
+  }
+
+  for (let i = 0; i < geoState.nations.length; i += 1) {
+    if (i === playerIdx) continue;
+    const n = geoState.nations[i];
+    if (!n || n.status !== 'active') continue;
+    const vlist = geoState.vassalsOf[i];
+    if (!vlist || vlist.length === 0) continue;
+    let hasOverseas = false;
+    for (let k = 0; k < vlist.length; k += 1) {
+      const vi = vlist[k];
+      if (geoState.nations[vi]?.status !== 'active') continue;
+      if (geo.countries[i].isIsland || geo.countries[vi].isIsland || comps[i] !== comps[vi]) {
+        hasOverseas = true;
+        break;
+      }
+    }
+    if (!hasOverseas) continue;
+    checkedNations += 1;
+    const got = getArmyReachable(geoState, i, 0);
+    const oracle = strictContiguousLandBfs(geoState, i, 0);
+    for (const ti of got) {
+      if (!oracle.has(ti) || geo.countries[ti].isIsland || comps[i] < 0 || comps[ti] !== comps[i]) {
+        violations += 1;
+      }
+    }
+  }
+  return { violations, checkedNations };
+}
 
 /**
  * Append a plain serializable event entry to world.worldLog and cap length at WORLD_LOG_LIMIT.
@@ -719,12 +1271,14 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
     era: 1,
     seed,
     nations,
-    geoState,
     blocs: geoState.blocs,
     blocOrder: geoState.blocOrder,
     blocRankings: [],
     blocRank1Changes: geoState.blocRank1Changes,
-    singularityStarArk: geoState.singularityStarArk,
+    totalUsurpations: Number(geoState.totalUsurpations ?? 0),
+    customBlocsCreated: Number(geoState.customBlocsCreated ?? 0),
+    totalCoups: Number(geoState.totalCoups ?? 0),
+    totalStrikes: Number(geoState.totalStrikes ?? 0),
     powerRanks: [],
     prosperityRanks: [],
     powerRankMap: {},
@@ -744,20 +1298,8 @@ export function createWorldState(playerIso3 = null, rng, opts = {}) {
     },
   };
 
-  Object.defineProperty(world, '_nationList', {
-    value: nationList,
-    enumerable: false,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(world, '_rng', {
-    value: safeRng,
-    enumerable: false,
-    writable: true,
-    configurable: true,
-  });
-
-  world.getWorldCtx = (iso3) => getWorldCtx(world, iso3);
+  WORLD_PRIVATES.set(world, { geo: geoState, rng: safeRng, nationList });
+  bindWorldGeo(world, geoState);
 
   refreshRankings(world);
   for (let i = 0; i < nationList.length; i += 1) {
@@ -828,6 +1370,7 @@ export function applyPendingPeerSync(st, n, frontierPerCapitaOrWorld = 0) {
 
 export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim = true) {
   if (!st || !n) return;
+  syncPublicInputsToGeo(world);
   const evalYear = Number(world.year ?? 2000);
   if (!(st.wonders instanceof Set)) {
     st.wonders = new Set(Array.isArray(st.wonders) ? st.wonders : []);
@@ -859,7 +1402,7 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
   n.hasNukes = Boolean(st.hasNukes);
   n.nukeStatus = st.nukeStatus || (n.hasNukes ? 'declared' : 'none');
 
-  const gs = world.geoState;
+  const gs = getWorldGeoInternal(world);
   const geo = gs ? getWorldGeo() : null;
   const idx = geo && geo.idxByIso3[n.iso3] !== undefined ? geo.idxByIso3[n.iso3] : -1;
   const gn = gs && idx >= 0 ? gs.nations?.[idx] ?? null : null;
@@ -906,11 +1449,9 @@ export function syncCountryStateIntoNation(world, st, n, allowSingularityClaim =
   // Unique 3rd singularity milestone: star_ark
   if (
     n.hasStarArk
-    && world.singularityStarArk == null
     && world.singularityHolders.starArk == null
     && (!gs || gs.singularityStarArk == null)
   ) {
-    world.singularityStarArk = n.iso3;
     world.singularityHolders.starArk = n.iso3;
     if (gs) gs.singularityStarArk = n.iso3;
   }
@@ -1040,8 +1581,9 @@ function stepAiNationMetricsAndMacro(world, n, gn, evalYear, era, frontierPerCap
   const geo = getWorldGeo();
   const idx = geo.idxByIso3[n.iso3];
   const meta = Number.isInteger(idx) ? geo.countries[idx] : null;
-  const coastalPort = world.geoState && Number.isInteger(idx)
-    ? hasCoastalAccess(world.geoState, idx)
+  const gs = getWorldGeoInternal(world);
+  const coastalPort = gs && Number.isInteger(idx)
+    ? hasCoastalAccess(gs, idx)
     : Boolean(meta?.isCoastal);
 
   n.army = round2(clamp((n.army ?? 30) + (n.military - (n.army ?? 30)) * 0.05 + rng.float(-0.4, 0.5), 5, 100));
@@ -1117,7 +1659,7 @@ function stepAiNationMetricsAndMacro(world, n, gn, evalYear, era, frontierPerCap
 }
 
 function lockEra1HistoricalAnchors(world, nationList, playerIso3, evalYear) {
-  const gs = world.geoState;
+  const gs = getWorldGeoInternal(world);
   const geo = gs ? getWorldGeo() : null;
   for (let i = 0; i < nationList.length; i += 1) {
     const n = nationList[i];
@@ -1145,6 +1687,83 @@ function lockEra1HistoricalAnchors(world, nationList, playerIso3, evalYear) {
   }
 }
 
+export function snapshotWorld(world) {
+  if (!world) return null;
+  const priv = WORLD_PRIVATES.get(world);
+  const gs = syncPublicInputsToGeo(world);
+  const rngState = typeof priv?.rng?.getState === 'function' ? priv.rng.getState() : undefined;
+  const copy = {
+    ...world,
+    ...(gs ? { geoState: gs } : {}),
+    ...(rngState !== undefined ? { _rngState: rngState } : {}),
+  };
+  return structuredClone(copy);
+}
+
+export function restoreWorld(snapshot, playerIso3, rngSeed) {
+  const w = structuredClone(snapshot);
+  if (!Array.isArray(w.worldLog)) {
+    w.worldLog = [];
+  }
+  if (!w._alertFlags || typeof w._alertFlags !== 'object') {
+    w._alertFlags = { doomsday50: false, doomsday75: false, nuclearWinter20: false };
+  }
+  const savedRngState = Number.isFinite(w._rngState) ? w._rngState : null;
+  let geoState = null;
+  if (w.geoState && typeof w.geoState === 'object') {
+    geoState = restoreGeoState(w.geoState);
+    if (!w.singularityHolders || typeof w.singularityHolders !== 'object') {
+      w.singularityHolders = {
+        agi: geoState.singularityAgi ?? null,
+        superhuman: geoState.singularitySuperhuman ?? null,
+        starArk: geoState.singularityStarArk ?? w.singularityStarArk ?? null,
+      };
+    } else if (w.singularityHolders.starArk === undefined) {
+      w.singularityHolders.starArk = geoState.singularityStarArk ?? w.singularityStarArk ?? null;
+    }
+    for (let i = 0; i < geoState.nations.length; i += 1) {
+      geoState.nations[i].isPlayer = false;
+    }
+  }
+  delete w.geoState;
+  delete w._nationList;
+  delete w._rng;
+  delete w._rngState;
+  delete w.getWorldCtx;
+  delete w.singularityStarArk;
+  const nationList = COUNTRIES_193.map((c) => w.nations[c.iso3]).filter(Boolean);
+  for (const n of nationList) {
+    n.isPlayer = false;
+  }
+  const rng = rngSeed !== undefined
+    ? makeRng(rngSeed || w.seed || 1)
+    : makeRng(w.seed || 1);
+  if (rngSeed === undefined && savedRngState !== null) {
+    rng.setState(savedRngState);
+  }
+  const targetPlayerIso3 = playerIso3 ?? w.playerIso3;
+  if (targetPlayerIso3 && w.nations?.[targetPlayerIso3]) {
+    w.playerIso3 = targetPlayerIso3;
+    w.nations[targetPlayerIso3].isPlayer = true;
+    w.nations[targetPlayerIso3].isPeer = false;
+    w.nations[targetPlayerIso3].status = 'active';
+    if (geoState) {
+      const pIdx = getWorldGeo().idxByIso3[targetPlayerIso3];
+      if (Number.isInteger(pIdx) && geoState.nations[pIdx]) {
+        geoState.nations[pIdx].isPlayer = true;
+        geoState.nations[pIdx].status = 'active';
+      }
+    }
+  }
+  WORLD_PRIVATES.set(w, { geo: geoState, rng, nationList });
+  if (geoState) {
+    bindWorldGeo(w, geoState);
+    syncPublicInputsToGeo(w);
+    syncGeoToWorld(w);
+  }
+  return w;
+}
+
 /**
  * Advance the 193-nation world simulation by 1 year (zero annexation).
  * @param {object} world
@@ -1167,6 +1786,7 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
       nuclearWinter20: false,
     };
   }
+  const priv = WORLD_PRIVATES.get(world);
   const nationList = getNationList(world);
   world.year = Number(world.year ?? 2000) + 1;
   const evalYear = world.year;
@@ -1174,16 +1794,22 @@ export function stepWorldYear(world, playerSt = null, peerSet = null, rng = null
 
   const stepRng = rng && typeof rng.chance === 'function'
     ? rng
-    : (world._rng || makeRng((Number(world.seed ?? 1) ^ Math.imul(evalYear, 2654435761)) >>> 0));
+    : (priv?.rng || makeRng((Number(world.seed ?? 1) ^ Math.imul(evalYear, 2654435761)) >>> 0));
 
   // Ensure geoState exists for legacy snapshots
-  if (!world.geoState) {
-    world.geoState = initGeoWorld(world.nations, makeRng(stepRng.int(1, 0x7FFFFFFF)));
-    world.blocs = world.geoState.blocs;
-    world.blocOrder = world.geoState.blocOrder;
-    world.blocRank1Changes = world.geoState.blocRank1Changes;
+  let gs = syncPublicInputsToGeo(world);
+  if (!gs) {
+    gs = initGeoWorld(world.nations, makeRng(stepRng.int(1, 0x7FFFFFFF)));
+    world.blocs = gs.blocs;
+    world.blocOrder = gs.blocOrder;
+    world.blocRank1Changes = gs.blocRank1Changes;
+    if (priv) {
+      priv.geo = gs;
+    } else {
+      WORLD_PRIVATES.set(world, { geo: gs, rng: stepRng, nationList });
+    }
+    bindWorldGeo(world, gs);
   }
-  const gs = world.geoState;
   const geo = getWorldGeo();
   const onNews = createWorldNewsHandler(world, evalYear);
 

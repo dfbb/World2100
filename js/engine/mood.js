@@ -3,26 +3,10 @@
  * Strictly logic-only: all display text uses i18n reasonKey identifiers.
  */
 
+import { MOOD_KEYS, num, clamp } from '../data/contracts.js';
 import { ANNUAL_REVENUE_BASE, DEBT_BANKRUPTCY_RATIO, LIBERTY_REDLINE } from './sim.js';
 
-export const MOOD_KEYS = Object.freeze([
-  'happy',
-  'ecstatic',
-  'rich_smug',
-  'calm',
-  'slacking',
-  'nervous',
-  'confused',
-  'clown',
-  'angry',
-  'riot',
-  'sad',
-  'crash_shock',
-  'sick_mask',
-  'radiation',
-  'hyped_tech',
-  'scheme',
-]);
+export { MOOD_KEYS };
 
 // Emotional spectrum order used to cluster the 10x10 public grid cleanly.
 const PUBLIC_SPECTRUM = Object.freeze([
@@ -40,15 +24,6 @@ const PUBLIC_SPECTRUM = Object.freeze([
 ]);
 
 const SPECTRUM_INDEX = new Map(PUBLIC_SPECTRUM.map((entry, idx) => [entry.mood, idx]));
-
-function num(val, fallback = 0) {
-  const n = Number(val);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function clamp(val, min, max) {
-  return Math.min(max, Math.max(min, num(val, min)));
-}
 
 function hasEntry(collection, key) {
   if (!collection) return false;
@@ -264,7 +239,7 @@ function evalBrokerMood(ctx) {
   if (ctx.swissFund >= 50) {
     return { mood: 'rich_smug', reasonKey: 'mood.reason.broker.offshore_flush' };
   }
-  if (ctx.swissFund >= 30 || (ctx.policies.secretProject && ctx.policies.secretProject !== 'none')) {
+  if (ctx.swissFund >= 30) {
     return { mood: 'scheme', reasonKey: 'mood.reason.broker.shadow_deals' };
   }
   if (ctx.swissFund < 5) {

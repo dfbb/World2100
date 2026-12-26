@@ -16,10 +16,11 @@ import { createCountryState } from '../js/engine/sim.js';
 import { makeRng } from '../js/rng.js';
 import {
   ATLAS_KEY_SETS,
+  METRIC_KEYS,
   OFFICIAL_ROLES,
   OFFICIAL_VARIANTS,
   UI_SLICE_KEYS,
-} from './pack_atlas.mjs';
+} from '../js/data/contracts.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_FLAGS_DIR = path.join(ROOT_DIR, 'assets', 'flags');
@@ -52,7 +53,6 @@ const V6_CORNER_MAX_SPREAD = 28;
 const V6_OFFICIAL_MIN_STDDEV = 12;
 const V6_EVENT_MIN_STDDEV = 14;
 const V6_AHASH_MIN_HAMMING = 3;
-const METRIC_KEYS = ['economy', 'happiness', 'liberty', 'stability', 'tech', 'military', 'prestige', 'ecology'];
 const VECTOR_KEYS = [...METRIC_KEYS, 'fiscal', 'faction', 'special'];
 const OPTION_GROUP_KEYS = ['options', 'actorOptions', 'targetOptions', 'externalOptions'];
 const SEA_LEVEL_SURVIVAL_FLAGS = new Set(['super_seawall', 'cloud_nation', 'floating_city', 'digital_ark']);
