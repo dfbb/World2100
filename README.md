@@ -1,5 +1,7 @@
 # World 2100 · 百年治国模拟器
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 > **World 2100 · Century Statecraft Simulator** —— 一款零构建、零运行时依赖的纯原生 HTML5 / ES Modules 网页策略模拟游戏。选择全球 **193 个联合国会员国**之一，以冷幽默讽刺史书体掌舵 2000–2100 年的百年国运。
 
 ## 核心特性
